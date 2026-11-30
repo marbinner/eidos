@@ -10,35 +10,6 @@ pub const DEF: SceneDef = SceneDef {
     make: |g| Box::new(LinearMap2::new(g)),
 };
 
-/// Experiments: (button, what to look for, the matrix's columns (x₁, y₁, x₂, y₂),
-/// whether the unit circle is shown).
-const TRIALS: [(&str, &str, [f32; 4], bool); 4] = [
-    (
-        "a shear",
-        r"The $x$ axis stays put and every line above it slides sideways, the more the higher it is. The square leans over but keeps its area: $\det A = 1$. Only one line stays on itself: the $x$ axis ($\lambda = 1$).",
-        [1.0, 0.0, 1.0, 1.0],
-        false,
-    ),
-    (
-        "a rotation",
-        r"Every arrow turns by 45° and keeps its length, so no line stays on itself: there are no eigenvector lines to draw, and the eigenvalues are complex numbers. Areas are kept: $\det A = 1$.",
-        [std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2],
-        false,
-    ),
-    (
-        "a reflection",
-        r"$x$ and $y$ swap places: the plane is flipped over its diagonal. The square turns pink, as it does whenever the plane is flipped, and $\det A = -1$. The diagonal stays put ($\lambda = 1$); the other diagonal is reversed ($\lambda = -1$).",
-        [0.0, 1.0, 1.0, 0.0],
-        false,
-    ),
-    (
-        "squash onto a line",
-        r"Every point drops at right angles onto the line through $(2, 1)$. Points on that line stay put ($\lambda = 1$); points on the line across it land on $0$ ($\lambda = 0$). The square and the circle are pressed flat onto the line: $\det A = 0$, $\sigma_2 = 0$, $\rank A = 1$.",
-        [0.8, 0.4, 0.4, 0.2],
-        true,
-    ),
-];
-
 pub struct LinearMap2 {
     m: Mat2,
     v: Vec2,
@@ -65,15 +36,6 @@ impl LinearMap2 {
             show_circle: false,
             show_area: true,
         }
-    }
-
-    /// Set up one of the experiments in `TRIALS`, and play it from the identity.
-    fn set_up(&mut self, k: usize) {
-        let (_, _, [a, b, c, d], circle) = TRIALS[k];
-        self.m = Mat2::from_cols(Vec2::new(a, b), Vec2::new(c, d));
-        self.v = Vec2::new(1.0, 1.5);
-        (self.show_area, self.show_eigen, self.show_circle) = (true, true, circle);
-        (self.morph, self.playing) = (0.0, true);
     }
 
     /// Move the animation on by `dt` seconds of scene time.
@@ -165,13 +127,6 @@ impl Scene for LinearMap2 {
         ui::note(ui, r"A $2 \times 2$ matrix $A$ moves every point of the plane, and its two columns say where: the first is where the arrow $\textcolor{pink}{\hat\imath} = (1, 0)$ lands, the second where $\textcolor{green}{\hat\jmath} = (0, 1)$ lands. Every other point follows, since $(x, y) = x\hat\imath + y\hat\jmath$, and so lands on $x$ times the first column plus $y$ times the second:");
         ui::equation(ui, r"A \begin{bmatrix} x \\ y \end{bmatrix} = x \, \textcolor{pink}{A\hat\imath} + y \, \textcolor{green}{A\hat\jmath}");
         ui::note(ui, r"Drag the tips of $\hat\imath$ and $\hat\jmath$, or the white dot $v$.");
-
-        ui::section(ui, "Things to try");
-        for (k, trial) in TRIALS.iter().enumerate() {
-            if ui::experiment(ui, trial.0, trial.1) {
-                self.set_up(k);
-            }
-        }
 
         ui::section(ui, "Matrix");
         mat2_edit(ui, &mut self.m);
@@ -308,20 +263,11 @@ impl Scene for LinearMap2 {
 mod tests {
     use super::*;
 
-    /// An experiment as its button sets it up, played to the end at 60 frames a second.
-    fn run(k: usize) -> LinearMap2 {
-        let mut scene = LinearMap2::create();
-        scene.set_up(k);
-        for _ in 0..1000 {
-            scene.advance(1.0 / 60.0);
-        }
-        assert!(!scene.playing && scene.morph == 1.0);
-        scene
-    }
-
-    /// The signed area of a polygon, positive if its corners run anticlockwise.
-    fn area(corners: &[Vec2]) -> f32 {
-        (0..corners.len()).map(|i| corners[i].perp_dot(corners[(i + 1) % corners.len()])).sum::<f32>() * 0.5
+    /// A shear, a turn by 45°, a swap of x and y, and a drop onto the line through
+    /// (2, 1): one matrix of each of the plainest kinds.
+    fn plain_kinds() -> [Mat2; 4] {
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        [[1.0, 0.0, 1.0, 1.0], [h, h, -h, h], [0.0, 1.0, 1.0, 0.0], [0.8, 0.4, 0.4, 0.2]].map(|[a, b, c, d]| Mat2::from_cols(Vec2::new(a, b), Vec2::new(c, d)))
     }
 
     /// Unit vectors at every degree of a half turn, but for the ends.
@@ -329,67 +275,39 @@ mod tests {
         (1..180).map(|d| Vec2::from_angle((d as f32).to_radians()))
     }
 
-    /// The captions of the "things to try", held to account.
+    /// The four plainest kinds of map have the determinant, the eigenvector lines and
+    /// the rank the words of the panel give them.
     #[test]
-    fn the_experiments_show_what_their_captions_say() {
-        // a shear: the x axis stays put, the line at height y slides by y, the area is
-        // kept, and the x axis is the only line left on itself
-        let shear = run(0);
-        let m = shear.shown();
-        assert_eq!(m * Vec2::X, Vec2::X);
-        for (x, y) in [(0.0, 0.5), (-1.0, 1.0), (2.0, 2.0), (0.5, -1.5)] {
-            assert!((m * Vec2::new(x, y) - Vec2::new(x + y, y)).length() < 1e-6);
-        }
-        assert!((area(&square_image(m)) - 1.0).abs() < 1e-6 && fmt(shear.m.determinant()) == "1.000");
+    fn the_plain_kinds_read_as_they_should() {
+        let scene = |m: Mat2| {
+            let mut scene = LinearMap2::create();
+            scene.m = m;
+            scene
+        };
+        let [shear, rotation, reflection, squash] = plain_kinds().map(scene);
+        // a shear keeps areas, and the x axis is the only line left on itself
+        assert!(fmt(shear.m.determinant()) == "1.000");
         let lines = shear.eigen_arrows();
         assert!(!lines.is_empty() && lines.iter().all(|(l, v, _)| (l - 1.0).abs() < 1e-6 && v.y.abs() < 1e-6), "{lines:?}");
-        assert!(directions().all(|d| d.perp_dot(m * d).abs() > 1e-4), "another line stays on itself");
-
-        // a rotation: every arrow turns by 45 degrees and keeps its length; no
-        // eigenvector lines, complex eigenvalues, and the area is kept
-        let rotation = run(1);
-        let m = rotation.shown();
-        for d in directions() {
-            assert!(((m * d).length() - 1.0).abs() < 1e-6 && (d.angle_to(m * d) - PI / 4.0).abs() < 1e-5);
-        }
-        assert!(rotation.eigen_arrows().is_empty() && matches!(eig2(rotation.m), Eig2::Complex { .. }));
-        assert!((area(&square_image(m)) - 1.0).abs() < 1e-6 && fmt(rotation.m.determinant()) == "1.000");
-
-        // a reflection: x and y swap, the square is pink with area -1, and the two
-        // diagonals are the eigenvector lines, with 1 and -1
-        let reflection = run(2);
-        let m = reflection.shown();
-        assert_eq!(m * Vec2::new(0.3, 1.7), Vec2::new(1.7, 0.3));
+        assert!(directions().all(|d| d.perp_dot(shear.m * d).abs() > 1e-4), "another line stays on itself");
+        // a rotation keeps lengths and areas and leaves no line on itself
+        assert!(directions().all(|d| ((rotation.m * d).length() - 1.0).abs() < 1e-6 && (d.angle_to(rotation.m * d) - PI / 4.0).abs() < 1e-5));
+        assert!(rotation.eigen_arrows().is_empty() && matches!(eig2(rotation.m), Eig2::Complex { .. }) && fmt(rotation.m.determinant()) == "1.000");
+        // a reflection flips the plane: the square turns pink, and the diagonals are its lines
         let det = reflection.m.determinant();
-        assert!((area(&square_image(m)) + 1.0).abs() < 1e-6 && det == -1.0 && area_colour(det) == pal::PINK);
+        assert!(det == -1.0 && area_colour(det) == pal::PINK);
         let lines = reflection.eigen_arrows();
         let along = |l: f32, d: Vec2| lines.iter().any(|(k, v, _)| (k - l).abs() < 1e-6 && v.perp_dot(d.normalize()).abs() < 1e-6);
         assert!(lines.len() == 2 && along(1.0, Vec2::new(1.0, 1.0)) && along(-1.0, Vec2::new(1.0, -1.0)), "{lines:?}");
-
-        // squash onto a line: points drop at right angles onto the line through (2, 1);
-        // those on it stay put, those across it go to 0; the square and the circle
-        // go flat; det = 0, sigma2 = 0, rank 1
-        let squash = run(3);
-        let m = squash.shown();
-        let (on, across) = (Vec2::new(2.0, 1.0), Vec2::new(-1.0, 2.0));
-        assert!((m * on - on).length() < 1e-6 && (m * across).length() < 1e-6);
-        for d in directions() {
-            let p = d * 1.7;
-            assert!((m * p - p).dot(on).abs() < 1e-5 && (m * p).perp_dot(on).abs() < 1e-5);
-        }
-        assert!(area(&square_image(m)).abs() < 1e-7 && fmt(squash.m.determinant()) == "0");
+        // a drop onto a line: no area, rank 1, and the line and the one across it are its lines
         let s = svd2(squash.m).s;
-        assert!(squash.show_circle && s.y < 1e-6 && rank(s) == 1, "{s}");
+        assert!(fmt(squash.m.determinant()) == "0" && s.y < 1e-6 && rank(s) == 1, "{s}");
         let lines = squash.eigen_arrows();
         let along = |l: f32, d: Vec2| lines.iter().any(|(k, v, _)| (k - l).abs() < 1e-6 && v.perp_dot(d.normalize()).abs() < 1e-6);
-        assert!(along(1.0, on) && along(0.0, across), "{lines:?}");
-
-        // the other experiments keep the full rank, and the notes under the numbers
-        // appear where they should
-        for k in 0..3 {
-            assert_eq!(rank(svd2(run(k).m).s), 2);
+        assert!(along(1.0, Vec2::new(2.0, 1.0)) && along(0.0, Vec2::new(-1.0, 2.0)), "{lines:?}");
+        for m in &plain_kinds()[..3] {
+            assert_eq!(rank(svd2(*m).s), 2);
         }
-        assert!(run(2).m.determinant() < 0.0 && (0..4).filter(|&k| k != 2).all(|k| run(k).m.determinant() >= 0.0));
     }
 
     /// Every dashed line is mapped onto itself, at every stage of the animation, and
@@ -398,7 +316,7 @@ mod tests {
     #[test]
     fn the_eigenvector_lines_drawn_are_mapped_onto_themselves() {
         let mut rng = Rng::new(7);
-        let mut matrices: Vec<Mat2> = TRIALS.iter().map(|t| Mat2::from_cols(Vec2::new(t.2[0], t.2[1]), Vec2::new(t.2[2], t.2[3]))).collect();
+        let mut matrices: Vec<Mat2> = plain_kinds().to_vec();
         matrices.push(LinearMap2::create().m);
         matrices.extend((0..200).map(|_| Mat2::from_cols(Vec2::new(rng.normal(), rng.normal()), Vec2::new(rng.normal(), rng.normal())) * 1.5));
         let (mut real, mut complex) = (0, 0);

@@ -387,7 +387,9 @@ panel uses; the numbers (`ui::readout`); and links to related scenes (`ui::see_a
 Add a term to `src/glossary.rs` if other scenes use it too. Whatever an experiment's
 caption says should happen is checked by a test in the scene's file, which sets the
 scene up by the same function the button calls. The scene check holds every scene to
-having things to try, a key and links. `src/scenes/neural/fit1d.rs` is a small scene
+having things to try, a key and links. (Two scenes have no things to try on purpose:
+`linmap2` and `linmap3` are benches for trying maps of the visitor's own, and are
+listed as `FREE_PLAY` in `src/headless/check.rs`.) `src/scenes/neural/fit1d.rs` is a small scene
 to copy the order and tone from.
 
 **The picture.** A first-time visitor should be able to read it without the panel:

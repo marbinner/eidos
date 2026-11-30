@@ -10,33 +10,6 @@ pub const DEF: SceneDef = SceneDef {
     make: |g| Box::new(LinearMap3::new(g)),
 };
 
-/// Experiments: (button, what to look for). The matrix each one sets is `trial_matrix`.
-const TRIALS: [(&str, &str); 4] = [
-    (
-        "a rotation",
-        r"The cube turns by 63° about the line through $(1, 1, 1)$ and keeps its shape: the volume ($\det A$) is 1, and so are all three singular values. That line is the only one that stays on itself ($\lambda = 1$).",
-    ),
-    (
-        "a reflection",
-        r"Space is mirrored in the floor. The box turns pink, as it does whenever $\det A$ is negative; here $\det A = -1$. The upright line is reversed ($\lambda = -1$); lines in the floor stay as they are ($\lambda = 1$: one of them is drawn).",
-    ),
-    (
-        "squash onto a plane",
-        r"The third column is the sum of the other two, so all of space lands on one plane: the cube is flattened, and the volume ($\det A$) and the smallest singular value are 0. A whole line of points lands on $0$: it is the dashed line with $\lambda = 0$.",
-    ),
-    ("squash onto a line", "All three columns lie along one line, so all of space lands on it: the cube becomes a stick, and two of the three singular values are 0. The rank is 1."),
-];
-
-/// The matrix of experiment `k`.
-fn trial_matrix(k: usize) -> Mat3 {
-    match k {
-        0 => Mat3::from_axis_angle(Vec3::new(1.0, 1.0, 1.0).normalize(), 1.1),
-        1 => Mat3::from_diagonal(Vec3::new(1.0, 1.0, -1.0)),
-        2 => Mat3::from_cols(Vec3::new(1.0, 0.0, 0.5), Vec3::new(0.0, 1.0, 0.5), Vec3::new(1.0, 1.0, 1.0)),
-        _ => Mat3::from_cols(Vec3::new(1.0, 0.5, 0.8), Vec3::new(0.6, 0.3, 0.48), Vec3::new(-0.8, -0.4, -0.64)),
-    }
-}
-
 /// The colour of the solid the unit cube becomes, and of it turned inside out.
 const SOLID: Color = Color::hex(0x3C6BD6);
 const FLIPPED: Color = Color::hex(0xC0407A);
@@ -63,13 +36,6 @@ impl LinearMap3 {
             show_eigen: true,
             show_lattice: true,
         }
-    }
-
-    /// Set up one of the experiments in `TRIALS`, and play it from the identity.
-    fn set_up(&mut self, k: usize) {
-        self.m = trial_matrix(k);
-        (self.show_eigen, self.show_lattice) = (true, true);
-        (self.morph, self.playing) = (0.0, true);
     }
 
     /// Move the animation on by `dt` seconds of scene time.
@@ -124,13 +90,6 @@ impl Scene for LinearMap3 {
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
         let [e1, e2, e3] = [0, 1, 2].map(|k| tint(pal::AXIS[k], &format!("e_{}", k + 1)));
         ui::note(ui, &format!(r"A $3 \times 3$ matrix $A$ moves every point of space. Its three columns say where: they are where the arrows ${e1}, {e2}, {e3}$ (one step along each axis) land, and every other point follows. The unit cube they span becomes a slanted box whose volume is the determinant. Drag the arrow tips."));
-
-        ui::section(ui, "Things to try");
-        for (k, trial) in TRIALS.iter().enumerate() {
-            if ui::experiment(ui, trial.0, trial.1) {
-                self.set_up(k);
-            }
-        }
 
         ui::section(ui, "Matrix");
         let mut a = self.m.transpose().to_cols_array_2d();
@@ -350,14 +309,21 @@ mod tests {
     use super::*;
     use crate::math::linalg::svd3;
 
-    /// An experiment as its button sets it up, played to the end at 60 frames a second.
+    /// A turn about (1, 1, 1), a mirror in the floor, a squash onto a plane and one
+    /// onto a line: one matrix of each of the plainest kinds.
+    fn plain_kinds() -> [Mat3; 4] {
+        [
+            Mat3::from_axis_angle(Vec3::new(1.0, 1.0, 1.0).normalize(), 1.1),
+            Mat3::from_diagonal(Vec3::new(1.0, 1.0, -1.0)),
+            Mat3::from_cols(Vec3::new(1.0, 0.0, 0.5), Vec3::new(0.0, 1.0, 0.5), Vec3::new(1.0, 1.0, 1.0)),
+            Mat3::from_cols(Vec3::new(1.0, 0.5, 0.8), Vec3::new(0.6, 0.3, 0.48), Vec3::new(-0.8, -0.4, -0.64)),
+        ]
+    }
+
+    /// One of them as the scene shows it, with the animation at its end.
     fn run(k: usize) -> LinearMap3 {
         let mut scene = LinearMap3::create();
-        scene.set_up(k);
-        for _ in 0..1000 {
-            scene.advance(1.0 / 60.0);
-        }
-        assert!(!scene.playing && scene.morph == 1.0);
+        (scene.m, scene.morph, scene.playing) = (plain_kinds()[k], 1.0, false);
         scene
     }
 
@@ -366,9 +332,10 @@ mod tests {
         m.x_axis.dot(m.y_axis.cross(m.z_axis))
     }
 
-    /// The captions of the "things to try", and the notes on rank, held to account.
+    /// The plainest kinds of map have the volume, the singular values, the eigenvector
+    /// lines and the rank the words of the panel give them.
     #[test]
-    fn the_experiments_show_what_their_captions_say() {
+    fn the_plain_kinds_read_as_they_should() {
         // a rotation by 63 degrees about (1, 1, 1): lengths kept, det and the singular
         // values 1, and that axis the only eigenvector line, with 1
         let rotation = run(0);
@@ -422,7 +389,7 @@ mod tests {
     #[test]
     fn the_eigenvector_lines_drawn_are_mapped_onto_themselves() {
         let mut rng = Rng::new(11);
-        let mut matrices: Vec<Mat3> = (0..TRIALS.len()).map(trial_matrix).collect();
+        let mut matrices: Vec<Mat3> = plain_kinds().to_vec();
         matrices.push(LinearMap3::create().m);
         matrices.extend((0..200).map(|_| Mat3::from_cols_array(&[0; 9].map(|_| rng.normal()))));
         let mut lines = 0;

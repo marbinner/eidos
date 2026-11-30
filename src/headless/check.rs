@@ -13,8 +13,9 @@
 //! - if it says it only changes in answer to input (`Scene::animated` is false),
 //!   really come to rest: its picture stops changing, and it stops asking for new
 //!   frames;
-//! - have a panel with the parts every panel has: things to try, a colour key, and
-//!   links to related scenes, which lead only to scenes that exist;
+//! - have a panel with the parts every panel has: things to try (but for the few
+//!   scenes that are a bench for the visitor's own trials), a colour key, and links
+//!   to related scenes, which lead only to scenes that exist;
 //! - show no text whose mathematics does not parse (which would be drawn as it is
 //!   written, dollars and all), in its panel or on its picture, as it opens.
 //!
@@ -53,6 +54,9 @@ const MONKEY_SEED: u64 = 1;
 /// The scenes whose panels need not have the standard parts: the renderer's test card
 /// teaches nothing.
 const NOT_A_LESSON: [&str; 1] = ["showcase"];
+/// The scenes that are a bench for trying things of the visitor's own, with nothing
+/// set up for them: their panels need no "things to try" (the rest they need).
+const FREE_PLAY: [&str; 2] = ["linmap2", "linmap3"];
 const MONKEY_FRAMES: u32 = 400;
 
 /// Hold the scene `id` to the contract. (An error means it could not be tried at
@@ -138,7 +142,7 @@ pub fn check_scene(id: &str) -> Res<Report> {
     }
     if !NOT_A_LESSON.contains(&scene) {
         let missing: Vec<&str> = [
-            (panel.experiments == 0, "things to try (ui::experiment)"),
+            (panel.experiments == 0 && !FREE_PLAY.contains(&scene), "things to try (ui::experiment)"),
             (!panel.key, "colour key (ui::key)"),
             (panel.links.is_empty(), "links to related scenes (ui::see_also)"),
         ]

@@ -132,6 +132,9 @@ pub fn stats() -> String {
     STATS.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
+/// The scene a visitor arrives at, when the address names none.
+pub const START: &str = "linmap2";
+
 impl App {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, adapter: &wgpu::Adapter, egui_renderer: EguiRenderer) -> Self {
         let gfx = Gfx::new(device, queue, adapter, egui_renderer);
@@ -139,7 +142,7 @@ impl App {
         // pictures ask for the full drawing, see `App::draw_fully`)
         let governor = if gfx.software() { Governor::plainly() } else { Governor::new() };
         let defs = registry();
-        let current = defs.iter().position(|d| d.id == "surface").unwrap_or(0);
+        let current = defs.iter().position(|d| d.id == START).unwrap_or(0);
         let scene = (defs[current].make)(&gfx);
         let cam = Camera::new(scene.view());
         let mut settings = ViewSettings::default();

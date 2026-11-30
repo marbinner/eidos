@@ -48,6 +48,6 @@ When $\det A = 0$ the columns are dependent: the plane is pressed onto a line (o
 - Dashed orange and purple lines are the eigenvector lines, each with an arrow stretched by its $\lambda$. There are none at the start.
 - With the circle shown, the white ellipse is where the unit circle lands, and its solid orange and purple half-axes are $\sigma_1$ and $\sigma_2$.
 
-> Try first "a shear": the square leans over but keeps its area, and only the $x$ axis stays on itself.
+> Try first dragging the green tip to $(1, 1)$ with the pink arrow left at $(1, 0)$: a shear. The square leans over but keeps its area, and only the $x$ axis stays on itself.
 
 see: span, linmap3, compose, det

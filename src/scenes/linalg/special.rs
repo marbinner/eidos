@@ -560,7 +560,7 @@ impl Kind {
             Kind::OrthProjection => ("lsq", "projection and least squares"),
             Kind::Involution => ("project", "mirrors, straight and slanted"),
             Kind::Nilpotent => ("jordan", "Jordan blocks, when eigenvectors run out"),
-            Kind::Shear => ("linmap2", "linear maps, a shear among them"),
+            Kind::Shear => ("linmap2", "linear maps: build a shear, or any map, by hand"),
             Kind::Root => ("powers", "powers of a matrix"),
             Kind::PosDef => ("cholesky", "Cholesky, a triangular square root"),
             Kind::PosSemidef => ("pca", "covariance matrices and principal components"),

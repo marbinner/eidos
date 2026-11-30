@@ -24,7 +24,7 @@ The unit cube lands on the slanted box with the three columns as edges. Its volu
 
 If the three columns lie in one plane (they are dependent, as in the span primer), all of space lands on that plane: the box is flat and $\det A = 0$. The rank is the dimension of where space lands, the span of the columns: 3, 2, 1 or 0. Below 3, a whole line of points, or more, lands on $0$.
 
-Example: in "squash onto a plane" the columns are $(1, 0, 0.5)$, $(0, 1, 0.5)$ and their sum $(1, 1, 1)$. So the point $(1, 1, -1)$ lands on
+Example: take the columns $(1, 0, 0.5)$, $(0, 1, 0.5)$ and their sum $(1, 1, 1)$ (type them into the matrix). The point $(1, 1, -1)$ then lands on
 
 $$ Ae_1 + Ae_2 - Ae_3 = (0, 0, 0) $$
 
@@ -47,6 +47,6 @@ since a ball of radius 1 has volume $\tfrac{4}{3}\pi$ and the ellipsoid $\tfrac{
 - The dots are a $5 \times 5 \times 5$ grid of points carried along by the map, each coloured by where it started.
 - The dashed orange, purple and yellow lines are the real eigenvector lines, each labelled with its $\lambda$.
 
-> Try first "squash onto a plane": the box goes flat, and a dashed line with $\lambda = 0$ shows the points that land on $0$.
+> Try first making the third column the sum of the other two: the box goes flat, and a dashed line with $\lambda = 0$ shows the points that land on $0$.
 
 see: linmap2, det, rotations, subspaces

@@ -6,6 +6,7 @@ pub mod causal;
 pub mod complex;
 pub mod expr;
 pub mod hermite;
+pub mod laws;
 pub mod linalg;
 pub mod nn;
 pub mod optim;

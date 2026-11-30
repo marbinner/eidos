@@ -549,6 +549,72 @@ fn wrap_math(f: &Frame, text: &str, size: f32, room: f32) -> Option<Lines> {
     Some(std::rc::Rc::new(Wrapped { lines: placed, height }))
 }
 
+/// A paragraph on the screen: `text` (words, and formulas between dollars) broken into
+/// lines no wider than `width` logical pixels, its first line's top-left corner at `at`
+/// (logical pixels from the top-left corner of the view, as `f.text_px` takes them),
+/// whatever the camera does. Returns the height it took, in the same pixels, so that
+/// the next thing can go under it. A formula is never broken across lines (one wider
+/// than `width` has a line to itself, and sticks out); lines are spaced as
+/// [`wrapped`] spaces them, further apart where a formula is taller than the words.
+///
+/// `wrapped` does the same in the plane's own units; this is the one for a chart
+/// laid out in pixels. A text with formulas in it is broken into lines once and kept
+/// while it is drawn in every frame at the same size and width (so it costs next to
+/// nothing from the second frame on); plain words are measured by estimate each frame.
+///
+/// ```ignore
+/// let used = wrapped_px(f, Vec2::new(x, y), 320.0, r"The tail beyond $k = 7$ holds $P(X \ge 7) = 0.012$.", 12.0, pal::DIM);
+/// y += used + 8.0;
+/// ```
+#[allow(dead_code)] // (for the scenes on distributions)
+pub fn wrapped_px(f: &mut Frame, at: Vec2, width: f32, text: &str, size: f32, color: Color) -> f32 {
+    let set = wrap_px(f, width, text, size);
+    for (line, y) in &set.lines {
+        f.text_px(at + Vec2::new(0.0, *y), line.as_str(), size, color, egui::Align2::LEFT_TOP);
+    }
+    set.height
+}
+
+/// How many pixels tall [`wrapped_px`] draws `text` at this width, without drawing it
+/// (to make room for it beforehand). As cheap as `wrapped_px`, and kept the same way.
+#[allow(dead_code)] // (for the scenes on distributions)
+pub fn wrapped_px_height(f: &Frame, width: f32, text: &str, size: f32) -> f32 {
+    wrap_px(f, width, text, size).height
+}
+
+/// A text broken into lines no wider than `room` pixels, as [`wrap`] breaks it for a
+/// width in the plane's units (and kept in the same store: the same text, size and
+/// room are the same lines whichever asked).
+fn wrap_px(f: &Frame, room: f32, text: &str, size: f32) -> Lines {
+    if has_math(text) {
+        let key = key_of(&(text, size.to_bits(), room.to_bits(), f.ctx.pixels_per_point().to_bits()));
+        if let Some(kept) = WRAPPED.with(|kept| kept.borrow_mut().find(key, text)) {
+            return kept;
+        }
+        // (before the fonts are in place, the lines are broken afresh each frame)
+        if let Some(set) = wrap_math(f, text, size, room) {
+            WRAPPED.with(|kept| kept.borrow_mut().put(key, text, set.clone()));
+            return set;
+        }
+    }
+    let exact = has_math(text);
+    let measure = |f: &Frame, text: &str| if exact { f.text_size(text, size).x } else { text_width(text, size) };
+    let mut lines = vec![String::new()];
+    for word in words_of(text) {
+        let Some(last) = lines.last_mut() else { break };
+        if last.is_empty() {
+            last.push_str(word);
+        } else if measure(f, last) + measure(f, word) + size * 0.47 > room {
+            lines.push(word.to_string());
+        } else {
+            last.push(' ');
+            last.push_str(word);
+        }
+    }
+    let height = lines.len() as f32 * (size + 3.0);
+    std::rc::Rc::new(Wrapped { lines: lines.into_iter().enumerate().map(|(i, line)| (line, i as f32 * (size + 3.0))).collect(), height })
+}
+
 /// The outline of a square panel.
 pub fn frame_square(f: &mut Frame, centre: Vec2, half: f32, width: f32, color: Color) {
     let c = [Vec2::new(-half, -half), Vec2::new(half, -half), Vec2::new(half, half), Vec2::new(-half, half)].map(|c| (centre + c).extend(0.0));
@@ -694,6 +760,124 @@ pub fn num(v: f64, decimals: usize) -> String {
     } else {
         digits
     }
+}
+
+// The family `num` belongs to: `num` writes a number to so many decimals; `num_sig` to
+// so many significant figures, `num_short` the same without the zeros at its end, and
+// `num_count` a whole number, each with its thousands set apart by thin spaces.
+
+/// Where `num_sig` and `num_short` turn to a power of ten: below a thousandth, and
+/// from a million up (decided by the number as it rounds: 0.00099996 to three figures
+/// is 0.00100, and 999 999.6 is 1.00 × 10⁶).
+const SIG_POWERS: std::ops::Range<i32> = -3..6;
+
+/// A number to `figures` significant figures (1 to 17; 0 is taken as 1), as markup to
+/// go between dollars, like [`num`]: `0.0129`, `1.50`, `−152`, and from a thousand up
+/// the whole number with its thousands set apart by thin spaces, `41 723` (every digit
+/// of it: a count is not padded out with zeros). Below a thousandth and from a million
+/// up it is a power of ten, `6.71 \times 10^{-5}`, `−1.20 \times 10^{6}`. A true minus
+/// sign; `0` for zero, `∞` and `−∞` for the infinities, `?` for what is not a number.
+///
+/// In a formula it is ready as it is; in a sentence put it between dollars, since it
+/// may be a power of ten (and then every number of that read-out or list alike, as
+/// the README says). Costs a little formatting, nothing kept.
+///
+/// ```ignore
+/// f.text_px(at, format!("$P(X = 3) = {}$", num_sig(p, 3)), 12.0, pal::TEXT, Align2::LEFT_TOP);
+/// ui::readout(ui, "mean", format!("${}$", num_sig(mean, 3)));
+/// ```
+#[allow(dead_code)] // (for the scenes on distributions)
+pub fn num_sig(v: f64, figures: usize) -> String {
+    figures_of(v, figures, false)
+}
+
+/// The same without the zeros at its end, for a setting or a parameter as a label
+/// names it: `0.1`, `0.025`, `1.6`, `2`, `2.5 \times 10^{-4}`, and a power of ten
+/// alone as `10^{-4}` (not `1 \times 10^{-4}`). Markup, to go between dollars.
+///
+/// ```ignore
+/// let label = format!(r"$\lambda = {}$", num_short(lambda, 3));
+/// ```
+#[allow(dead_code)] // (for the scenes on distributions)
+pub fn num_short(v: f64, figures: usize) -> String {
+    figures_of(v, figures, true)
+}
+
+/// A whole number with its thousands set apart by thin spaces and a true minus sign:
+/// `7`, `1 000`, `−12 345`, `1 000 000` (any integer type: `num_count(n)` for a
+/// `usize`, an `i64`, a `u32`). The thin space is a space in a formula too, so it can
+/// go in one or in a sentence alike.
+///
+/// ```ignore
+/// f.text_px(at, format!("{} draws", num_count(sample.len())), 12.0, pal::DIM, Align2::LEFT_TOP);
+/// ```
+#[allow(dead_code)] // (for the scenes on distributions)
+pub fn num_count<T: TryInto<i128>>(n: T) -> String {
+    match n.try_into() {
+        Ok(n) => {
+            let digits = thousands(&n.unsigned_abs().to_string());
+            if n < 0 {
+                format!("−{digits}")
+            } else {
+                digits
+            }
+        }
+        Err(_) => "?".to_string(),
+    }
+}
+
+/// `num_sig` and `num_short`: the number rounded to its figures first, which decides
+/// both the power of ten and the decimals (9.996 to three figures is 10.0).
+fn figures_of(v: f64, figures: usize, trim: bool) -> String {
+    if v.is_nan() {
+        return "?".to_string();
+    }
+    if v.is_infinite() {
+        return if v > 0.0 { "∞".to_string() } else { "−∞".to_string() };
+    }
+    if v == 0.0 {
+        return "0".to_string();
+    }
+    let figures = figures.clamp(1, 17);
+    let (a, sign) = (v.abs(), if v < 0.0 { "−" } else { "" });
+    let rounded = format!("{:.*e}", figures - 1, a);
+    let (mantissa, power) = rounded.split_once('e').unwrap_or((rounded.as_str(), "0"));
+    let power: i32 = power.parse().unwrap_or(0);
+    let tidy = |text: &str| if trim { without_zeros(text) } else { text.to_string() };
+    if !SIG_POWERS.contains(&power) {
+        let lead = tidy(mantissa);
+        return if lead == "1" { format!("{sign}10^{{{power}}}") } else { format!(r"{sign}{lead} \times 10^{{{power}}}") };
+    }
+    let decimals = (figures as i32 - 1 - power).max(0) as usize;
+    format!("{sign}{}", thousands(&tidy(&format!("{a:.decimals$}"))))
+}
+
+/// A number's digits without the zeros after its decimal point that end it, nor the
+/// point if nothing is left after it.
+fn without_zeros(text: &str) -> String {
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// Digits with the thousands of their whole part set apart by thin spaces, once it has
+/// four digits or more.
+fn thousands(digits: &str) -> String {
+    let (whole, rest) = digits.split_at(digits.find('.').unwrap_or(digits.len()));
+    if whole.len() < 4 {
+        return digits.to_string();
+    }
+    let mut out = String::with_capacity(digits.len() + whole.len() / 3 * 3);
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
+            out.push('\u{2009}');
+        }
+        out.push(c);
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Part of a formula in a colour of the scene's (the colour of the arrow it names):
@@ -1165,5 +1349,88 @@ mod tests {
         let (lo, _) = matrix_entry(Vec2::ZERO, 5, 14.0, 0, 0);
         let (_, hi) = matrix_entry(Vec2::ZERO, 5, 14.0, 1, 2);
         assert!((lo.x - (size.x - hi.x)).abs() < 1e-4 && lo.y == 0.0 && (hi.y - size.y).abs() < 1e-4);
+    }
+
+    /// The family beside `num`, on a table of cases: zero, signs, what is not a number,
+    /// rounding that carries into the next power, and the switch-over points to a power
+    /// of ten on either side of each; every answer is markup that sets.
+    #[test]
+    fn numbers_to_so_many_figures() {
+        // (a space between two digits is a thin one)
+        let thin = |s: &str| {
+            let c: Vec<char> = s.chars().collect();
+            (0..c.len())
+                .map(|i| if c[i] == ' ' && i > 0 && c[i - 1].is_ascii_digit() && c.get(i + 1).is_some_and(|d| d.is_ascii_digit()) { '\u{2009}' } else { c[i] })
+                .collect::<String>()
+        };
+        let sig = [
+            (0.0, 3, "0"),
+            (-0.0, 3, "0"),
+            (0.012345, 3, "0.0123"),
+            (1.5, 3, "1.50"),
+            (-152.3, 3, "−152"),
+            (9.996, 3, "10.0"),
+            (-9.996, 3, "−10.0"),
+            (999.6, 3, "1 000"),
+            (41_723.4, 3, "41 723"),
+            (-12_345.6, 2, "−12 346"),
+            (1234.5678, 6, "1 234.57"),
+            (1.234_567_8, 5, "1.2346"),
+            (0.26, 1, "0.3"),
+            (0.26, 0, "0.3"),
+            // the switch-over points: a thousandth, and a million, as the number rounds
+            (0.001, 3, "0.00100"),
+            (0.000_999_96, 3, "0.00100"),
+            (0.000_999, 3, r"9.99 \times 10^{-4}"),
+            (-6.7123e-5, 3, r"−6.71 \times 10^{-5}"),
+            (999_999.0, 3, r"1.00 \times 10^{6}"),
+            (999_499.0, 3, "999 499"),
+            (999_999.96, 7, r"1.000000 \times 10^{6}"),
+            (999_999.6, 7, "999 999.6"),
+            (1_234_567.0, 3, r"1.23 \times 10^{6}"),
+            (1e-300, 2, r"1.0 \times 10^{-300}"),
+            (f64::MAX, 2, r"1.8 \times 10^{308}"),
+            (f64::NAN, 3, "?"),
+            (f64::INFINITY, 3, "∞"),
+            (f64::NEG_INFINITY, 3, "−∞"),
+        ];
+        for (v, figures, want) in sig {
+            assert_eq!(num_sig(v, figures), thin(want), "num_sig({v}, {figures})");
+        }
+        let short = [
+            (0.1, 3, "0.1"),
+            (0.025, 3, "0.025"),
+            (1.6, 3, "1.6"),
+            (2.0, 3, "2"),
+            (150.0, 3, "150"),
+            (1500.0, 3, "1 500"),
+            (-0.5, 3, "−0.5"),
+            (0.001, 3, "0.001"),
+            (0.000_25, 3, r"2.5 \times 10^{-4}"),
+            (1e-4, 3, "10^{-4}"),
+            (-1e-4, 3, "−10^{-4}"),
+            (1e6, 3, "10^{6}"),
+            (0.0, 3, "0"),
+            (f64::NAN, 3, "?"),
+        ];
+        for (v, figures, want) in short {
+            assert_eq!(num_short(v, figures), thin(want), "num_short({v}, {figures})");
+        }
+        assert_eq!(num_count(0u32), "0");
+        assert_eq!(num_count(999usize), "999");
+        assert_eq!(num_count(1000usize), thin("1 000"));
+        assert_eq!(num_count(1_234_567usize), thin("1 234 567"));
+        assert_eq!(num_count(-12_345i64), thin("−12 345"));
+        assert_eq!(num_count(u64::MAX), thin("18 446 744 073 709 551 615"));
+        // (the same as the count the prelude has, for what that one takes)
+        for n in [0, 7, 999, 1000, 65_536, 1_000_000] {
+            assert_eq!(num_count(n), crate::frame::count(n));
+        }
+        for (v, figures, _) in sig.iter().chain(short.iter()) {
+            for text in [num_sig(*v, *figures), num_short(*v, *figures)] {
+                let found = crate::typeset::inspect(&format!("${text}$"));
+                assert!(found.error.is_none(), "{text}: {found:?}");
+            }
+        }
     }
 }

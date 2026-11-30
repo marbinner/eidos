@@ -7,7 +7,7 @@ use crate::scenes::prelude::*;
 pub mod plot;
 
 // The scenes of this topic, in the order they appear in the catalogue: a course in
-// four parts (the headings below). A scene not yet written holds its place here with a
+// six parts (the headings below). A scene not yet written holds its place here with a
 // stand-in (`Unwritten`) and is listed nowhere a visitor looks (`scenes::UNWRITTEN`).
 crate::scenes::topic!(
     // chance and distributions
@@ -38,14 +38,44 @@ crate::scenes::topic!(
     logistic,
     modelselect,
     entropy,
+    // the distributions, one by one
+    bernoulli,
+    geometric,
+    poisson,
+    hypergeom,
+    multinomial,
+    uniform,
+    normal,
+    exponential,
+    gamma,
+    beta,
+    studentt,
+    chisqf,
+    lognormal,
+    heavytails,
+    extremes,
+    // what ties the distributions together
+    distmap,
+    mgf,
+    expfamily,
+    sufficient,
+    conjugate,
+    maxent,
+    fisherinfo,
 );
 
-/// The four headings of the statistics course.
+/// The six headings of the statistics course.
 pub const CHANCE: &str = "Statistics: chance and distributions";
 pub const ESTIMATION: &str = "Statistics: from data to estimates";
 #[allow(dead_code)]
 pub const TESTING: &str = "Statistics: tests";
 pub const MODELS: &str = "Statistics: models";
+/// A second layer: one scene for each of the distributions the course is built from.
+#[allow(dead_code)] // (until its scenes are written)
+pub const EACH: &str = "Statistics: the distributions, one by one";
+/// What the distributions have in common, and how one turns into another.
+#[allow(dead_code)] // (until its scenes are written)
+pub const TOGETHER: &str = "Statistics: what ties the distributions together";
 
 // The course's colours, one meaning each in every scene of it. (A scene uses the ones
 // it needs: hence the allowances.)
