@@ -38,6 +38,8 @@ const INSIDE_OUT: Color = Color::hex(0xC0407A);
 /// The inputs: v, and the second one, w.
 const INPUT: Color = pal::WHITE;
 const OTHER: Color = Color::hex(0xA9B6D0);
+/// A third input, when the map is set by where three arrows land.
+const THIRD: Color = Color::hex(0xD9C39A);
 /// The layers.
 const EIGEN: Color = pal::ORANGE;
 const STRETCH: Color = pal::PURPLE;
@@ -436,10 +438,20 @@ pub(super) struct Cx<'a> {
     /// The picture shows the map itself (the animation is at its end): what the map
     /// lands can be dragged.
     pub settled: bool,
-    /// A layer whose own handle was dragged says here what the map should become.
+    /// The inputs: v, and the second one, w, if it is shown.
+    #[allow(dead_code)] // (for the layers)
+    pub v: Vec3,
+    #[allow(dead_code)]
+    pub w: Option<Vec3>,
+    /// A layer whose own handle was dragged (the tip of an eigenvector's arrow, of a
+    /// half-axis of the stretched ball) says here what the map should become: the
+    /// scene makes it so, if it is a matrix it can hold. Offer such handles only
+    /// while `settled`.
     pub wish: Option<Mat3>,
     room: &'a mut Room,
     asks: Vec<Ask>,
+    /// How much of the picture's right edge, from the bottom up, charts have taken.
+    charts: f32,
 }
 
 impl Cx<'_> {
@@ -462,6 +474,23 @@ impl Cx<'_> {
             space.arrow(f, Vec3::ZERO, tip, width, color);
             self.busy(f, space, Vec3::ZERO, tip);
         }
+    }
+
+    /// Room for a chart `size` logical pixels across and down, in the picture's lower
+    /// right corner, above any chart placed before it: its top-left and bottom-right
+    /// corners, or nothing if the picture is too small to spare the room. (Charts are
+    /// drawn in the picture's own pixels, with `crate::scenes::stats::plot`.)
+    #[allow(dead_code)] // (for the layers)
+    pub fn chart(&mut self, f: &Frame, size: Vec2) -> Option<(Vec2, Vec2)> {
+        let view = f.view_size();
+        let max = Vec2::new(view.x - 16.0, view.y - 44.0 - self.charts);
+        let min = max - size;
+        if min.x < view.x * 0.45 || min.y < f.top_inset + 150.0 {
+            return None;
+        }
+        self.charts += size.y + 14.0;
+        self.room.wall(min - Vec2::splat(8.0), max + Vec2::splat(8.0));
+        Some((min, max))
     }
 
     fn write(&mut self, f: &mut Frame) {
@@ -532,6 +561,10 @@ pub struct LinearMap3 {
     v: Vec3,
     w: Vec3,
     second: bool,
+    /// A third input, u, and the map set by where u, v and w land, not by where the
+    /// basis arrows do.
+    u: Vec3,
+    by_inputs: bool,
     lock: Lock,
     snap: bool,
     shape: Shape,
@@ -572,6 +605,8 @@ impl LinearMap3 {
             v: Vec3::new(1.0, 1.4, 0.8),
             w: Vec3::new(1.6, -0.4, 0.6),
             second: false,
+            u: Vec3::new(-0.6, 1.0, 1.5),
+            by_inputs: false,
             lock: Lock::Free,
             snap: true,
             shape: Shape::Cube,
@@ -643,6 +678,51 @@ impl LinearMap3 {
     fn drag_column(&mut self, j: usize, p: Vec3) {
         let reach = if self.snap && self.lock == Lock::Free { SNAP_PIXELS * self.wpp } else { 0.0 };
         self.set(locked(self.lock, self.m, j, magnet(self.m, j, p, reach)));
+    }
+
+    /// The three inputs, when the map is set by where they land.
+    fn inputs(&self) -> [Vec3; 3] {
+        [self.v, self.w, self.u]
+    }
+
+    fn input_mut(&mut self, k: usize) -> &mut Vec3 {
+        match k {
+            0 => &mut self.v,
+            1 => &mut self.w,
+            _ => &mut self.u,
+        }
+    }
+
+    /// An input has been dragged to `p` while the map is set by where the inputs land:
+    /// the three landing places stay, and the map changes. (Not into the plane of the
+    /// other two inputs, where no map would do.)
+    fn drag_input(&mut self, k: usize, p: Vec3) {
+        let [v, w, u] = self.inputs();
+        let landed = self.m * Mat3::from_cols(v, w, u);
+        let mut to = [v, w, u];
+        to[k] = p;
+        let inputs = Mat3::from_cols(to[0], to[1], to[2]);
+        if inputs.determinant().abs() < 0.05 * (to[0].length() * to[1].length() * to[2].length()).max(0.05) {
+            return;
+        }
+        let m = landed * inputs.inverse();
+        if m.is_finite() && m.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
+            self.m = m;
+            *self.input_mut(k) = p;
+        }
+    }
+
+    /// Where an input lands has been dragged to `p`: the map changes so that it lands
+    /// there, and the other two inputs' landing places stay.
+    fn drag_landing(&mut self, k: usize, p: Vec3) {
+        let [v, w, u] = self.inputs();
+        let inputs = Mat3::from_cols(v, w, u);
+        if inputs.determinant().abs() < 1e-4 {
+            return;
+        }
+        let mut landed = [self.m * v, self.m * w, self.m * u];
+        landed[k] = p;
+        self.set(Mat3::from_cols(landed[0], landed[1], landed[2]) * inputs.inverse());
     }
 
     /// The view the scene opens with, and the one for the two spaces side by side
@@ -756,7 +836,7 @@ impl LinearMap3 {
             }
             cx.arrow(f, now, cols[k], 3.4, COLUMNS[k]);
             let mut p = cols[k];
-            if cx.settled {
+            if cx.settled && !self.by_inputs {
                 if now.drag(f, 10 + k as u32, &mut p, COLUMNS[k]) {
                     self.drag_column(k, p);
                 }
@@ -795,7 +875,14 @@ impl LinearMap3 {
                 p = next;
             }
         }
-        let inputs: Vec<(usize, Vec3, Color, &str, &str)> = [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$")].into_iter().take(if self.second { 2 } else { 1 }).collect();
+        let shown = if self.by_inputs {
+            3
+        } else if self.second {
+            2
+        } else {
+            1
+        };
+        let inputs: Vec<(usize, Vec3, Color, &str, &str)> = [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$"), (2, self.u, THIRD, "$u$", "$Au$")].into_iter().take(shown).collect();
         for (k, p, color, name, landed) in inputs {
             if cx.split {
                 was.arrow(f, Vec3::ZERO, p, 2.2, color);
@@ -806,7 +893,17 @@ impl LinearMap3 {
             cx.arrow(f, now, a * p, 2.6, color);
             let mut q = p;
             if was.drag(f, 20 + k as u32, &mut q, color) {
-                *(if k == 0 { &mut self.v } else { &mut self.w }) = q;
+                if self.by_inputs {
+                    self.drag_input(k, q);
+                } else {
+                    *self.input_mut(k) = q;
+                }
+            }
+            if self.by_inputs && cx.settled {
+                let mut q = a * p;
+                if now.drag(f, 23 + k as u32, &mut q, color) {
+                    self.drag_landing(k, q);
+                }
             }
             cx.name(("input", k), was, p, name, 15.0, color);
             cx.name(("landed", k), now, a * p, landed, 15.0, color);
@@ -883,15 +980,25 @@ impl Scene for LinearMap3 {
             _ => {}
         }
 
-        ui::section(ui, "While you drag, keep");
-        let mut k = LOCKS.iter().position(|l| *l == self.lock).unwrap_or(0);
-        if ui::choice(ui, &LOCKS.map(Lock::name), &mut k) {
-            self.lock = LOCKS[k];
-            self.go_to(fit_for(self.lock, self.m));
+        ui::section(ui, "What you drag");
+        let mut by = self.by_inputs as usize;
+        if ui::choice(ui, &["where $e_1$, $e_2$, $e_3$ land", "where $u$, $v$, $w$ land"], &mut by) {
+            self.by_inputs = by == 1;
         }
-        ui::note(ui, self.lock.note());
-        ui::checkbox(ui, &mut self.snap, "snap: a tip dragged close to a special place goes to it");
-        ui::note(ui, "A special place is one where the map becomes of a kind it was not: a rotation, symmetric, one that keeps volumes, one that squashes space flat, ... The tag of that kind lights up as the tip lands there.");
+        if self.by_inputs {
+            ui::note(ui, "A linear map of space is settled by where any three arrows land, as long as they do not lie in one plane. Drag the tips of $Au$, $Av$ and $Aw$ to say where $u$, $v$ and $w$ land, or drag $u$, $v$ and $w$ themselves, their landing places staying put: the matrix follows.");
+        } else {
+            ui::note(ui, "Drag the tips of $Ae_1$, $Ae_2$ and $Ae_3$: they are the columns of the matrix. The white dot $v$ is an input to try the map on.");
+            ui::section(ui, "While you drag, keep");
+            let mut k = LOCKS.iter().position(|l| *l == self.lock).unwrap_or(0);
+            if ui::choice(ui, &LOCKS.map(Lock::name), &mut k) {
+                self.lock = LOCKS[k];
+                self.go_to(fit_for(self.lock, self.m));
+            }
+            ui::note(ui, self.lock.note());
+            ui::checkbox(ui, &mut self.snap, "snap: a tip dragged close to a special place goes to it");
+            ui::note(ui, "A special place is one where the map becomes of a kind it was not: a rotation, symmetric, one that keeps volumes, one that squashes space flat, ... The tag of that kind lights up as the tip lands there.");
+        }
 
         ui::section(ui, "Inputs");
         ui::checkbox(ui, &mut self.second, "a second input $w$, and the sum $v + w$");
@@ -947,8 +1054,11 @@ impl Scene for LinearMap3 {
             (pal::AXIS[0], format!("$A{e1}, A{e2}, A{e3}$ (red, green, blue arrows): where one step along each axis lands, the columns of $A$; the faint arrows are $e_1$, $e_2$, $e_3$ themselves")),
             (INPUT, "the white dot $v$, and the white arrow $Av$: where the map sends it".to_string()),
         ];
-        if self.second {
+        if self.second || self.by_inputs {
             key.push((OTHER, "the grey dot $w$ and the grey arrow $Aw$; dim, where the sum $v + w$ lands".to_string()));
+        }
+        if self.by_inputs {
+            key.push((THIRD, "the sand-coloured dot $u$ and the arrow $Au$: a third input".to_string()));
         }
         if self.show_volume {
             key.push((SOLID, "blue: the solid after the map (faint wire: before), with its volume".to_string()));
@@ -1024,6 +1134,15 @@ impl Scene for LinearMap3 {
             ui::readout(ui, "angle between $v$ and $w$: before, after", format!("{}, {}", between(v, w), between(av, aw)));
             ui::readout(ui, r"$v \cdot w$, $Av \cdot Aw$", format!("${}, {}$", num(v.dot(w), 3), num(av.dot(aw), 3)));
         }
+        if self.by_inputs {
+            let basis = DMat3::from_cols(self.u.as_dvec3(), self.v.as_dvec3(), self.w.as_dvec3());
+            if basis.determinant().abs() > 1e-6 {
+                let b = basis.inverse() * facts.m * basis;
+                ui::note(ui, "With $u$, $v$ and $w$ as the basis (every arrow written as so much of each), the same map has the matrix");
+                ui::equation(ui, &format!(r"\begin{{bmatrix}} u & v & w \end{{bmatrix}}^{{-1}} A \begin{{bmatrix}} u & v & w \end{{bmatrix}} = {}", bmatrix(&[[b.x_axis.x, b.y_axis.x, b.z_axis.x], [b.x_axis.y, b.y_axis.y, b.z_axis.y], [b.x_axis.z, b.y_axis.z, b.z_axis.z]], 2)));
+                ui::note(ui, "Its entries are others, and so are its singular values and whether it is symmetric. Its determinant, trace, eigenvalues and rank are the same: those belong to the map, not to the basis it is written in.");
+            }
+        }
         if self.show_volume {
             if let Some(volume) = self.shape.volume() {
                 ui::readout(ui, "the solid's volume: before, after", format!("${}, {}$", num(volume as f64, 3), num(volume as f64 * facts.det, 3)));
@@ -1081,7 +1200,7 @@ impl Scene for LinearMap3 {
             f.caption_px(before, "before: space as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
             f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
         }
-        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, wish: None, room: &mut room, asks: Vec::new() };
+        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0 };
         if self.show_volume {
             self.draw_shape(f, &mut cx);
         }
@@ -1220,6 +1339,46 @@ mod tests {
             }
             assert!(scene.glide.is_none() && scene.m == to && !scene.animated());
         }
+    }
+
+    /// Setting the map by where three inputs land: the inputs land where they were put,
+    /// and an input moved keeps all three landing places.
+    #[test]
+    fn three_inputs_and_where_they_land_settle_the_map() {
+        let mut rng = Rng::new(74);
+        let mut scene = LinearMap3::create();
+        scene.by_inputs = true;
+        let mut moved = 0;
+        for _ in 0..300 {
+            let (k, p) = (rng.below(3), Vec3::new(rng.normal(), rng.normal(), rng.normal()) * 1.4);
+            let before = (scene.m, scene.inputs());
+            let was = before.1.map(|x| before.0 * x);
+            if rng.f32() < 0.5 {
+                scene.drag_landing(k, p);
+                // that input now lands there, the other two where they did
+                for j in 0..3 {
+                    let want = if j == k { p } else { was[j] };
+                    assert!((scene.m * scene.inputs()[j] - want).length() < 5e-3 * (1.0 + want.length()), "{:?}", scene.m);
+                }
+            } else {
+                scene.drag_input(k, p);
+                if scene.inputs() != before.1 {
+                    moved += 1;
+                    for j in 0..3 {
+                        assert!((scene.m * scene.inputs()[j] - was[j]).length() < 2e-2 * (1.0 + was[j].length()), "{:?}", scene.m);
+                    }
+                } else {
+                    assert_eq!(scene.m, before.0);
+                }
+            }
+            assert!(scene.m.is_finite() && scene.m.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX));
+        }
+        assert!(moved > 60, "{moved}");
+        // an input dragged into the plane of the other two is refused: no map would do
+        let mut scene = LinearMap3::create();
+        let before = (scene.m, scene.v);
+        scene.drag_input(0, scene.w * 0.7 + scene.u * 0.4);
+        assert_eq!((scene.m, scene.v), before);
     }
 
     /// A column dragged onto the origin, two columns on top of each other, all of
