@@ -9,6 +9,7 @@ pub mod hermite;
 pub mod laws;
 pub mod linalg;
 pub mod maps;
+pub mod maps3;
 pub mod nn;
 pub mod optim;
 pub mod packing;

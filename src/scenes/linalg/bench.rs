@@ -1,0 +1,176 @@
+//! What the two benches share (the scenes on linear maps of the plane and of space):
+//! the sentence and the rows of tags that lie over the picture, and the list of kinds
+//! in the panel.
+
+use super::*;
+use crate::scenes::stats::plot;
+
+/// A tag: what it says, whether it is lit (the map is of the kind, or keeps the
+/// thing), and the number of the kind a click on it goes to (none: not to be clicked).
+pub struct Tag {
+    pub kind: Option<usize>,
+    pub text: String,
+    pub lit: bool,
+}
+
+/// What lies over the picture: a sentence, three rows of tags (what the map keeps,
+/// the kinds it is of, the kinds nearest to it) and a row of buttons for what the
+/// picture shows (each a name and whether it is on).
+pub struct Overlay<'a> {
+    pub sentence: &'a str,
+    pub keeps: Vec<Tag>,
+    pub is: Vec<Tag>,
+    pub nearest: Vec<Tag>,
+    pub show: &'a [(&'a str, bool)],
+}
+
+/// What was clicked, and where what lies along the top ends (logical pixels).
+#[derive(Default)]
+pub struct Clicked {
+    /// The kind of a tag that is not lit: go to the nearest map of that kind.
+    pub go: Option<usize>,
+    /// One of the buttons of what the picture shows: its place in the row.
+    pub show: Option<usize>,
+    pub bottom: f32,
+}
+
+/// Buttons flowing from `x0` along rows `h` high, breaking to a new row at `x1`: the
+/// box of each, and the bottom of the last row.
+pub fn flow(f: &Frame, words: &[String], x0: f32, x1: f32, y: f32, h: f32, size: f32) -> (Vec<plot::Rect>, f32) {
+    let gap = 5.0;
+    let (mut x, mut y) = (x0, y);
+    let mut boxes = Vec::with_capacity(words.len());
+    for word in words {
+        let width = f.text_size(word, size).x + 16.0;
+        if x > x0 && x + width > x1 {
+            (x, y) = (x0, y + h + gap);
+        }
+        boxes.push((Vec2::new(x, y), Vec2::new(x + width, y + h)));
+        x += width + gap;
+    }
+    (boxes, y + h)
+}
+
+/// A tag on the picture: lit for something the map is or keeps, dim for something it
+/// is not. True in the frame it is clicked (the click is then the tag's alone).
+pub fn chip(f: &mut Frame, (min, max): plot::Rect, text: &str, size: f32, lit: bool, clickable: bool) -> bool {
+    let over = clickable && plot::pointer(f).is_some_and(|p| plot::within(p, (min, max), 0.0));
+    let backing = match (lit, over) {
+        (true, _) => Color::hex(0x2B3D66),
+        (false, true) => Color::hex(0x232B42),
+        _ => Color::hex(0x0D111B),
+    };
+    hud_rect(f, min, max, backing);
+    let edge = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y), min];
+    let ink = if lit {
+        0.95
+    } else if over {
+        0.6
+    } else {
+        0.2
+    };
+    plot::path_of(f, plot::BUTTONS, &edge, if lit { 1.4 } else { 1.0 }, pal::LINK.a(ink));
+    f.text_px((min + max) * 0.5, text, size, if lit { pal::WHITE } else { pal::DIM }, Align2::CENTER_CENTER);
+    if over {
+        f.handles.claim_clicks();
+        f.handles.capture();
+    }
+    let clicked = over && f.ptr.clicked;
+    if clicked {
+        f.ptr.clicked = false;
+    }
+    clicked
+}
+
+/// Draw what lies over the picture, along its top, and say what was clicked. Labels
+/// placed through `room` afterwards keep out of it. (Nothing is drawn on a picture too
+/// small to spare the room.)
+pub fn overlay(f: &mut Frame, room: &mut Room, o: &Overlay) -> Clicked {
+    let view = f.view_size();
+    let top = f.top_inset + 10.0;
+    let mut clicked = Clicked { bottom: top, ..Default::default() };
+    if view.x < 230.0 || view.y < 220.0 {
+        return clicked;
+    }
+    let (x0, x1) = (12.0, (view.x - 12.0).min(12.0 + 660.0));
+    let mut y = top;
+
+    // the sentence: on one line if it fits, else wrapped to the width of the rows
+    let size = 13.5;
+    let room_for_words = x1 - x0 - 20.0;
+    let one_line = f.text_size(o.sentence, size).x;
+    let (width, height) =
+        if one_line <= room_for_words { (one_line + 20.0, size + 5.0) } else { (x1 - x0, wrapped_px_height(f, room_for_words, o.sentence, size)) };
+    hud_panel(f, Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
+    wrapped_px(f, Vec2::new(x0 + 10.0, y + 7.0), room_for_words, o.sentence, size, pal::TEXT);
+    room.wall(Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
+    y += height + 14.0 + 6.0;
+
+    let h = 22.0;
+    let heads = ["keeps", "is", "nearest", "show"];
+    let head_w = heads.iter().map(|w| f.text_size(w, 12.0).x).fold(0.0f32, f32::max) + 12.0;
+    for (head, tags) in [(heads[0], &o.keeps), (heads[1], &o.is), (heads[2], &o.nearest)] {
+        if tags.is_empty() {
+            continue;
+        }
+        let words: Vec<String> = tags.iter().map(|t| t.text.clone()).collect();
+        let (boxes, bottom) = flow(f, &words, x0 + head_w, x1, y, h, 12.0);
+        f.caption_px(Vec2::new(x0 + 2.0, y + h * 0.5), head, 12.0, pal::DIM, Align2::LEFT_CENTER);
+        room.wall(Vec2::new(x0, y), Vec2::new(boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max), bottom));
+        for (tag, rect) in tags.iter().zip(&boxes) {
+            if chip(f, *rect, &tag.text, 12.0, tag.lit, tag.kind.is_some() && !tag.lit) {
+                clicked.go = tag.kind;
+            }
+        }
+        y = bottom + 5.0;
+    }
+    // and a fourth row: what the picture shows
+    let names: Vec<String> = o.show.iter().map(|s| s.0.to_string()).collect();
+    let (boxes, bottom) = flow(f, &names, x0 + head_w, x1, y, h, 12.0);
+    if bottom < view.y - 120.0 {
+        f.caption_px(Vec2::new(x0 + 2.0, y + h * 0.5), heads[3], 12.0, pal::DIM, Align2::LEFT_CENTER);
+        room.wall(Vec2::new(x0, y), Vec2::new(boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max), bottom));
+        for (i, rect) in boxes.iter().enumerate() {
+            if chip(f, *rect, &names[i], 12.0, o.show[i].1, true) {
+                clicked.show = Some(i);
+            }
+        }
+        y = bottom + 5.0;
+    }
+    clicked.bottom = y;
+    clicked
+}
+
+/// A distance on a tag: three decimals while it is small, two otherwise.
+pub fn away(off: f64) -> String {
+    num(off, if off < 0.095 { 3 } else { 2 })
+}
+
+/// The panel's list of kinds: for each its name (with what it means, on hovering),
+/// whether the map is of it, and if not how far away it is, with a button that goes to
+/// the nearest map of the kind. The first `keeps` rows are what a map can keep. Says
+/// which kind's button was pressed.
+pub fn kinds_list(ui: &mut egui::Ui, kinds: &[(&str, &str, bool, f64)], keeps: usize) -> Option<usize> {
+    let mut go = None;
+    for (i, (name, means, is, off)) in kinds.iter().enumerate() {
+        if i == 0 {
+            ui::note(ui, "It keeps:");
+        } else if i == keeps {
+            ui::note(ui, "It is (hover over a name for what it means):");
+        }
+        ui.horizontal(|ui| {
+            let text = format!("{} {}", if *is { "●" } else { "○" }, name);
+            let label = ui.label(ui::label_text(ui, &text, 12.5, Some(if *is { pal::TEXT } else { pal::DIM }), false));
+            ui::hover(label, means);
+            if !*is {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button(ui::label_text(ui, "go", 11.5, None, false)).clicked() {
+                        go = Some(i);
+                    }
+                    ui.label(ui::label_text(ui, &format!("${}$ away", num(*off, 3)), 12.0, Some(pal::DIM), false));
+                });
+            }
+        });
+    }
+    go
+}

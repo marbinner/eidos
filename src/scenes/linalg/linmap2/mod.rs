@@ -368,6 +368,10 @@ pub(super) struct Cx<'a> {
     /// The inputs.
     pub v: Vec2,
     pub w: Option<Vec2>,
+    /// A layer whose own handle was dragged (the tip of an eigenvector's arrow, of a
+    /// half-axis of the ellipse) says here what the map should become: the scene makes
+    /// it so, if it is a matrix it can hold. Offer such handles only while `settled`.
+    pub wish: Option<Mat2>,
     room: &'a mut Room,
     asks: Vec<Ask>,
     /// How much of the picture's right edge, from the bottom up, charts have taken.
@@ -1280,7 +1284,7 @@ impl Scene for LinearMap2 {
         }
         warped_grid(f, &lay.out, a, GRID);
 
-        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), room: &mut room, asks: Vec::new(), charts: 0.0 };
+        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0 };
         if self.show_area {
             self.draw_shape(f, &mut cx);
         }
@@ -1296,6 +1300,9 @@ impl Scene for LinearMap2 {
         self.draw_columns(f, &mut cx);
         self.draw_inputs(f, &mut cx);
         cx.write(f);
+        if let Some(m) = cx.wish.take() {
+            self.set(m);
+        }
         if !cx.lay.split {
             bottom_caption(f, &["blue grid: the square grid, after the map"], 12.0);
         }

@@ -1,6 +1,6 @@
 //! Linear algebra: what matrices do to space.
 
-use crate::math::linalg::{eig2, eig3_real, svd2, Eig2};
+use crate::math::linalg::{eig2, svd2, Eig2};
 use crate::scenes::prelude::*;
 use crate::ui;
 
@@ -16,6 +16,8 @@ crate::scenes::topic!(
     factor, spectral, cholesky, polar, pinv, schur, jordan, // exponentials
     expm, expskew, expsum, matfun, modes,
 );
+
+mod bench;
 
 /// The headings of this topic's three later sections (the scenes of each name it as
 /// their group): the kinds of matrix there are, the ways of taking one apart, and the

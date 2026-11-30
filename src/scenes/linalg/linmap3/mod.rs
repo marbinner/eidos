@@ -1,0 +1,1104 @@
+//! Linear maps of space: the bench of `linmap2`, one dimension up.
+//!
+//! The visitor sets a map by dragging where the three basis arrows land, and the
+//! scene says what that makes it: in a sentence, in tags for the kinds of map it is
+//! (and is nearest to), and layer by layer on the picture: volumes, stretches,
+//! eigenvectors, what it loses and how to undo it.
+//!
+//! The parts: [`words`] is the sentence and the names of the kinds; [`stretch`],
+//! [`eigen`] and [`undo`] the layers, each with its drawing, its controls and its
+//! numbers. The arithmetic is `crate::math::maps3`; what lies over the picture is
+//! shared with the plane's bench (`super::bench`).
+
+use super::bench::{self, Overlay, Tag as Chip};
+use super::*;
+use crate::math::maps3::{self, Facts3, Kind3, KINDS3};
+use glam::{DMat3, DVec3, Quat};
+
+mod eigen;
+mod stretch;
+mod undo;
+mod words;
+
+pub const DEF: SceneDef = SceneDef {
+    id: "linmap3",
+    title: "Linear maps in 3D",
+    group: "Linear algebra: vectors and maps",
+    blurb: "Drag where the three basis arrows land and see what kind of map of space that makes: what it keeps, what it stretches, which lines and planes stay put, what it loses.",
+    make: |g| Box::new(LinearMap3::new(g)),
+};
+
+// ----- the colours: one for each thing the picture shows --------------------------------
+
+/// The three basis arrows and where they land: the columns of the matrix.
+const COLUMNS: [Color; 3] = pal::AXIS;
+/// The solid the unit cube becomes, and the same once space is turned inside out.
+const SOLID: Color = Color::hex(0x3C6BD6);
+const INSIDE_OUT: Color = Color::hex(0xC0407A);
+/// The inputs: v, and the second one, w.
+const INPUT: Color = pal::WHITE;
+const OTHER: Color = Color::hex(0xA9B6D0);
+/// The layers.
+const EIGEN: Color = pal::ORANGE;
+const STRETCH: Color = pal::PURPLE;
+const UNDO: Color = pal::CYAN;
+
+/// The largest entry dragging may give the matrix (typing allows the same).
+const ENTRY_MAX: f32 = 100.0;
+/// How near (in logical pixels) a dragged tip must come to a special place to be
+/// drawn to it.
+const SNAP_PIXELS: f32 = 8.0;
+
+/// The solid whose volume the map is seen to scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Cube,
+    Ball,
+    Dots,
+}
+
+const SHAPES: [Shape; 3] = [Shape::Cube, Shape::Ball, Shape::Dots];
+
+impl Shape {
+    fn name(self) -> &'static str {
+        match self {
+            Shape::Cube => "unit cube",
+            Shape::Ball => "unit ball",
+            Shape::Dots => "a grid of dots",
+        }
+    }
+
+    /// Its volume before the map, if it has one.
+    fn volume(self) -> Option<f32> {
+        match self {
+            Shape::Cube => Some(1.0),
+            Shape::Ball => Some(4.0 / 3.0 * PI),
+            Shape::Dots => None,
+        }
+    }
+}
+
+/// What stays as it is while a column is dragged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lock {
+    Free,
+    Volume,
+    RightAngles,
+    Shape,
+    Lengths,
+    Symmetric,
+}
+
+const LOCKS: [Lock; 6] = [Lock::Free, Lock::Volume, Lock::RightAngles, Lock::Shape, Lock::Lengths, Lock::Symmetric];
+
+impl Lock {
+    fn name(self) -> &'static str {
+        match self {
+            Lock::Free => "nothing",
+            Lock::Volume => "the volume",
+            Lock::RightAngles => "right angles",
+            Lock::Shape => "shapes",
+            Lock::Lengths => "lengths",
+            Lock::Symmetric => "symmetry",
+        }
+    }
+
+    fn note(self) -> &'static str {
+        match self {
+            Lock::Free => "Each arrow tip goes where you drag it (within the plane that faces you: turn the view to reach every place).",
+            Lock::Volume => r"The tip you drag stays in a plane parallel to the other two arrows, so the box keeps its volume: $\det A$ stays what it is. Every such move is a shear.",
+            Lock::RightAngles => "The other two arrows turn with the one you drag, keeping their lengths and right angles all round: the box stays a brick.",
+            Lock::Shape => r"The other two arrows turn with the one you drag and take its length: $A$ stays a map that keeps lengths, times a scaling, and every solid keeps its shape.",
+            Lock::Lengths => "All three arrows keep length 1 and right angles between them, and turn together: $A$ stays a rotation (or one with a mirror).",
+            Lock::Symmetric => r"Entries of the other two columns change with the one you drag so that $A$ stays equal to $A^\top$: the map stays a scaling along three lines at right angles.",
+        }
+    }
+}
+
+fn columns(m: Mat3) -> [Vec3; 3] {
+    [m.x_axis, m.y_axis, m.z_axis]
+}
+
+/// The matrix after column `j` has been dragged to `p`, with `lock` kept.
+fn locked(lock: Lock, m: Mat3, j: usize, p: Vec3) -> Mat3 {
+    let mut cols = columns(m);
+    let old = cols[j];
+    // The turn that takes the dragged arrow's old direction to its new one the short
+    // way carries the other two arrows along (scaled by `scale`).
+    let carried = |scale: f32| match (old.try_normalize(), p.try_normalize()) {
+        (Some(from), Some(to)) => {
+            let turn = Mat3::from_quat(Quat::from_rotation_arc(from, to));
+            Some(columns(m).map(|c| turn * c * scale))
+        }
+        _ => None,
+    };
+    match lock {
+        Lock::Free => cols[j] = p,
+        Lock::Volume => {
+            // the determinant is the dragged column's dot product with this arrow: the
+            // tip goes to the nearest place where the determinant is what it was
+            let across = cols[(j + 1) % 3].cross(cols[(j + 2) % 3]);
+            cols[j] = if across.length_squared() < 1e-10 { p } else { p + across * ((m.determinant() - p.dot(across)) / across.length_squared()) };
+        }
+        Lock::RightAngles => {
+            if let Some(turned) = carried(1.0) {
+                cols = turned;
+            }
+            cols[j] = p;
+        }
+        Lock::Shape => {
+            if let Some(turned) = carried(p.length() / old.length().max(1e-9)) {
+                cols = turned;
+            }
+            cols[j] = p;
+        }
+        Lock::Lengths => {
+            if let Some(turned) = carried(1.0) {
+                cols = turned.map(|c| c.normalize_or_zero());
+            }
+        }
+        Lock::Symmetric => {
+            cols[j] = p;
+            for k in (0..3).filter(|k| *k != j) {
+                cols[k][j] = p[k];
+            }
+        }
+    }
+    Mat3::from_cols(cols[0], cols[1], cols[2])
+}
+
+/// A map that has what a lock keeps, near `m`: what the matrix glides to when the
+/// lock is chosen.
+fn fit_for(lock: Lock, m: Mat3) -> Mat3 {
+    let d = m.as_dmat3();
+    match lock {
+        Lock::Free | Lock::Volume => m,
+        Lock::RightAngles => {
+            // the arrows' lengths kept, their directions made the nearest three at right angles
+            let lengths = columns(m).map(|c| c.length());
+            let directions = Mat3::from_cols(m.x_axis.normalize_or(Vec3::X), m.y_axis.normalize_or(Vec3::Y), m.z_axis.normalize_or(Vec3::Z));
+            Kind3::Lengths.nearest(directions.as_dmat3()).as_mat3() * Mat3::from_diagonal(Vec3::from_array(lengths))
+        }
+        Lock::Shape => Kind3::Angles.nearest(d).as_mat3(),
+        Lock::Lengths => Kind3::Lengths.nearest(d).as_mat3(),
+        Lock::Symmetric => Kind3::Symmetric.nearest(d).as_mat3(),
+    }
+}
+
+/// The kinds a dragged tip is drawn to. (Not the three found by a search over the
+/// sphere, which cost too much to be asked sixty times a frame; where a tip lands on a
+/// shear or a projection for another reason, its tag lights up all the same.)
+const MAGNETS: [Kind3; 13] = [
+    Kind3::Lengths,
+    Kind3::Angles,
+    Kind3::Volumes,
+    Kind3::Identity,
+    Kind3::Scaling,
+    Kind3::Rotation,
+    Kind3::Reflection,
+    Kind3::OrthProjection,
+    Kind3::Symmetric,
+    Kind3::Skew,
+    Kind3::Diagonal,
+    Kind3::Triangular,
+    Kind3::Singular,
+];
+
+/// Where a column's tip dragged to `p` goes instead, if within `reach` of it there is
+/// a place that makes the map of a kind it is not yet of (two kinds, if one place does
+/// for both). Otherwise `p` itself. (See `magnet` in the plane's bench.)
+fn magnet(m: Mat3, j: usize, p: Vec3, reach: f32) -> Vec3 {
+    if reach <= 0.0 || !p.is_finite() {
+        return p;
+    }
+    let with = |p: Vec3| {
+        let mut cols = columns(m);
+        cols[j] = p;
+        Mat3::from_cols(cols[0], cols[1], cols[2]).as_dmat3()
+    };
+    let here = with(p);
+    if !here.is_finite() {
+        return p;
+    }
+    let pull = |kinds: &[Kind3], from: Vec3| -> Option<Vec3> {
+        let mut q = from;
+        for _ in 0..60 {
+            let before = q;
+            for kind in kinds {
+                q = kind.nearest(with(q)).col(j).as_vec3();
+            }
+            if !q.is_finite() || (q - p).length() > 2.0 * reach {
+                return None;
+            }
+            if (q - before).length() <= 1e-7 * (1.0 + q.length()) {
+                break;
+            }
+        }
+        let m = with(q);
+        let exact = 1e-5 * maps3::size(m).max(1.0);
+        (m.is_finite() && (q - p).length() <= reach && kinds.iter().all(|k| k.off(m) <= exact)).then_some(q)
+    };
+    // (a column moved by so much is a matrix moved by as much: only a kind the map is
+    // that close to can have such a place close by)
+    let close: Vec<Kind3> = MAGNETS.into_iter().filter(|k| !k.is(here) && k.off(here) <= reach as f64).collect();
+    let nearest = |found: Vec<(Kind3, Vec3)>| found.into_iter().min_by(|a, b| (a.1 - p).length().total_cmp(&(b.1 - p).length()));
+    let Some((first, at)) = nearest(close.iter().filter_map(|k| pull(&[*k], p).map(|q| (*k, q))).collect()) else { return p };
+    let both = nearest(close.iter().filter(|k| **k != first && !k.is(with(at))).filter_map(|k| pull(&[first, *k], at).map(|q| (*k, q))).collect());
+    let q = both.map_or(at, |(_, q)| q);
+    (q * 1e5).round() / 1e5
+}
+
+/// How the animation gets from space as it was to space after the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Route {
+    Straight,
+    StretchTurn,
+    TurnStretchTurn,
+}
+
+const ROUTES: [Route; 3] = [Route::Straight, Route::StretchTurn, Route::TurnStretchTurn];
+
+impl Route {
+    fn name(self) -> &'static str {
+        match self {
+            Route::Straight => "straight there",
+            Route::StretchTurn => "stretch, then turn",
+            Route::TurnStretchTurn => "turn, stretch, turn",
+        }
+    }
+
+    fn seconds(self) -> f32 {
+        match self {
+            Route::Straight => 2.0,
+            Route::StretchTurn => 3.4,
+            Route::TurnStretchTurn => 4.6,
+        }
+    }
+
+    fn stages(self) -> usize {
+        match self {
+            Route::Straight => 1,
+            Route::StretchTurn => 2,
+            Route::TurnStretchTurn => 3,
+        }
+    }
+}
+
+/// The map at `t` of the way (0 to 1) along a route from the identity to `m`, and
+/// which stage of the route that is (from 0).
+fn on_the_way(route: Route, m: Mat3, t: f32) -> (Mat3, usize) {
+    if t >= 1.0 {
+        return (m, route.stages() - 1);
+    }
+    let t = t.max(0.0) as f64;
+    let f = Facts3::of(m.as_dmat3());
+    let id = DMat3::IDENTITY;
+    let stages = route.stages() as f64;
+    let stage = ((t * stages).floor() as usize).min(route.stages() - 1);
+    let within = smoothstep((t * stages - stage as f64) as f32) as f64;
+    let done = |k: usize| if stage > k { 1.0 } else if stage == k { within } else { 0.0 };
+    let shown = match route {
+        Route::Straight => id + (f.m - id) * within,
+        Route::StretchTurn => {
+            let (q, s) = f.polar();
+            let stretch = id + (s - id) * done(0);
+            let rest = if q.determinant() > 0.0 {
+                let (axis, angle) = maps3::axis_angle(q);
+                maps3::turn(axis, angle * done(1))
+            } else {
+                // a turn and a mirror: the turn turns, and the mirror squashes space
+                // flat on its way through to the other side
+                let (axis, more) = maps3::axis_angle(q * -1.0);
+                let turned = more - std::f64::consts::PI;
+                maps3::turn(axis, turned * done(1)) * (id - maps3::outer(axis, axis) * (2.0 * done(1)))
+            };
+            rest * stretch
+        }
+        Route::TurnStretchTurn => {
+            // m = u Σ vᵀ with u and v made turns (a frame that turns space inside out
+            // has its third arrow reversed, and the third stretch takes the sign)
+            let (du, dv) = (f.u.determinant().signum(), f.v.determinant().signum());
+            let last = |d: f64| DMat3::from_diagonal(DVec3::new(1.0, 1.0, d));
+            let (u, v) = (f.u * last(du), f.v * last(dv));
+            let s = [f.sigma[0], f.sigma[1], f.sigma[2] * du * dv];
+            let ((first, first_angle), (second, second_angle)) = (maps3::axis_angle(v.transpose()), maps3::axis_angle(u));
+            let stretch = DVec3::new(1.0 + (s[0] - 1.0) * done(1), 1.0 + (s[1] - 1.0) * done(1), 1.0 + (s[2] - 1.0) * done(1));
+            maps3::turn(second, second_angle * done(2)) * DMat3::from_diagonal(stretch) * maps3::turn(first, first_angle * done(0))
+        }
+    };
+    (shown.as_mat3(), stage)
+}
+
+/// The matrix on its way to another, after a tag was clicked.
+#[derive(Clone, Copy, Debug)]
+struct Glide {
+    from: Mat3,
+    to: Mat3,
+    t: f32,
+}
+
+// ----- what a layer draws with -----------------------------------------------------------
+
+/// A name asked for, to be written once everything is drawn and the room is known.
+struct Ask {
+    tag: Tag,
+    at: Vec3,
+    text: String,
+    size: f32,
+    color: Color,
+}
+
+/// What a layer is given to draw with in a frame.
+pub(super) struct Cx<'a> {
+    /// The map as it is on the picture now: on its way from the identity while the
+    /// animation plays, the matrix itself otherwise. A layer draws this one.
+    pub a: Mat3,
+    /// Its facts.
+    pub facts: Facts3,
+    /// The picture shows the map itself (the animation is at its end): what the map
+    /// lands can be dragged.
+    pub settled: bool,
+    /// A layer whose own handle was dragged says here what the map should become.
+    pub wish: Option<Mat3>,
+    room: &'a mut Room,
+    asks: Vec<Ask>,
+}
+
+impl Cx<'_> {
+    /// Ask for `text` beside the point `at`, on whichever side is clear, trying first
+    /// the side away from the origin. Names are written when everything is drawn, in
+    /// the order asked.
+    pub fn name(&mut self, tag: impl Into<Tag>, at: Vec3, text: impl Into<String>, size: f32, color: Color) {
+        self.asks.push(Ask { tag: tag.into(), at, text: text.into(), size, color });
+    }
+
+    /// Keep names off the segment from `a` to `b`.
+    pub fn busy(&mut self, f: &Frame, a: Vec3, b: Vec3) {
+        self.room.line(f, a, b);
+    }
+
+    /// An arrow from 0 to `tip`, which names keep clear of.
+    pub fn arrow(&mut self, f: &mut Frame, tip: Vec3, width: f32, color: Color) {
+        if tip.is_finite() {
+            f.arrow(Vec3::ZERO, tip, width, color);
+            self.busy(f, Vec3::ZERO, tip);
+        }
+    }
+
+    fn write(&mut self, f: &mut Frame) {
+        let origin = on_screen(f, Vec3::ZERO);
+        for ask in std::mem::take(&mut self.asks) {
+            if !ask.at.is_finite() {
+                continue;
+            }
+            let towards = match (origin, on_screen(f, ask.at)) {
+                (Some(o), Some(p)) if (p - o).length() > 2.0 => p - o,
+                _ => Vec2::new(1.0, -1.0),
+            };
+            self.room.label(f, ask.tag, ask.at, &ask.text, ask.size, ask.color, towards, 9.0, false);
+        }
+    }
+}
+
+/// The twelve edges of the unit cube, as pairs of corners.
+const CUBE_EDGES: [([f32; 3], [f32; 3]); 12] = [
+    ([0., 0., 0.], [1., 0., 0.]),
+    ([0., 1., 0.], [1., 1., 0.]),
+    ([0., 0., 1.], [1., 0., 1.]),
+    ([0., 1., 1.], [1., 1., 1.]),
+    ([0., 0., 0.], [0., 1., 0.]),
+    ([1., 0., 0.], [1., 1., 0.]),
+    ([0., 0., 1.], [0., 1., 1.]),
+    ([1., 0., 1.], [1., 1., 1.]),
+    ([0., 0., 0.], [0., 0., 1.]),
+    ([1., 0., 0.], [1., 0., 1.]),
+    ([0., 1., 0.], [0., 1., 1.]),
+    ([1., 1., 0.], [1., 1., 1.]),
+];
+
+/// The solid spanned by `a`, `b`, `c` from the origin. Each pair of opposite faces has
+/// its own tone, as if lit from above and to one side, so that the shape reads as a
+/// solid; the faces are drawn back to front because they are translucent.
+fn shaded_solid(f: &mut Frame, a: Vec3, b: Vec3, c: Vec3, body: Color) {
+    let light = Vec3::new(0.55, -0.25, 0.8).normalize();
+    let eye = f.cam.eye;
+    let mut faces = [(Vec3::ZERO, a, b), (c, a, b), (Vec3::ZERO, a, c), (b, a, c), (Vec3::ZERO, b, c), (a, b, c)];
+    let far = |(o, u, v): &(Vec3, Vec3, Vec3)| (*o + (*u + *v) * 0.5).distance(eye);
+    faces.sort_by(|p, q| far(q).total_cmp(&far(p)));
+    for (o, u, v) in faces {
+        let tone = 0.3 + u.cross(v).normalize_or_zero().dot(light).abs().powf(1.5);
+        f.dl.tris_alpha.quad(o, o + u, o + u + v, o + v, Color::from_linear(body.to_linear() * tone).a(0.5));
+    }
+}
+
+/// The points carried along by the map: a 5×5×5 grid, each with the colour that
+/// says where it started.
+fn lattice() -> impl Iterator<Item = (Vec3, Color)> {
+    (0..125).map(|n| {
+        let (i, j, k) = (n / 25 % 5, n / 5 % 5, n % 5);
+        let p = Vec3::new(i as f32 - 2.0, j as f32 - 2.0, k as f32 - 2.0);
+        (p, Color::linear(0.25 + 0.18 * i as f32, 0.25 + 0.18 * j as f32, 0.3 + 0.17 * k as f32))
+    })
+}
+
+/// A plane through `centre` as a faint sheet: the part of it spanned by the unit
+/// arrows `u` and `v`, out to `half` either way, with a few lines across it. (Fainter
+/// than the topic's own `sheet`: here a plane is one thing among many on the picture.)
+pub(super) fn plane(f: &mut Frame, centre: Vec3, u: Vec3, v: Vec3, half: f32, color: Color) {
+    let q = |s: f32, t: f32| centre + u * s + v * t;
+    f.dl.tris_alpha.quad(q(-half, -half), q(half, -half), q(half, half), q(-half, half), color.a(0.04));
+    for k in -2i32..=2 {
+        let s = k as f32 * half / 2.0;
+        let ink = if k.abs() == 2 { 0.4 } else { 0.14 };
+        f.line(q(s, -half), q(s, half), 1.0, color.a(ink));
+        f.line(q(-half, s), q(half, s), 1.0, color.a(ink));
+    }
+}
+
+/// The circle of radius 1 in the plane of the unit arrows `a` and `b`, as points.
+pub(super) fn ring(a: Vec3, b: Vec3) -> Vec<Vec3> {
+    const N: usize = 72;
+    (0..=N).map(|i| (i as f32 / N as f32 * TAU).sin_cos()).map(|(s, c)| a * c + b * s).collect()
+}
+
+// ----- the scene ---------------------------------------------------------------------------
+
+pub struct LinearMap3 {
+    m: Mat3,
+    v: Vec3,
+    w: Vec3,
+    second: bool,
+    lock: Lock,
+    snap: bool,
+    shape: Shape,
+    morph: f32,
+    playing: bool,
+    route: Route,
+    glide: Option<Glide>,
+    show_volume: bool,
+    show_stretch: bool,
+    show_eigen: bool,
+    show_undo: bool,
+    show_repeat: bool,
+    stretch: stretch::State,
+    eigen: eigen::State,
+    undo: undo::State,
+    rolls: u64,
+    /// Space's units to a logical pixel at the origin, in the last frame (for how
+    /// close a dragged tip must come to a special place).
+    wpp: f32,
+}
+
+impl LinearMap3 {
+    pub fn new(_: &Gfx) -> Self {
+        Self::create()
+    }
+
+    /// (Nothing here needs the graphics device, so the tests can make one too.)
+    fn create() -> Self {
+        LinearMap3 {
+            m: Mat3::from_cols(Vec3::new(1.2, 0.3, 0.0), Vec3::new(-0.4, 1.0, 0.3), Vec3::new(0.2, 0.2, 1.4)),
+            v: Vec3::new(1.0, 1.4, 0.8),
+            w: Vec3::new(1.6, -0.4, 0.6),
+            second: false,
+            lock: Lock::Free,
+            snap: true,
+            shape: Shape::Cube,
+            morph: 0.0,
+            playing: true,
+            route: Route::Straight,
+            glide: None,
+            show_volume: true,
+            show_stretch: false,
+            show_eigen: true,
+            show_undo: false,
+            show_repeat: false,
+            stretch: Default::default(),
+            eigen: Default::default(),
+            undo: Default::default(),
+            rolls: 0,
+            wpp: 0.012,
+        }
+    }
+
+    /// Move the animations on by `dt` seconds of scene time.
+    fn advance(&mut self, dt: f32) {
+        if self.playing {
+            self.morph += dt / self.route.seconds();
+            if self.morph >= 1.0 {
+                self.morph = 1.0;
+                self.playing = false;
+            }
+        }
+        if let Some(g) = &mut self.glide {
+            g.t += dt / 0.4;
+            if g.t >= 1.0 {
+                self.m = g.to;
+                self.glide = None;
+            } else {
+                let s = smoothstep(g.t);
+                self.m = Mat3::from_cols(g.from.x_axis.lerp(g.to.x_axis, s), g.from.y_axis.lerp(g.to.y_axis, s), g.from.z_axis.lerp(g.to.z_axis, s));
+            }
+        }
+    }
+
+    /// The matrix as drawn (on its way from the identity while the animation plays),
+    /// and the stage of the route it is on.
+    fn shown(&self) -> (Mat3, usize) {
+        on_the_way(self.route, self.m, self.morph)
+    }
+
+    fn go_to(&mut self, to: Mat3) {
+        if to.is_finite() && to != self.m && to.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
+            self.glide = Some(Glide { from: self.m, to, t: 0.0 });
+        }
+    }
+
+    fn replay(&mut self) {
+        (self.morph, self.playing) = (0.0, true);
+    }
+
+    /// Give the matrix the value `m`, if it is one the scene can hold.
+    fn set(&mut self, m: Mat3) {
+        if m.is_finite() && m.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
+            self.m = m;
+        }
+    }
+
+    /// Column `j` has been dragged to `p`.
+    fn drag_column(&mut self, j: usize, p: Vec3) {
+        let reach = if self.snap && self.lock == Lock::Free { SNAP_PIXELS * self.wpp } else { 0.0 };
+        self.set(locked(self.lock, self.m, j, magnet(self.m, j, p, reach)));
+    }
+
+    /// The next random matrix: entries of ordinary size, no two rolls the same.
+    fn roll(&mut self) -> Mat3 {
+        self.rolls += 1;
+        let mut rng = Rng::new(3000 + self.rolls);
+        Mat3::from_cols_array(&std::array::from_fn(|_| (rng.normal() * 0.9 * 10.0).round() / 10.0))
+    }
+
+    /// What lies over the picture: the sentence, the tags, and the buttons for what
+    /// the picture shows.
+    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) {
+        let facts = Facts3::of(self.m.as_dmat3());
+        let told = match (self.playing, self.route) {
+            (true, Route::StretchTurn) => ["First the stretch, with no turning ...", "... then the turn (with a mirror, if space is turned inside out)."][stage.min(1)].to_string(),
+            (true, Route::TurnStretchTurn) => ["First a turn ...", "... then a stretch along the three axes ...", "... then a second turn."][stage.min(2)].to_string(),
+            _ => words::describe(&facts).text,
+        };
+        let mut keeps: Vec<Chip> = KINDS3[..3].iter().map(|k| Chip { kind: Some(k.index()), text: words::name(*k).to_string(), lit: facts.is(*k) }).collect();
+        if facts.rank == 3 {
+            keeps.push(Chip { kind: None, text: "which side is out".to_string(), lit: facts.flip > 0.0 });
+        }
+        let is: Vec<Chip> = KINDS3[3..].iter().filter(|k| facts.is(**k)).map(|k| Chip { kind: Some(k.index()), text: words::name(*k).to_string(), lit: true }).collect();
+        let mut near: Vec<(Kind3, f64)> = KINDS3.iter().filter(|k| !facts.is(**k)).map(|k| (*k, k.off(facts.m))).collect();
+        near.sort_by(|p, q| p.1.total_cmp(&q.1));
+        let nearest: Vec<Chip> = near.iter().take(3).map(|(k, off)| Chip { kind: Some(k.index()), text: format!("{} ${}$", words::name(*k), bench::away(*off)), lit: false }).collect();
+        let show = [("volume", self.show_volume), ("stretch", self.show_stretch), ("eigenvectors", self.show_eigen), ("undo", self.show_undo), ("repeat", self.show_repeat)];
+        let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show });
+        if let Some(kind) = clicked.go {
+            self.go_to(KINDS3[kind].nearest(facts.m).as_mat3());
+        }
+        match clicked.show {
+            Some(0) => self.show_volume ^= true,
+            Some(1) => self.show_stretch ^= true,
+            Some(2) => self.show_eigen ^= true,
+            Some(3) => self.show_undo ^= true,
+            Some(4) => self.show_repeat ^= true,
+            _ => {}
+        }
+    }
+
+    /// The solid before the map and after it, and the volume it has then.
+    fn draw_shape(&mut self, f: &mut Frame, cx: &mut Cx) {
+        let a = cx.a;
+        let det = a.determinant();
+        let body = if det >= 0.0 { SOLID } else { INSIDE_OUT };
+        let cube = |f: &mut Frame, m: Mat3, w: f32, c: Color| {
+            for (p, q) in CUBE_EDGES {
+                f.line(m * Vec3::from(p), m * Vec3::from(q), w, c);
+            }
+        };
+        match self.shape {
+            Shape::Cube => {
+                cube(f, Mat3::IDENTITY, 1.0, pal::DIM.a(0.5));
+                shaded_solid(f, a.x_axis, a.y_axis, a.z_axis, body);
+                cube(f, a, 1.6, pal::WHITE.a(0.85));
+                for (p, q) in CUBE_EDGES {
+                    cx.busy(f, a * Vec3::from(p), a * Vec3::from(q));
+                }
+            }
+            Shape::Ball => {
+                // the ball of radius 1 as three circles, and the stretched ball they land on
+                for (p, q) in [(Vec3::X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::Z, Vec3::X)] {
+                    f.path(ring(p, q), 1.0, pal::DIM.a(0.5));
+                    f.path(ring(p, q).into_iter().map(|x| a * x), 1.8, body);
+                }
+            }
+            Shape::Dots => {
+                for (p, c) in lattice() {
+                    f.sphere(a * p, 0.085, c);
+                }
+            }
+        }
+        if let Some(volume) = self.shape.volume() {
+            let centre = if self.shape == Shape::Cube { a * Vec3::splat(0.5) } else { Vec3::ZERO };
+            cx.name("volume", centre, format!("volume ${}$", fmt(volume * det)), 13.0, pal::WHITE);
+        }
+    }
+
+    /// The basis arrows and where they land: the columns of the matrix, to be dragged.
+    fn draw_columns(&mut self, f: &mut Frame, cx: &mut Cx) {
+        let cols = columns(cx.a);
+        for k in 0..3 {
+            // the arrow as it was: one step along its axis
+            let mut e = Vec3::ZERO;
+            e[k] = 1.0;
+            f.arrow(Vec3::ZERO, e, 1.3, COLUMNS[k].a(0.45));
+            cx.arrow(f, cols[k], 3.4, COLUMNS[k]);
+            let mut p = cols[k];
+            if cx.settled {
+                if f.drag3(10 + k as u32, &mut p, None, COLUMNS[k]) {
+                    self.drag_column(k, p);
+                }
+            } else {
+                f.dot(p, 7.0, COLUMNS[k]);
+            }
+            cx.name(("column", k), cols[k], format!("$Ae_{}$", k + 1), 16.0, COLUMNS[k]);
+        }
+    }
+
+    /// The inputs and where they land; their sum; the map applied again and again.
+    fn draw_inputs(&mut self, f: &mut Frame, cx: &mut Cx) {
+        let a = cx.a;
+        if self.second {
+            let (v, w) = (self.v, self.w);
+            for (from, to) in [(v, v + w), (w, v + w)] {
+                f.dashed(from, to, 1.0, pal::DIM.a(0.6));
+                f.dashed(a * from, a * to, 1.1, pal::DIM.a(0.8));
+            }
+            cx.arrow(f, a * (v + w), 2.0, pal::DIM);
+            cx.name("sum landed", a * (v + w), "$A(v + w) = Av + Aw$", 13.0, pal::DIM);
+        }
+        if self.show_repeat {
+            let mut p = a * self.v;
+            for k in 2u32..=24 {
+                let next = a * p;
+                if !next.is_finite() || next.length() > 1e4 {
+                    break;
+                }
+                let fade = 1.0 - k as f32 / 30.0;
+                f.line(p, next, 1.0, INPUT.a(0.35 * fade));
+                f.dot(next, 6.5 - 0.12 * k as f32, INPUT.a(0.85 * fade));
+                if k <= 3 {
+                    cx.name(("power", k), next, format!("$A^{k}v$"), 12.0, INPUT.a(0.8));
+                }
+                p = next;
+            }
+        }
+        let inputs: Vec<(usize, Vec3, Color, &str, &str)> = [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$")].into_iter().take(if self.second { 2 } else { 1 }).collect();
+        for (k, p, color, name, landed) in inputs {
+            f.dashed(Vec3::ZERO, p, 1.5, color.a(0.6));
+            cx.busy(f, Vec3::ZERO, p);
+            cx.arrow(f, a * p, 2.6, color);
+            let mut q = p;
+            if f.drag3(20 + k as u32, &mut q, None, color) {
+                *(if k == 0 { &mut self.v } else { &mut self.w }) = q;
+            }
+            cx.name(("input", k), p, name, 15.0, color);
+            cx.name(("landed", k), a * p, landed, 15.0, color);
+        }
+    }
+}
+
+impl Scene for LinearMap3 {
+    fn view(&self) -> View {
+        View::Orbit { target: Vec3::new(0.3, 0.3, 0.8), yaw: -0.35, pitch: 0.42, dist: 11.0 }
+    }
+
+    fn animated(&self) -> bool {
+        self.playing || self.glide.is_some()
+    }
+
+    fn settings(&self, s: &mut ViewSettings) {
+        s.grid_alpha = 0.10;
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
+        let [e1, e2, e3] = [0, 1, 2].map(|k| tint(pal::AXIS[k], &format!("e_{}", k + 1)));
+        ui::note(ui, &format!(r"A $3 \times 3$ matrix $A$ moves every point of space. Its three columns say where: they are where the arrows ${e1}, {e2}, {e3}$ (one step along each axis) land, and every other point follows, since $(x, y, z) = x e_1 + y e_2 + z e_3$:"));
+        ui::equation(ui, &format!(r"A \begin{{bmatrix}} x \\ y \\ z \end{{bmatrix}} = x \, A{e1} + y \, A{e2} + z \, A{e3}"));
+        ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds nearest to it. Click such a tag to go to the nearest map of that kind. Drag the background to turn the view.");
+
+        ui::section(ui, "Matrix");
+        let mut a = self.m.transpose().to_cols_array_2d();
+        let mut changed = false;
+        egui::Grid::new("m3").spacing([6.0, 4.0]).show(ui, |ui| {
+            for row in &mut a {
+                for v in row.iter_mut() {
+                    changed |= entry(ui, v).changed();
+                }
+                ui.end_row();
+            }
+        });
+        if changed {
+            (self.m, self.glide) = (Mat3::from_cols_array_2d(&a).transpose(), None);
+        }
+        ui::note(ui, "Each column is where one arrow lands: the first is $e_1$, the second $e_2$, the third $e_3$. Drag a number sideways, or click it and type.");
+        match ui::buttons(ui, &["the identity", "a random matrix", "its inverse", "its transpose"]) {
+            Some(0) => self.go_to(Mat3::IDENTITY),
+            Some(1) => {
+                let m = self.roll();
+                self.go_to(m);
+            }
+            Some(2) if self.m.determinant().abs() > 1e-3 => self.go_to(self.m.inverse()),
+            Some(3) => self.go_to(self.m.transpose()),
+            _ => {}
+        }
+
+        ui::section(ui, "While you drag, keep");
+        let mut k = LOCKS.iter().position(|l| *l == self.lock).unwrap_or(0);
+        if ui::choice(ui, &LOCKS.map(Lock::name), &mut k) {
+            self.lock = LOCKS[k];
+            self.go_to(fit_for(self.lock, self.m));
+        }
+        ui::note(ui, self.lock.note());
+        ui::checkbox(ui, &mut self.snap, "snap: a tip dragged close to a special place goes to it");
+        ui::note(ui, "A special place is one where the map becomes of a kind it was not: a rotation, symmetric, one that keeps volumes, one that squashes space flat, ... The tag of that kind lights up as the tip lands there.");
+
+        ui::section(ui, "Inputs");
+        ui::checkbox(ui, &mut self.second, "a second input $w$, and the sum $v + w$");
+        ui::checkbox(ui, &mut self.show_repeat, "the map again and again: $Av$, $A^2v$, $A^3v$, ...");
+        ui::checkbox(ui, &mut self.show_volume, "a solid, and the volume it lands with");
+        if self.show_volume {
+            let mut k = SHAPES.iter().position(|s| *s == self.shape).unwrap_or(0);
+            if ui::choice(ui, &SHAPES.map(Shape::name), &mut k) {
+                self.shape = SHAPES[k];
+            }
+        }
+
+        ui::section(ui, "Before and after");
+        if ui.button("replay").clicked() {
+            self.replay();
+        }
+        ui::slider(ui, "progress", &mut self.morph, 0.0..=1.0);
+        let mut k = ROUTES.iter().position(|r| *r == self.route).unwrap_or(0);
+        if ui::choice(ui, &ROUTES.map(Route::name), &mut k) {
+            self.route = ROUTES[k];
+            self.replay();
+        }
+        ui::note(
+            ui,
+            match self.route {
+                Route::Straight => "From space as it was (0) to space after the map (1), every point going straight to where it lands. The arrow tips can be dragged at 1.",
+                Route::StretchTurn => r"Any map is a stretch along three lines at right angles, with no turning, followed by a map that keeps lengths (a turn; with a mirror, if the map turns space inside out): $A = QS$.",
+                Route::TurnStretchTurn => r"Any map is a turn, then a stretch along the three axes, then another turn: $A = U \Sigma V^\top$, the singular value decomposition.",
+            },
+        );
+
+        ui::section(ui, "Show");
+        ui::checkbox(ui, &mut self.show_stretch, "stretch: how much each direction is lengthened");
+        if self.show_stretch {
+            stretch::controls(&mut self.stretch, ui);
+        }
+        ui::checkbox(ui, &mut self.show_eigen, "eigenvectors: the lines and planes that stay on themselves");
+        if self.show_eigen {
+            eigen::controls(&mut self.eigen, ui);
+        }
+        ui::checkbox(ui, &mut self.show_undo, "undo: what lands where, and what is lost");
+        if self.show_undo {
+            undo::controls(&mut self.undo, ui);
+        }
+
+        let facts = Facts3::of(self.m.as_dmat3());
+        ui::section(ui, "Reading the picture");
+        let mut key: Vec<(Color, String)> = vec![
+            (pal::AXIS[0], format!("$A{e1}, A{e2}, A{e3}$ (red, green, blue arrows): where one step along each axis lands, the columns of $A$; the faint arrows are $e_1$, $e_2$, $e_3$ themselves")),
+            (INPUT, "the white dot $v$, and the white arrow $Av$: where the map sends it".to_string()),
+        ];
+        if self.second {
+            key.push((OTHER, "the grey dot $w$ and the grey arrow $Aw$; dim, where the sum $v + w$ lands".to_string()));
+        }
+        if self.show_volume {
+            key.push((SOLID, "blue: the solid after the map (faint wire: before), with its volume".to_string()));
+            key.push((INSIDE_OUT, "pink instead: the map has turned space inside out, and the determinant is negative".to_string()));
+        }
+        if self.show_stretch {
+            key.extend(stretch::key(&self.stretch));
+        }
+        if self.show_eigen {
+            key.extend(eigen::key(&self.eigen));
+        }
+        if self.show_undo {
+            key.extend(undo::key(&self.undo));
+        }
+        let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
+        ui::key(ui, &entries);
+
+        ui::section(ui, "Words");
+        ui::term(ui, "Determinant:", "the volume the unit cube lands with, counted negative if space is turned inside out (as a mirror does: a right hand comes out a left hand). Every volume is scaled by it.");
+        ui::term(ui, "Rank:", "how many dimensions space keeps: 3, or 2 if it is squashed onto a plane, 1 if onto a line, 0 if onto a single point.");
+        ui::term(ui, "A direction $(a, b, c)$:", "the arrow from $0$ to that point, here always of length 1; \"the line along\" it is the line through $0$ and that point.");
+        if self.show_stretch {
+            stretch::words(ui);
+        }
+        if self.show_eigen {
+            eigen::words(ui);
+        }
+        if self.show_undo {
+            undo::words(ui);
+        }
+
+        ui::section(ui, "What kind of map it is");
+        ui::note(ui, &words::describe(&facts).text);
+        let offs: Vec<f64> = KINDS3.iter().map(|k| k.off(facts.m)).collect();
+        let rows: Vec<(&str, &str, bool, f64)> = KINDS3.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
+        if let Some(kind) = bench::kinds_list(ui, &rows, 3) {
+            self.go_to(KINDS3[kind].nearest(facts.m).as_mat3());
+        }
+        ui::note(ui, "\"Away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the nine differences. \"go\" takes it there.");
+
+        ui::section(ui, "Numbers");
+        ui::readout(ui, r"$\det A$ (volume scale)", format!("${}$", num(facts.det, 3)));
+        ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
+        ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
+        ui::readout(
+            ui,
+            "space is",
+            match (facts.rank, facts.flip > 0.0) {
+                (3, true) => "the right way out",
+                (3, false) => "turned inside out",
+                (2, _) => "squashed onto a plane",
+                (1, _) => "squashed onto a line",
+                _ => "squashed onto a point",
+            },
+        );
+        let landing = |ui: &mut egui::Ui, name: &str, p: DVec3| {
+            let q = facts.m * p;
+            ui::readout(ui, &format!("${name}$"), format!("${}$", tuple(&[p.x, p.y, p.z], 2)));
+            ui::readout(ui, &format!("$A{name}$"), format!("${}$", tuple(&[q.x, q.y, q.z], 2)));
+            if p.length() > 1e-9 {
+                ui::readout(ui, &format!("$|A{name}| / |{name}|$ (stretch)"), format!("${}$", num(q.length() / p.length(), 3)));
+                if q.length() > 1e-9 {
+                    ui::readout(ui, &format!("angle from ${name}$ to $A{name}$"), format!("{:.1}°", p.angle_between(q).to_degrees()));
+                }
+            }
+        };
+        landing(ui, "v", self.v.as_dvec3());
+        if self.second {
+            landing(ui, "w", self.w.as_dvec3());
+            let (v, w) = (self.v.as_dvec3(), self.w.as_dvec3());
+            let (av, aw) = (facts.m * v, facts.m * w);
+            let between = |p: DVec3, q: DVec3| if p.length() * q.length() > 1e-12 { format!("{:.1}°", p.angle_between(q).to_degrees()) } else { "none".to_string() };
+            ui::readout(ui, "angle between $v$ and $w$: before, after", format!("{}, {}", between(v, w), between(av, aw)));
+            ui::readout(ui, r"$v \cdot w$, $Av \cdot Aw$", format!("${}, {}$", num(v.dot(w), 3), num(av.dot(aw), 3)));
+        }
+        if self.show_volume {
+            if let Some(volume) = self.shape.volume() {
+                ui::readout(ui, "the solid's volume: before, after", format!("${}, {}$", num(volume as f64, 3), num(volume as f64 * facts.det, 3)));
+            }
+        }
+        if self.show_stretch {
+            stretch::numbers(&self.stretch, ui, &facts);
+        }
+        if self.show_eigen {
+            eigen::numbers(&self.eigen, ui, &facts);
+        }
+        if self.show_undo {
+            undo::numbers(&self.undo, ui, &facts);
+        }
+        ui::see_also(
+            ui,
+            &[
+                ("linmap2", "the same in the plane, with more to see"),
+                ("rotations", "the maps that only turn space"),
+                ("subspaces", "what a matrix that squashes space ignores and reaches"),
+                ("det", "the determinant as a volume"),
+                ("fold", "what a network's layers do to space"),
+            ],
+        );
+    }
+
+    fn frame(&mut self, f: &mut Frame) {
+        self.advance(f.dt);
+        let (a, stage) = self.shown();
+        let settled = self.morph >= 1.0 && self.glide.is_none();
+        let mut room = Room::new(f);
+        // what lies over the picture comes first: a click on a button is the button's
+        self.overlay(f, &mut room, stage);
+        let wpp = f.cam.world_per_px(Vec3::ZERO) * f.px;
+        if wpp.is_finite() && wpp > 0.0 {
+            self.wpp = wpp;
+        }
+
+        let mut cx = Cx { a, facts: Facts3::of(a.as_dmat3()), settled, wish: None, room: &mut room, asks: Vec::new() };
+        if self.show_volume {
+            self.draw_shape(f, &mut cx);
+        }
+        if self.show_stretch {
+            stretch::draw(&mut self.stretch, f, &mut cx);
+        }
+        if self.show_eigen {
+            eigen::draw(&mut self.eigen, f, &mut cx);
+        }
+        if self.show_undo {
+            undo::draw(&mut self.undo, f, &mut cx);
+        }
+        self.draw_columns(f, &mut cx);
+        self.draw_inputs(f, &mut cx);
+        cx.write(f);
+        if let Some(m) = cx.wish.take() {
+            self.set(m);
+        }
+        bottom_caption(f, &["faint wire cube: the unit cube before the map", "drag the background to turn the view"], 12.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::maps3::apart;
+
+    fn random(rng: &mut Rng) -> Mat3 {
+        Mat3::from_cols_array(&std::array::from_fn(|_| rng.normal()))
+    }
+
+    /// Whatever is being kept is kept, wherever a column is dragged.
+    #[test]
+    fn a_lock_keeps_what_it_says() {
+        let mut rng = Rng::new(71);
+        for _ in 0..200 {
+            let free = random(&mut rng);
+            let p = Vec3::new(rng.normal(), rng.normal(), rng.normal()) * 1.4;
+            for j in 0..3 {
+                let others = |m: Mat3| [columns(m)[(j + 1) % 3], columns(m)[(j + 2) % 3]];
+                // free: only the dragged column moves, and to where it is dragged
+                let m = locked(Lock::Free, free, j, p);
+                assert!(columns(m)[j] == p && others(m) == others(free));
+                // the volume: the determinant stays, and the other columns
+                let m = locked(Lock::Volume, free, j, p);
+                assert!((m.determinant() - free.determinant()).abs() < 2e-4 * (1.0 + free.determinant().abs()) && others(m) == others(free), "{free} {p}");
+                // right angles: from a map whose columns are at right angles, they stay so,
+                // the dragged column where it is dragged, the others their lengths
+                let brick = fit_for(Lock::RightAngles, free);
+                let m = locked(Lock::RightAngles, brick, j, p);
+                let c = columns(m);
+                assert!(c[0].dot(c[1]).abs() < 1e-3 && c[1].dot(c[2]).abs() < 1e-3 && c[0].dot(c[2]).abs() < 1e-3 && c[j] == p, "{m}");
+                assert!((others(m)[0].length() - others(brick)[0].length()).abs() < 1e-4 && m.determinant() * brick.determinant() >= 0.0);
+                // shapes: from a map that keeps angles, it still does
+                let m = locked(Lock::Shape, fit_for(Lock::Shape, free), j, p);
+                assert!(columns(m)[j] == p && Kind3::Angles.off(m.as_dmat3()) < 1e-3 * (1.0 + p.length() as f64), "{m}");
+                // lengths: from a map that keeps lengths, it still does, the dragged column towards the pointer
+                let m = locked(Lock::Lengths, fit_for(Lock::Lengths, free), j, p);
+                assert!(Kind3::Lengths.off(m.as_dmat3()) < 1e-4 && columns(m)[j].cross(p).length() < 1e-4 * p.length() && columns(m)[j].dot(p) > 0.0, "{m}");
+                // symmetry: from a symmetric map, it stays symmetric
+                let m = locked(Lock::Symmetric, fit_for(Lock::Symmetric, free), j, p);
+                assert!(columns(m)[j] == p && Kind3::Symmetric.off(m.as_dmat3()) < 1e-6, "{m}");
+            }
+        }
+        // a column dragged onto 0, or the zero matrix: the numbers stay finite under every lock
+        for lock in LOCKS {
+            for j in 0..3 {
+                assert!(locked(lock, LinearMap3::create().m, j, Vec3::ZERO).is_finite(), "{lock:?}");
+                assert!(locked(lock, Mat3::ZERO, j, Vec3::new(0.3, 0.2, 0.1)).is_finite(), "{lock:?}");
+                assert!(fit_for(lock, Mat3::ZERO).is_finite());
+            }
+        }
+    }
+
+    /// Every route starts at space as it was, ends at the map, and has no jump on the way.
+    #[test]
+    fn every_route_leads_from_space_as_it_was_to_the_map() {
+        let mut rng = Rng::new(72);
+        let mut inside_out = 0;
+        for _ in 0..60 {
+            let m = random(&mut rng);
+            inside_out += (m.determinant() < 0.0) as usize;
+            for route in ROUTES {
+                assert_eq!(on_the_way(route, m, 1.0).0, m);
+                assert!((on_the_way(route, m, 0.0).0 - Mat3::IDENTITY).to_cols_array().iter().all(|e| e.abs() < 1e-5));
+                let steps = 300;
+                for i in 0..steps {
+                    let (p, q) = (on_the_way(route, m, i as f32 / steps as f32).0, on_the_way(route, m, (i + 1) as f32 / steps as f32).0);
+                    assert!(p.is_finite() && apart(p.as_dmat3(), q.as_dmat3()) < 0.1 * (1.0 + maps3::size(m.as_dmat3())), "{route:?} {m} at {i}");
+                }
+                // (just before the end it is nearly there: the last stage closes on the map)
+                assert!(apart(on_the_way(route, m, 0.9999).0.as_dmat3(), m.as_dmat3()) < 0.01 * (1.0 + maps3::size(m.as_dmat3())), "{route:?} {m}");
+            }
+            // stretch, then turn: the first half has no turning in it
+            assert!(Kind3::Symmetric.off(on_the_way(Route::StretchTurn, m, 0.3).0.as_dmat3()) < 1e-4);
+            // turn, stretch, turn: a rotation first
+            assert!(Kind3::Rotation.off(on_the_way(Route::TurnStretchTurn, m, 0.2).0.as_dmat3()) < 1e-4);
+        }
+        assert!(inside_out > 15);
+    }
+
+    /// A tip dragged close to a special place goes to it; a tag clicked takes the
+    /// matrix to the nearest map of its kind.
+    #[test]
+    fn snapping_and_going_arrive() {
+        let reach = 0.08;
+        // the third column dragged nearly back to (0, 0, 1): the identity
+        let q = magnet(Mat3::IDENTITY, 2, Vec3::new(0.02, -0.03, 1.02), reach);
+        assert_eq!(q, Vec3::Z);
+        // nearly into the plane of the other two: space squashed flat
+        let m = LinearMap3::create().m;
+        let flat = m.x_axis * 0.7 + m.y_axis * 0.4;
+        let q = magnet(m, 2, flat + m.x_axis.cross(m.y_axis).normalize() * 0.03, reach);
+        let mut cols = columns(m);
+        cols[2] = q;
+        assert!(Kind3::Singular.is(Mat3::from_cols(cols[0], cols[1], cols[2]).as_dmat3()) && (q - flat).length() < 0.05, "{q}");
+        // nowhere near anything special: left alone
+        let mut rng = Rng::new(73);
+        let mut left = 0;
+        for _ in 0..100 {
+            let (m, p) = (random(&mut rng), Vec3::new(rng.normal(), rng.normal(), rng.normal()));
+            let j = rng.below(3);
+            let q = magnet(m, j, p, reach);
+            assert!((q - p).length() <= reach + 1e-5);
+            left += (q == p) as usize;
+        }
+        assert!(left > 40, "{left}");
+        assert_eq!(magnet(Mat3::IDENTITY, 2, Vec3::new(0.02, -0.03, 1.02), 0.0), Vec3::new(0.02, -0.03, 1.02));
+        for kind in KINDS3 {
+            let mut scene = LinearMap3::create();
+            scene.m = random(&mut rng);
+            let to = kind.nearest(scene.m.as_dmat3()).as_mat3();
+            scene.go_to(to);
+            for _ in 0..400 {
+                scene.advance(1.0 / 60.0);
+            }
+            assert!(scene.glide.is_none() && scene.m == to && !scene.animated());
+        }
+    }
+
+    /// A column dragged onto the origin, two columns on top of each other, all of
+    /// them at the origin: every number drawn or read out is finite, and the rank and
+    /// the sentence say what happened.
+    #[test]
+    fn degenerate_handles_leave_everything_finite() {
+        let (a, b, c) = (Vec3::new(1.2, 0.3, 0.0), Vec3::new(-0.4, 1.0, 0.3), Vec3::new(0.2, 0.2, 1.4));
+        let cases = [
+            (Mat3::from_cols(Vec3::ZERO, b, c), 2),
+            (Mat3::from_cols(a, b, Vec3::ZERO), 2),
+            (Mat3::from_cols(a, a, c), 2),
+            (Mat3::from_cols(a, -a * 2.0, Vec3::ZERO), 1),
+            (Mat3::from_cols(Vec3::ZERO, Vec3::ZERO, c), 1),
+            (Mat3::ZERO, 0),
+        ];
+        for (g, want) in cases {
+            for route in ROUTES {
+                for morph in [0.0, 0.5, 1.0] {
+                    let shown = on_the_way(route, g, morph).0;
+                    assert!(shown.is_finite() && lattice().all(|(p, _)| (shown * p).is_finite()), "{g} {route:?}");
+                    let facts = Facts3::of(shown.as_dmat3());
+                    assert!(facts.u.is_finite() && facts.v.is_finite() && facts.sigma.iter().all(|s| s.is_finite()));
+                    assert!(!words::describe(&facts).text.contains("NaN") && !words::describe(&facts).text.contains('?'));
+                }
+            }
+            assert_eq!(Facts3::of(g.as_dmat3()).rank, want, "{g}");
+        }
+        assert!(ring(Vec3::X, Vec3::Y).iter().all(|p| (p.length() - 1.0).abs() < 1e-5 && p.z == 0.0));
+    }
+}
