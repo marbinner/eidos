@@ -11,6 +11,7 @@
 //! [`stretch`], [`eigen`] and [`undo`] the layers, each with its drawing, its controls
 //! and its numbers. The arithmetic is `crate::math::maps`.
 
+use super::bench::{self, Overlay, Tag as Chip};
 use super::*;
 use crate::math::maps::{self, Eigen2, Facts2, Kind2, KINDS2};
 use crate::scenes::stats::plot;
@@ -18,6 +19,7 @@ use glam::{DMat2, DVec2};
 
 mod eigen;
 mod pane;
+mod parts;
 mod stretch;
 mod undo;
 mod words;
@@ -466,6 +468,8 @@ pub struct LinearMap2 {
     show_undo: bool,
     /// The map applied again and again to v.
     show_repeat: bool,
+    /// The map taken apart, in the panel's numbers.
+    show_parts: bool,
     /// A tip dragged close to a place that makes the map of some kind goes to it.
     snap: bool,
     /// The plane's units to a logical pixel in the last frame (for how close is close).
@@ -514,6 +518,7 @@ impl LinearMap2 {
             show_eigen: true,
             show_undo: false,
             show_repeat: false,
+            show_parts: false,
             snap: true,
             wpp: 0.0085,
             stretch: Default::default(),
@@ -683,54 +688,6 @@ impl LinearMap2 {
     }
 }
 
-/// Buttons flowing from `x0` along rows `h` high, breaking to a new row at `x1`: the
-/// box of each, and the bottom of the last row.
-fn flow(f: &Frame, words: &[String], x0: f32, x1: f32, y: f32, h: f32, size: f32) -> (Vec<plot::Rect>, f32) {
-    let gap = 5.0;
-    let (mut x, mut y) = (x0, y);
-    let mut boxes = Vec::with_capacity(words.len());
-    for word in words {
-        let width = f.text_size(word, size).x + 16.0;
-        if x > x0 && x + width > x1 {
-            (x, y) = (x0, y + h + gap);
-        }
-        boxes.push((Vec2::new(x, y), Vec2::new(x + width, y + h)));
-        x += width + gap;
-    }
-    (boxes, y + h)
-}
-
-/// A tag on the picture: lit for something the map is or keeps, dim for something it
-/// is not. True in the frame it is clicked (the click is then the tag's alone).
-fn chip(f: &mut Frame, (min, max): plot::Rect, text: &str, size: f32, lit: bool, clickable: bool) -> bool {
-    let over = clickable && plot::pointer(f).is_some_and(|p| plot::within(p, (min, max), 0.0));
-    let backing = match (lit, over) {
-        (true, _) => Color::hex(0x2B3D66),
-        (false, true) => Color::hex(0x232B42),
-        _ => Color::hex(0x0D111B),
-    };
-    hud_rect(f, min, max, backing);
-    let edge = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y), min];
-    let ink = if lit {
-        0.95
-    } else if over {
-        0.6
-    } else {
-        0.2
-    };
-    plot::path_of(f, plot::BUTTONS, &edge, if lit { 1.4 } else { 1.0 }, pal::LINK.a(ink));
-    f.text_px((min + max) * 0.5, text, size, if lit { pal::WHITE } else { pal::DIM }, Align2::CENTER_CENTER);
-    if over {
-        f.handles.claim_clicks();
-        f.handles.capture();
-    }
-    let clicked = over && f.ptr.clicked;
-    if clicked {
-        f.ptr.clicked = false;
-    }
-    clicked
-}
-
 /// The image of the integer grid under `m`, as much of it as the plane shows.
 fn warped_grid(f: &mut Frame, pane: &Pane, m: Mat2, color: Color) {
     // how far out the grid must go to cover what is in sight: the corners of the
@@ -758,85 +715,38 @@ impl LinearMap2 {
     /// show and hide the layers.
     /// Returns the bottom of what lies along the top (logical pixels).
     fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) -> f32 {
-        let view = f.view_size();
-        let top = f.top_inset + 10.0;
-        if view.x < 230.0 || view.y < 220.0 {
-            return top;
-        }
         let facts = Facts2::of(self.m.as_dmat2());
-        let (x0, x1) = (12.0, (view.x - 12.0).min(12.0 + 660.0));
-        let mut y = top;
-
         // the sentence (while a staged animation plays: what this stage is)
         let told = match (self.playing, self.route) {
             (true, Route::StretchTurn) => ["First the stretch, with no turning ...", "... then the turn (or the mirror)."][stage.min(1)].to_string(),
             (true, Route::TurnStretchTurn) => ["First a turn ...", "... then a stretch along the two axes ...", "... then a second turn."][stage.min(2)].to_string(),
             _ => words::describe(&facts).text,
         };
-        let size = 13.5;
-        let room_for_words = x1 - x0 - 20.0;
-        let one_line = f.text_size(&told, size).x;
-        let (width, height) = if one_line <= room_for_words { (one_line + 20.0, size + 5.0) } else { (x1 - x0, wrapped_px_height(f, room_for_words, &told, size)) };
-        hud_panel(f, Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
-        wrapped_px(f, Vec2::new(x0 + 10.0, y + 7.0), room_for_words, &told, size, pal::TEXT);
-        room.wall(Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
-        y += height + 14.0 + 6.0;
-
-        // three rows of tags: what it keeps, the kinds it is of, and the kinds nearest to it
-        let h = 22.0;
-        let heads = ["keeps", "is", "nearest", "show"];
-        let head_w = heads.iter().map(|w| f.text_size(w, 12.0).x).fold(0.0f32, f32::max) + 12.0;
-        let mut go: Option<Kind2> = None;
-        let mut row = |f: &mut Frame, room: &mut Room, y: &mut f32, head: &str, tags: &[(Option<Kind2>, String, bool)]| {
-            if tags.is_empty() {
-                return;
-            }
-            let words: Vec<String> = tags.iter().map(|t| t.1.clone()).collect();
-            let (boxes, bottom) = flow(f, &words, x0 + head_w, x1, *y, h, 12.0);
-            f.caption_px(Vec2::new(x0 + 2.0, *y + h * 0.5), head, 12.0, pal::DIM, Align2::LEFT_CENTER);
-            room.wall(Vec2::new(x0, *y), Vec2::new(boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max), bottom));
-            for ((kind, text, lit), rect) in tags.iter().zip(&boxes) {
-                if chip(f, *rect, text, 12.0, *lit, kind.is_some() && !*lit) {
-                    go = *kind;
-                }
-            }
-            *y = bottom + 5.0;
-        };
-        // what it keeps: lit or not, and which side of the plane is up
-        let mut keeps: Vec<(Option<Kind2>, String, bool)> = KINDS2[..3].iter().map(|k| (Some(*k), words::name(*k).to_string(), facts.is(*k))).collect();
+        // what it keeps (and which side of the plane is up), the kinds it is of, and the
+        // three kinds nearest to it that it is not of, each with how far off it is
+        let mut keeps: Vec<Chip> = KINDS2[..3].iter().map(|k| Chip { kind: Some(k.index()), text: words::name(*k).to_string(), lit: facts.is(*k) }).collect();
         if facts.rank == 2 {
-            keeps.push((None, "which side is up".to_string(), facts.flip > 0.0));
+            keeps.push(Chip { kind: None, text: "which side is up".to_string(), lit: facts.flip > 0.0 });
         }
-        row(f, room, &mut y, heads[0], &keeps);
-        // the kinds it is of
-        let is: Vec<(Option<Kind2>, String, bool)> = KINDS2[3..].iter().filter(|k| facts.is(**k)).map(|k| (Some(*k), words::name(*k).to_string(), true)).collect();
-        row(f, room, &mut y, heads[1], &is);
-        // the three kinds nearest to it that it is not of, each with how far off it is
+        let is: Vec<Chip> = KINDS2[3..].iter().filter(|k| facts.is(**k)).map(|k| Chip { kind: Some(k.index()), text: words::name(*k).to_string(), lit: true }).collect();
         let mut near: Vec<(Kind2, f64)> = KINDS2.iter().filter(|k| !facts.is(**k)).map(|k| (*k, k.off(facts.m))).collect();
         near.sort_by(|p, q| p.1.total_cmp(&q.1));
-        let near: Vec<(Option<Kind2>, String, bool)> = near.iter().take(3).map(|(k, off)| (Some(*k), format!("{} ${}$", words::name(*k), num(*off, if *off < 0.095 { 3 } else { 2 })), false)).collect();
-        row(f, room, &mut y, heads[2], &near);
-        if let Some(kind) = go {
-            self.go_to(kind.nearest(facts.m).as_mat2());
+        let nearest: Vec<Chip> = near.iter().take(3).map(|(k, off)| Chip { kind: Some(k.index()), text: format!("{} ${}$", words::name(*k), bench::away(*off)), lit: false }).collect();
+        let show = [("area", self.show_area), ("stretch", self.show_stretch), ("eigenvectors", self.show_eigen), ("undo", self.show_undo), ("repeat", self.show_repeat), ("side by side", self.split)];
+        let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show });
+        if let Some(kind) = clicked.go {
+            self.go_to(KINDS2[kind].nearest(facts.m).as_mat2());
         }
-
-        // and a fourth row: what the picture shows
-        let names = ["area", "stretch", "eigenvectors", "undo", "repeat", "side by side"].map(str::to_string);
-        let (boxes, bottom) = flow(f, &names, x0 + head_w, x1, y, h, 12.0);
-        if bottom < view.y - 120.0 {
-            f.caption_px(Vec2::new(x0 + 2.0, y + h * 0.5), "show", 12.0, pal::DIM, Align2::LEFT_CENTER);
-            room.wall(Vec2::new(x0, y), Vec2::new(boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max), bottom));
-            let mut on = [self.show_area, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat, self.split];
-            for (i, rect) in boxes.iter().enumerate() {
-                if chip(f, *rect, &names[i], 12.0, on[i], true) {
-                    on[i] = !on[i];
-                }
-            }
-            [self.show_area, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat] = [on[0], on[1], on[2], on[3], on[4]];
-            self.set_split(on[5]);
-            y = bottom + 5.0;
+        match clicked.show {
+            Some(0) => self.show_area ^= true,
+            Some(1) => self.show_stretch ^= true,
+            Some(2) => self.show_eigen ^= true,
+            Some(3) => self.show_undo ^= true,
+            Some(4) => self.show_repeat ^= true,
+            Some(5) => self.set_split(!self.split),
+            _ => {}
         }
-        y
+        clicked.bottom
     }
 
     /// The shape before the map and after it, and the area it has then.
@@ -1102,6 +1012,7 @@ impl Scene for LinearMap2 {
         if self.show_undo {
             undo::controls(&mut self.undo, ui);
         }
+        ui::checkbox(ui, &mut self.show_parts, "parts: the map as simpler maps, among the numbers below");
 
         let facts = Facts2::of(self.m.as_dmat2());
         ui::section(ui, "Reading the picture");
@@ -1148,30 +1059,10 @@ impl Scene for LinearMap2 {
 
         ui::section(ui, "What kind of map it is");
         ui::note(ui, &words::describe(&facts).text);
-        let mut go: Option<Kind2> = None;
-        for (i, kind) in KINDS2.into_iter().enumerate() {
-            if i == 0 {
-                ui::note(ui, "It keeps:");
-            } else if i == 3 {
-                ui::note(ui, "It is (hover over a name for what it means):");
-            }
-            let is = facts.is(kind);
-            ui.horizontal(|ui| {
-                let text = format!("{} {}", if is { "●" } else { "○" }, words::name(kind));
-                let label = ui.label(ui::label_text(ui, &text, 12.5, Some(if is { pal::TEXT } else { pal::DIM }), false));
-                ui::hover(label, words::means(kind));
-                if !is {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button(ui::label_text(ui, "go", 11.5, None, false)).clicked() {
-                            go = Some(kind);
-                        }
-                        ui.label(ui::label_text(ui, &format!("${}$ away", num(kind.off(facts.m), 3)), 12.0, Some(pal::DIM), false));
-                    });
-                }
-            });
-        }
-        if let Some(kind) = go {
-            self.go_to(kind.nearest(facts.m).as_mat2());
+        let offs: Vec<f64> = KINDS2.iter().map(|k| k.off(facts.m)).collect();
+        let rows: Vec<(&str, &str, bool, f64)> = KINDS2.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
+        if let Some(kind) = bench::kinds_list(ui, &rows, 3) {
+            self.go_to(KINDS2[kind].nearest(facts.m).as_mat2());
         }
         ui::note(ui, "\"Away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the four differences. \"go\" takes it there.");
 
@@ -1230,6 +1121,9 @@ impl Scene for LinearMap2 {
         if self.show_undo {
             undo::numbers(&self.undo, ui, &facts);
         }
+        if self.show_parts {
+            parts::numbers(ui, &facts);
+        }
         ui::see_also(
             ui,
             &[
@@ -1239,6 +1133,8 @@ impl Scene for LinearMap2 {
                 ("svd", "why the circle always becomes an ellipse"),
                 ("eigen", "how eigenvalues are found"),
                 ("basis", "the same map written in another basis"),
+                ("symskew", "the symmetric and the skew-symmetric part of a matrix"),
+                ("polar", "any map as a stretch and a turn"),
             ],
         );
     }

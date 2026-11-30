@@ -40,21 +40,21 @@ pub fn numbers(_: &State, ui: &mut egui::Ui, facts: &Facts3) {
 }
 
 pub fn draw(_: &mut State, f: &mut Frame, cx: &mut Cx) {
-    let a = cx.a;
+    let (a, was, now) = (cx.a, cx.was, cx.now);
     let (v, u, s) = (cx.facts.v.as_mat3(), cx.facts.u.as_mat3(), cx.facts.sigma.map(|x| x as f32));
     // the unit ball, as its three circles through pairs of the directions; and where they land
     for (i, j) in [(0, 1), (1, 2), (2, 0)] {
         let circle = ring(v.col(i), v.col(j));
-        f.path(circle.iter().copied(), 1.0, STRETCH.a(0.45));
-        f.path(circle.into_iter().map(|p| a * p), 2.0, STRETCH);
+        was.path(f, circle.iter().copied(), 1.0, STRETCH.a(if cx.split { 0.8 } else { 0.45 }));
+        now.path(f, circle.into_iter().map(|p| a * p), 2.0, STRETCH);
     }
     for k in 0..3 {
         let (from, to) = (v.col(k), u.col(k) * s[k]);
-        f.line(-to, to, 1.0, STRETCH.a(0.5));
-        f.arrow(Vec3::ZERO, from, 1.4, STRETCH.a(0.7));
-        cx.arrow(f, to, 2.3, STRETCH);
-        cx.name(("singular", k), from, format!("$v_{}$", k + 1), 12.5, STRETCH.a(0.9));
-        cx.name(("sigma", k), to, format!(r"$\sigma_{} = {}$", k + 1, num(s[k] as f64, 2)), 13.0, STRETCH);
+        now.line(f, -to, to, 1.0, STRETCH.a(0.5));
+        was.arrow(f, Vec3::ZERO, from, 1.4, STRETCH.a(0.7));
+        cx.arrow(f, now, to, 2.3, STRETCH);
+        cx.name(("singular", k), was, from, format!("$v_{}$", k + 1), 12.5, STRETCH.a(0.9));
+        cx.name(("sigma", k), now, to, format!(r"$\sigma_{} = {}$", k + 1, num(s[k] as f64, 2)), 13.0, STRETCH);
     }
 }
 

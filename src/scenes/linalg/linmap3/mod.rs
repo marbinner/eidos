@@ -342,14 +342,92 @@ struct Glide {
 /// A name asked for, to be written once everything is drawn and the room is known.
 struct Ask {
     tag: Tag,
+    space: Space,
     at: Vec3,
     text: String,
     size: f32,
     color: Color,
 }
 
+/// Space as it lies on the picture: before the map or after it. On top of each other
+/// the two are one; side by side each is drawn about a middle of its own, a point `p`
+/// of it at `p + shift`. Everything is drawn through one of the two.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Space {
+    pub shift: Vec3,
+}
+
+impl Space {
+    pub fn at(&self, p: Vec3) -> Vec3 {
+        p + self.shift
+    }
+
+    pub fn line(&self, f: &mut Frame, a: Vec3, b: Vec3, width: f32, color: Color) {
+        f.line(self.at(a), self.at(b), width, color);
+    }
+
+    pub fn dashed(&self, f: &mut Frame, a: Vec3, b: Vec3, width: f32, color: Color) {
+        f.dashed(self.at(a), self.at(b), width, color);
+    }
+
+    pub fn arrow(&self, f: &mut Frame, a: Vec3, b: Vec3, width: f32, color: Color) {
+        if a.is_finite() && b.is_finite() {
+            f.arrow(self.at(a), self.at(b), width, color);
+        }
+    }
+
+    pub fn path(&self, f: &mut Frame, points: impl IntoIterator<Item = Vec3>, width: f32, color: Color) {
+        let shift = self.shift;
+        f.path(points.into_iter().map(move |p| p + shift), width, color);
+    }
+
+    pub fn dashed_path(&self, f: &mut Frame, points: impl IntoIterator<Item = Vec3>, width: f32, color: Color) {
+        let shift = self.shift;
+        f.dashed_path(points.into_iter().map(move |p| p + shift), width, color);
+    }
+
+    pub fn dot(&self, f: &mut Frame, p: Vec3, size: f32, color: Color) {
+        f.dot(self.at(p), size, color);
+    }
+
+    pub fn ball(&self, f: &mut Frame, p: Vec3, size: f32, color: Color) {
+        f.sphere(self.at(p), size, color);
+    }
+
+    /// A dot that can be dragged, at the point `p` of this space: true while it is
+    /// being moved (within the plane that faces the visitor).
+    pub fn drag(&self, f: &mut Frame, id: u32, p: &mut Vec3, color: Color) -> bool {
+        let mut world = self.at(*p);
+        if f.drag3(id, &mut world, None, color) {
+            *p = world - self.shift;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// A plane through `centre` as a faint sheet: the part of it spanned by the unit
+    /// arrows `u` and `v`, out to `half` either way, with a few lines across it.
+    pub fn plane(&self, f: &mut Frame, centre: Vec3, u: Vec3, v: Vec3, half: f32, color: Color) {
+        let q = |s: f32, t: f32| self.at(centre + u * s + v * t);
+        f.dl.tris_alpha.quad(q(-half, -half), q(half, -half), q(half, half), q(-half, half), color.a(0.04));
+        for k in -2i32..=2 {
+            let s = k as f32 * half / 2.0;
+            let ink = if k.abs() == 2 { 0.4 } else { 0.14 };
+            f.line(q(s, -half), q(s, half), 1.0, color.a(ink));
+            f.line(q(-half, s), q(half, s), 1.0, color.a(ink));
+        }
+    }
+}
+
 /// What a layer is given to draw with in a frame.
 pub(super) struct Cx<'a> {
+    /// Space before the map, and space after it (one and the same place, unless they
+    /// are shown side by side).
+    pub was: Space,
+    pub now: Space,
+    /// They are shown side by side.
+    pub split: bool,
     /// The map as it is on the picture now: on its way from the identity while the
     /// animation plays, the matrix itself otherwise. A layer draws this one.
     pub a: Mat3,
@@ -365,37 +443,37 @@ pub(super) struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    /// Ask for `text` beside the point `at`, on whichever side is clear, trying first
-    /// the side away from the origin. Names are written when everything is drawn, in
-    /// the order asked.
-    pub fn name(&mut self, tag: impl Into<Tag>, at: Vec3, text: impl Into<String>, size: f32, color: Color) {
-        self.asks.push(Ask { tag: tag.into(), at, text: text.into(), size, color });
+    /// Ask for `text` beside a point of the picture (a point of one of the two spaces,
+    /// through `was.at` or `now.at`), on whichever side is clear, trying first the
+    /// side away from that space's origin. Names are written when everything is drawn,
+    /// in the order asked.
+    pub fn name(&mut self, tag: impl Into<Tag>, space: Space, at: Vec3, text: impl Into<String>, size: f32, color: Color) {
+        self.asks.push(Ask { tag: tag.into(), space, at, text: text.into(), size, color });
     }
 
-    /// Keep names off the segment from `a` to `b`.
-    pub fn busy(&mut self, f: &Frame, a: Vec3, b: Vec3) {
-        self.room.line(f, a, b);
+    /// Keep names off the segment from `a` to `b` of a space.
+    pub fn busy(&mut self, f: &Frame, space: Space, a: Vec3, b: Vec3) {
+        self.room.line(f, space.at(a), space.at(b));
     }
 
-    /// An arrow from 0 to `tip`, which names keep clear of.
-    pub fn arrow(&mut self, f: &mut Frame, tip: Vec3, width: f32, color: Color) {
+    /// An arrow from a space's origin to `tip`, which names keep clear of.
+    pub fn arrow(&mut self, f: &mut Frame, space: Space, tip: Vec3, width: f32, color: Color) {
         if tip.is_finite() {
-            f.arrow(Vec3::ZERO, tip, width, color);
-            self.busy(f, Vec3::ZERO, tip);
+            space.arrow(f, Vec3::ZERO, tip, width, color);
+            self.busy(f, space, Vec3::ZERO, tip);
         }
     }
 
     fn write(&mut self, f: &mut Frame) {
-        let origin = on_screen(f, Vec3::ZERO);
         for ask in std::mem::take(&mut self.asks) {
             if !ask.at.is_finite() {
                 continue;
             }
-            let towards = match (origin, on_screen(f, ask.at)) {
+            let towards = match (on_screen(f, ask.space.at(Vec3::ZERO)), on_screen(f, ask.space.at(ask.at))) {
                 (Some(o), Some(p)) if (p - o).length() > 2.0 => p - o,
                 _ => Vec2::new(1.0, -1.0),
             };
-            self.room.label(f, ask.tag, ask.at, &ask.text, ask.size, ask.color, towards, 9.0, false);
+            self.room.label(f, ask.tag, ask.space.at(ask.at), &ask.text, ask.size, ask.color, towards, 9.0, false);
         }
     }
 }
@@ -416,13 +494,13 @@ const CUBE_EDGES: [([f32; 3], [f32; 3]); 12] = [
     ([1., 1., 0.], [1., 1., 1.]),
 ];
 
-/// The solid spanned by `a`, `b`, `c` from the origin. Each pair of opposite faces has
+/// The solid spanned by `a`, `b`, `c` from `origin`. Each pair of opposite faces has
 /// its own tone, as if lit from above and to one side, so that the shape reads as a
 /// solid; the faces are drawn back to front because they are translucent.
-fn shaded_solid(f: &mut Frame, a: Vec3, b: Vec3, c: Vec3, body: Color) {
+fn shaded_solid(f: &mut Frame, origin: Vec3, a: Vec3, b: Vec3, c: Vec3, body: Color) {
     let light = Vec3::new(0.55, -0.25, 0.8).normalize();
     let eye = f.cam.eye;
-    let mut faces = [(Vec3::ZERO, a, b), (c, a, b), (Vec3::ZERO, a, c), (b, a, c), (Vec3::ZERO, b, c), (a, b, c)];
+    let mut faces = [(origin, a, b), (origin + c, a, b), (origin, a, c), (origin + b, a, c), (origin, b, c), (origin + a, b, c)];
     let far = |(o, u, v): &(Vec3, Vec3, Vec3)| (*o + (*u + *v) * 0.5).distance(eye);
     faces.sort_by(|p, q| far(q).total_cmp(&far(p)));
     for (o, u, v) in faces {
@@ -439,20 +517,6 @@ fn lattice() -> impl Iterator<Item = (Vec3, Color)> {
         let p = Vec3::new(i as f32 - 2.0, j as f32 - 2.0, k as f32 - 2.0);
         (p, Color::linear(0.25 + 0.18 * i as f32, 0.25 + 0.18 * j as f32, 0.3 + 0.17 * k as f32))
     })
-}
-
-/// A plane through `centre` as a faint sheet: the part of it spanned by the unit
-/// arrows `u` and `v`, out to `half` either way, with a few lines across it. (Fainter
-/// than the topic's own `sheet`: here a plane is one thing among many on the picture.)
-pub(super) fn plane(f: &mut Frame, centre: Vec3, u: Vec3, v: Vec3, half: f32, color: Color) {
-    let q = |s: f32, t: f32| centre + u * s + v * t;
-    f.dl.tris_alpha.quad(q(-half, -half), q(half, -half), q(half, half), q(-half, half), color.a(0.04));
-    for k in -2i32..=2 {
-        let s = k as f32 * half / 2.0;
-        let ink = if k.abs() == 2 { 0.4 } else { 0.14 };
-        f.line(q(s, -half), q(s, half), 1.0, color.a(ink));
-        f.line(q(-half, s), q(half, s), 1.0, color.a(ink));
-    }
 }
 
 /// The circle of radius 1 in the plane of the unit arrows `a` and `b`, as points.
@@ -480,6 +544,13 @@ pub struct LinearMap3 {
     show_eigen: bool,
     show_undo: bool,
     show_repeat: bool,
+    /// The map taken apart, in the panel's numbers.
+    show_parts: bool,
+    /// Space as it was and space after the map side by side, not on top of each other.
+    split: bool,
+    /// A new view to glide to: asked for when the two are set side by side or brought
+    /// back together.
+    wanted: Option<View>,
     stretch: stretch::State,
     eigen: eigen::State,
     undo: undo::State,
@@ -513,6 +584,9 @@ impl LinearMap3 {
             show_eigen: true,
             show_undo: false,
             show_repeat: false,
+            show_parts: false,
+            split: false,
+            wanted: None,
             stretch: Default::default(),
             eigen: Default::default(),
             undo: Default::default(),
@@ -571,6 +645,19 @@ impl LinearMap3 {
         self.set(locked(self.lock, self.m, j, magnet(self.m, j, p, reach)));
     }
 
+    /// The view the scene opens with, and the one for the two spaces side by side
+    /// (from further off, to take both in).
+    fn fitting_view(&self) -> View {
+        View::Orbit { target: Vec3::new(0.3, 0.3, 0.8), yaw: -0.35, pitch: 0.42, dist: if self.split { 15.0 } else { 11.0 } }
+    }
+
+    fn set_split(&mut self, on: bool) {
+        if self.split != on {
+            self.split = on;
+            self.wanted = Some(self.fitting_view());
+        }
+    }
+
     /// The next random matrix: entries of ordinary size, no two rolls the same.
     fn roll(&mut self) -> Mat3 {
         self.rolls += 1;
@@ -580,7 +667,7 @@ impl LinearMap3 {
 
     /// What lies over the picture: the sentence, the tags, and the buttons for what
     /// the picture shows.
-    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) {
+    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) -> f32 {
         let facts = Facts3::of(self.m.as_dmat3());
         let told = match (self.playing, self.route) {
             (true, Route::StretchTurn) => ["First the stretch, with no turning ...", "... then the turn (with a mirror, if space is turned inside out)."][stage.min(1)].to_string(),
@@ -595,7 +682,7 @@ impl LinearMap3 {
         let mut near: Vec<(Kind3, f64)> = KINDS3.iter().filter(|k| !facts.is(**k)).map(|k| (*k, k.off(facts.m))).collect();
         near.sort_by(|p, q| p.1.total_cmp(&q.1));
         let nearest: Vec<Chip> = near.iter().take(3).map(|(k, off)| Chip { kind: Some(k.index()), text: format!("{} ${}$", words::name(*k), bench::away(*off)), lit: false }).collect();
-        let show = [("volume", self.show_volume), ("stretch", self.show_stretch), ("eigenvectors", self.show_eigen), ("undo", self.show_undo), ("repeat", self.show_repeat)];
+        let show = [("volume", self.show_volume), ("stretch", self.show_stretch), ("eigenvectors", self.show_eigen), ("undo", self.show_undo), ("repeat", self.show_repeat), ("side by side", self.split)];
         let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show });
         if let Some(kind) = clicked.go {
             self.go_to(KINDS3[kind].nearest(facts.m).as_mat3());
@@ -606,80 +693,91 @@ impl LinearMap3 {
             Some(2) => self.show_eigen ^= true,
             Some(3) => self.show_undo ^= true,
             Some(4) => self.show_repeat ^= true,
+            Some(5) => self.set_split(!self.split),
             _ => {}
         }
+        clicked.bottom
     }
 
     /// The solid before the map and after it, and the volume it has then.
     fn draw_shape(&mut self, f: &mut Frame, cx: &mut Cx) {
-        let a = cx.a;
+        let (a, was, now) = (cx.a, cx.was, cx.now);
         let det = a.determinant();
         let body = if det >= 0.0 { SOLID } else { INSIDE_OUT };
-        let cube = |f: &mut Frame, m: Mat3, w: f32, c: Color| {
+        let cube = |f: &mut Frame, space: Space, m: Mat3, w: f32, c: Color| {
             for (p, q) in CUBE_EDGES {
-                f.line(m * Vec3::from(p), m * Vec3::from(q), w, c);
+                space.line(f, m * Vec3::from(p), m * Vec3::from(q), w, c);
             }
         };
         match self.shape {
             Shape::Cube => {
-                cube(f, Mat3::IDENTITY, 1.0, pal::DIM.a(0.5));
-                shaded_solid(f, a.x_axis, a.y_axis, a.z_axis, body);
-                cube(f, a, 1.6, pal::WHITE.a(0.85));
+                cube(f, was, Mat3::IDENTITY, 1.0, pal::DIM.a(if cx.split { 0.8 } else { 0.5 }));
+                shaded_solid(f, now.at(Vec3::ZERO), a.x_axis, a.y_axis, a.z_axis, body);
+                cube(f, now, a, 1.6, pal::WHITE.a(0.85));
                 for (p, q) in CUBE_EDGES {
-                    cx.busy(f, a * Vec3::from(p), a * Vec3::from(q));
+                    cx.busy(f, now, a * Vec3::from(p), a * Vec3::from(q));
                 }
             }
             Shape::Ball => {
                 // the ball of radius 1 as three circles, and the stretched ball they land on
                 for (p, q) in [(Vec3::X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::Z, Vec3::X)] {
-                    f.path(ring(p, q), 1.0, pal::DIM.a(0.5));
-                    f.path(ring(p, q).into_iter().map(|x| a * x), 1.8, body);
+                    was.path(f, ring(p, q), 1.0, pal::DIM.a(if cx.split { 0.8 } else { 0.5 }));
+                    now.path(f, ring(p, q).into_iter().map(|x| a * x), 1.8, body);
                 }
             }
             Shape::Dots => {
                 for (p, c) in lattice() {
-                    f.sphere(a * p, 0.085, c);
+                    if cx.split {
+                        was.ball(f, p, 0.06, c);
+                    }
+                    now.ball(f, a * p, 0.085, c);
                 }
             }
         }
         if let Some(volume) = self.shape.volume() {
             let centre = if self.shape == Shape::Cube { a * Vec3::splat(0.5) } else { Vec3::ZERO };
-            cx.name("volume", centre, format!("volume ${}$", fmt(volume * det)), 13.0, pal::WHITE);
+            cx.name("volume", now, centre, format!("volume ${}$", fmt(volume * det)), 13.0, pal::WHITE);
         }
     }
 
     /// The basis arrows and where they land: the columns of the matrix, to be dragged.
     fn draw_columns(&mut self, f: &mut Frame, cx: &mut Cx) {
+        let (was, now) = (cx.was, cx.now);
         let cols = columns(cx.a);
         for k in 0..3 {
             // the arrow as it was: one step along its axis
             let mut e = Vec3::ZERO;
             e[k] = 1.0;
-            f.arrow(Vec3::ZERO, e, 1.3, COLUMNS[k].a(0.45));
-            cx.arrow(f, cols[k], 3.4, COLUMNS[k]);
+            if cx.split {
+                cx.arrow(f, was, e, 2.6, COLUMNS[k]);
+                cx.name(("basis", k), was, e, format!("$e_{}$", k + 1), 15.0, COLUMNS[k]);
+            } else {
+                was.arrow(f, Vec3::ZERO, e, 1.3, COLUMNS[k].a(0.45));
+            }
+            cx.arrow(f, now, cols[k], 3.4, COLUMNS[k]);
             let mut p = cols[k];
             if cx.settled {
-                if f.drag3(10 + k as u32, &mut p, None, COLUMNS[k]) {
+                if now.drag(f, 10 + k as u32, &mut p, COLUMNS[k]) {
                     self.drag_column(k, p);
                 }
             } else {
-                f.dot(p, 7.0, COLUMNS[k]);
+                now.dot(f, p, 7.0, COLUMNS[k]);
             }
-            cx.name(("column", k), cols[k], format!("$Ae_{}$", k + 1), 16.0, COLUMNS[k]);
+            cx.name(("column", k), now, cols[k], format!("$Ae_{}$", k + 1), 16.0, COLUMNS[k]);
         }
     }
 
     /// The inputs and where they land; their sum; the map applied again and again.
     fn draw_inputs(&mut self, f: &mut Frame, cx: &mut Cx) {
-        let a = cx.a;
+        let (a, was, now) = (cx.a, cx.was, cx.now);
         if self.second {
             let (v, w) = (self.v, self.w);
             for (from, to) in [(v, v + w), (w, v + w)] {
-                f.dashed(from, to, 1.0, pal::DIM.a(0.6));
-                f.dashed(a * from, a * to, 1.1, pal::DIM.a(0.8));
+                was.dashed(f, from, to, 1.0, pal::DIM.a(0.6));
+                now.dashed(f, a * from, a * to, 1.1, pal::DIM.a(0.8));
             }
-            cx.arrow(f, a * (v + w), 2.0, pal::DIM);
-            cx.name("sum landed", a * (v + w), "$A(v + w) = Av + Aw$", 13.0, pal::DIM);
+            cx.arrow(f, now, a * (v + w), 2.0, pal::DIM);
+            cx.name("sum landed", now, a * (v + w), "$A(v + w) = Av + Aw$", 13.0, pal::DIM);
         }
         if self.show_repeat {
             let mut p = a * self.v;
@@ -689,32 +787,60 @@ impl LinearMap3 {
                     break;
                 }
                 let fade = 1.0 - k as f32 / 30.0;
-                f.line(p, next, 1.0, INPUT.a(0.35 * fade));
-                f.dot(next, 6.5 - 0.12 * k as f32, INPUT.a(0.85 * fade));
+                now.line(f, p, next, 1.0, INPUT.a(0.35 * fade));
+                now.dot(f, next, 6.5 - 0.12 * k as f32, INPUT.a(0.85 * fade));
                 if k <= 3 {
-                    cx.name(("power", k), next, format!("$A^{k}v$"), 12.0, INPUT.a(0.8));
+                    cx.name(("power", k), now, next, format!("$A^{k}v$"), 12.0, INPUT.a(0.8));
                 }
                 p = next;
             }
         }
         let inputs: Vec<(usize, Vec3, Color, &str, &str)> = [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$")].into_iter().take(if self.second { 2 } else { 1 }).collect();
         for (k, p, color, name, landed) in inputs {
-            f.dashed(Vec3::ZERO, p, 1.5, color.a(0.6));
-            cx.busy(f, Vec3::ZERO, p);
-            cx.arrow(f, a * p, 2.6, color);
+            if cx.split {
+                was.arrow(f, Vec3::ZERO, p, 2.2, color);
+            } else {
+                was.dashed(f, Vec3::ZERO, p, 1.5, color.a(0.6));
+            }
+            cx.busy(f, was, Vec3::ZERO, p);
+            cx.arrow(f, now, a * p, 2.6, color);
             let mut q = p;
-            if f.drag3(20 + k as u32, &mut q, None, color) {
+            if was.drag(f, 20 + k as u32, &mut q, color) {
                 *(if k == 0 { &mut self.v } else { &mut self.w }) = q;
             }
-            cx.name(("input", k), p, name, 15.0, color);
-            cx.name(("landed", k), a * p, landed, 15.0, color);
+            cx.name(("input", k), was, p, name, 15.0, color);
+            cx.name(("landed", k), now, a * p, landed, 15.0, color);
+        }
+    }
+
+    /// Where the two spaces lie on the picture: on top of each other, or side by side
+    /// (one above the other in an upright window, below what is written over the
+    /// picture's top, which ends at `top` logical pixels).
+    fn spaces(&self, f: &Frame, top: f32) -> (Space, Space) {
+        if !self.split {
+            return (Space { shift: Vec3::ZERO }, Space { shift: Vec3::ZERO });
+        }
+        let view = f.view_size();
+        let wpp = f.cam.world_per_px(f.cam.target()) * f.px;
+        if view.y > view.x * 1.15 {
+            // the middles of the upper and the lower half of what is left under the writing
+            let left = (view.y - top).max(view.y * 0.5);
+            let up = |px: f32| Space { shift: f.cam.up * (wpp * (view.y * 0.5 - px)) };
+            (up(top + left * 0.25), up(top + left * 0.75))
+        } else {
+            let d = f.cam.right * (wpp * view.x * 0.25);
+            (Space { shift: -d }, Space { shift: d })
         }
     }
 }
 
 impl Scene for LinearMap3 {
     fn view(&self) -> View {
-        View::Orbit { target: Vec3::new(0.3, 0.3, 0.8), yaw: -0.35, pitch: 0.42, dist: 11.0 }
+        self.fitting_view()
+    }
+
+    fn take_view(&mut self) -> Option<View> {
+        self.wanted.take()
     }
 
     fn animated(&self) -> bool {
@@ -779,6 +905,9 @@ impl Scene for LinearMap3 {
         }
 
         ui::section(ui, "Before and after");
+        let mut split = self.split;
+        ui::checkbox(ui, &mut split, "side by side: space as it was, and where the map sends it");
+        self.set_split(split);
         if ui.button("replay").clicked() {
             self.replay();
         }
@@ -810,6 +939,7 @@ impl Scene for LinearMap3 {
         if self.show_undo {
             undo::controls(&mut self.undo, ui);
         }
+        ui::checkbox(ui, &mut self.show_parts, "parts: the map as simpler maps, among the numbers below");
 
         let facts = Facts3::of(self.m.as_dmat3());
         ui::section(ui, "Reading the picture");
@@ -908,6 +1038,17 @@ impl Scene for LinearMap3 {
         if self.show_undo {
             undo::numbers(&self.undo, ui, &facts);
         }
+        if self.show_parts {
+            let matrix = |m: DMat3| bmatrix(&[[m.x_axis.x, m.y_axis.x, m.z_axis.x], [m.x_axis.y, m.y_axis.y, m.z_axis.y], [m.x_axis.z, m.y_axis.z, m.z_axis.z]], 2);
+            let (sym, skew) = facts.sym_skew();
+            ui::note(ui, "The map taken apart, two ways. As a sum of a symmetric part (a scaling along three lines at right angles) and a skew-symmetric part (which sends every arrow to one at right angles to it):");
+            ui::equation(ui, &format!(r"\tfrac{{1}}{{2}}(A + A^\top) = {}", matrix(sym)));
+            ui::equation(ui, &format!(r"\tfrac{{1}}{{2}}(A - A^\top) = {}", matrix(skew)));
+            let (q, s) = facts.polar();
+            ui::note(ui, "As a product $A = QS$: a stretch with no turning ($S$, which is symmetric), then a map that keeps lengths ($Q$):");
+            ui::equation(ui, &format!("S = {}", matrix(s)));
+            ui::equation(ui, &format!("Q = {}", matrix(q)));
+        }
         ui::see_also(
             ui,
             &[
@@ -926,13 +1067,21 @@ impl Scene for LinearMap3 {
         let settled = self.morph >= 1.0 && self.glide.is_none();
         let mut room = Room::new(f);
         // what lies over the picture comes first: a click on a button is the button's
-        self.overlay(f, &mut room, stage);
+        let under = self.overlay(f, &mut room, stage);
         let wpp = f.cam.world_per_px(Vec3::ZERO) * f.px;
         if wpp.is_finite() && wpp > 0.0 {
             self.wpp = wpp;
         }
 
-        let mut cx = Cx { a, facts: Facts3::of(a.as_dmat3()), settled, wish: None, room: &mut room, asks: Vec::new() };
+        let (was, now) = self.spaces(f, under);
+        if self.split {
+            // which is which
+            let view = f.view_size();
+            let (before, after) = if view.y > view.x * 1.15 { (Vec2::new(14.0, under + 6.0), Vec2::new(14.0, (view.y + under) * 0.5 + 6.0)) } else { (Vec2::new(14.0, under + 6.0), Vec2::new(view.x * 0.5 + 12.0, under + 6.0)) };
+            f.caption_px(before, "before: space as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
+            f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
+        }
+        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, wish: None, room: &mut room, asks: Vec::new() };
         if self.show_volume {
             self.draw_shape(f, &mut cx);
         }

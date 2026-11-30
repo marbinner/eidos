@@ -82,7 +82,7 @@ fn nearest_answer(facts: &Facts3, b: DVec3) -> (DVec3, DVec3) {
 }
 
 pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
-    let facts = cx.facts.clone();
+    let (facts, was, now) = (cx.facts.clone(), cx.was, cx.now);
     let wpp = f.cam.world_per_px(Vec3::ZERO) * f.px;
     let inverse = facts.inverse().map(|m| m.as_mat3()).filter(|m| m.is_finite());
     let (u, v) = (facts.u.as_mat3(), facts.v.as_mat3());
@@ -90,40 +90,40 @@ pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
         (Some(back), _) => {
             for k in 0..3 {
                 let p = back.col(k);
-                cx.arrow(f, p, 1.8, UNDO);
-                cx.name(("inverse", k), p, format!("$A^{{-1}}e_{}$", k + 1), 13.0, UNDO);
+                cx.arrow(f, was, p, 1.8, UNDO);
+                cx.name(("inverse", k), was, p, format!("$A^{{-1}}e_{}$", k + 1), 13.0, UNDO);
             }
         }
         (None, 2) => {
             // a line lands on 0; everything lands on a plane
-            f.dashed(-v.col(2) * 6.0, v.col(2) * 6.0, 2.0, UNDO);
-            plane(f, Vec3::ZERO, u.col(0), u.col(1), 2.6, UNDO);
-            cx.name("kernel", v.col(2) * 2.2, "these all land on $0$", 12.5, UNDO);
-            cx.name("image", (u.col(0) - u.col(1)) * 1.8, "everything lands on this plane", 12.5, UNDO);
+            was.dashed(f, -v.col(2) * 6.0, v.col(2) * 6.0, 2.0, UNDO);
+            now.plane(f, Vec3::ZERO, u.col(0), u.col(1), 2.6, UNDO);
+            cx.name("kernel", was, v.col(2) * 2.2, "these all land on $0$", 12.5, UNDO);
+            cx.name("image", now, (u.col(0) - u.col(1)) * 1.8, "everything lands on this plane", 12.5, UNDO);
         }
         (None, 1) => {
             // a plane lands on 0; everything lands on a line
-            plane(f, Vec3::ZERO, v.col(1), v.col(2), 2.6, UNDO);
-            f.dashed_path(ring(v.col(1), v.col(2)).into_iter().map(|p| p * 2.6), 1.4, UNDO);
-            f.line(-u.col(0) * 6.0, u.col(0) * 6.0, 1.8, UNDO);
-            cx.name("kernel", (v.col(1) - v.col(2)) * 1.8, "these all land on $0$", 12.5, UNDO);
-            cx.name("image", u.col(0) * 2.2, "everything lands on this line", 12.5, UNDO);
+            was.plane(f, Vec3::ZERO, v.col(1), v.col(2), 2.6, UNDO);
+            was.dashed_path(f, ring(v.col(1), v.col(2)).into_iter().map(|p| p * 2.6), 1.4, UNDO);
+            now.line(f, -u.col(0) * 6.0, u.col(0) * 6.0, 1.8, UNDO);
+            cx.name("kernel", was, (v.col(1) - v.col(2)) * 1.8, "these all land on $0$", 12.5, UNDO);
+            cx.name("image", now, u.col(0) * 2.2, "everything lands on this line", 12.5, UNDO);
         }
         _ => {}
     }
     if state.target {
         let mut b = state.b;
-        if f.drag3(30, &mut b, None, UNDO) {
+        if now.drag(f, 30, &mut b, UNDO) {
             state.b = b;
         }
         let b = state.b;
-        cx.name("target", b, "$b$", 15.0, UNDO);
+        cx.name("target", now, b, "$b$", 15.0, UNDO);
         match (inverse, facts.rank) {
             (Some(back), _) => {
                 let x = back * b;
-                f.dashed(Vec3::ZERO, x, 1.4, UNDO.a(0.8));
-                f.dot(x, 8.0, UNDO);
-                cx.name("answer", x, "$x = A^{-1}b$", 13.5, UNDO);
+                was.dashed(f, Vec3::ZERO, x, 1.4, UNDO.a(0.8));
+                was.dot(f, x, 8.0, UNDO);
+                cx.name("answer", was, x, "$x = A^{-1}b$", 13.5, UNDO);
             }
             (None, 1 | 2) => {
                 let (reach, x) = nearest_answer(&facts, b.as_dvec3());
@@ -131,16 +131,16 @@ pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
                 if (reach - b).length() <= 5.0 * wpp {
                     // b is reached: by a whole line of inputs (or a whole plane of them)
                     if facts.rank == 2 {
-                        f.line(x - v.col(2) * 6.0, x + v.col(2) * 6.0, 1.6, UNDO);
+                        was.line(f, x - v.col(2) * 6.0, x + v.col(2) * 6.0, 1.6, UNDO);
                     } else {
-                        plane(f, x, v.col(1), v.col(2), 1.6, UNDO);
+                        was.plane(f, x, v.col(1), v.col(2), 1.6, UNDO);
                     }
-                    f.dot(x, 7.0, UNDO);
-                    cx.name("answer", x, "all of these land on $b$", 12.5, UNDO);
+                    was.dot(f, x, 7.0, UNDO);
+                    cx.name("answer", was, x, "all of these land on $b$", 12.5, UNDO);
                 } else {
-                    f.dashed(b, reach, 1.2, UNDO.a(0.8));
-                    f.dot(reach, 6.0, UNDO.a(0.8));
-                    cx.name("nearest", reach, "nothing lands on $b$: this is as near as it gets", 12.5, UNDO);
+                    now.dashed(f, b, reach, 1.2, UNDO.a(0.8));
+                    now.dot(f, reach, 6.0, UNDO.a(0.8));
+                    cx.name("nearest", now, reach, "nothing lands on $b$: this is as near as it gets", 12.5, UNDO);
                 }
             }
             _ => {}

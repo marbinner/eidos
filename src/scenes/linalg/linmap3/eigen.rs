@@ -57,23 +57,30 @@ pub fn numbers(_: &State, ui: &mut egui::Ui, facts: &Facts3) {
 }
 
 pub fn draw(_: &mut State, f: &mut Frame, cx: &mut Cx) {
-    let (a, eigen) = (cx.a, cx.facts.eigen.clone());
+    let (a, eigen, was, now) = (cx.a, cx.facts.eigen.clone(), cx.was, cx.now);
+    // (a line or a plane the map keeps is the same in space before the map and after
+    // it: side by side, it is drawn in both)
+    let both: Vec<Space> = if cx.split { vec![was, now] } else { vec![now] };
     for (k, r) in eigen.real.iter().enumerate() {
         let l = r.l as f32;
         let name = format!(r"$\lambda_{} = {}$", k + 1, num(r.l, 2));
         match r.along.as_slice() {
             [e] => {
                 let e = e.as_vec3();
-                f.dashed(-e * 6.0, e * 6.0, 1.5, EIGEN.a(0.8));
-                f.arrow(Vec3::ZERO, e, 1.3, EIGEN.a(0.7));
-                cx.arrow(f, e * l, 2.4, EIGEN);
-                cx.name(("eigen", k), if l.abs() > 0.05 { e * l } else { e }, name, 13.0, EIGEN);
+                for space in &both {
+                    space.dashed(f, -e * 6.0, e * 6.0, 1.5, EIGEN.a(0.8));
+                }
+                was.arrow(f, Vec3::ZERO, e, 1.3, EIGEN.a(0.7));
+                cx.arrow(f, now, e * l, 2.4, EIGEN);
+                cx.name(("eigen", k), now, if l.abs() > 0.05 { e * l } else { e }, name, 13.0, EIGEN);
             }
             [e0, e1] => {
                 // a plane of eigenvectors: all of it is scaled alike
                 let (e0, e1) = (e0.as_vec3(), e1.as_vec3());
-                plane(f, Vec3::ZERO, e0, e1, 1.8, EIGEN);
-                cx.name(("eigen", k), (e0 + e1) * 1.4, format!("{name} for every arrow in this plane"), 13.0, EIGEN);
+                for space in &both {
+                    space.plane(f, Vec3::ZERO, e0, e1, 1.8, EIGEN);
+                }
+                cx.name(("eigen", k), now, (e0 + e1) * 1.4, format!("{name} for every arrow in this plane"), 13.0, EIGEN);
             }
             _ => {}
         }
@@ -81,14 +88,16 @@ pub fn draw(_: &mut State, f: &mut Frame, cx: &mut Cx) {
     if let Some(p) = eigen.pair {
         // the plane the map turns within itself: a circle in it, and where it lands
         let (p0, p1) = (p.plane[0].as_vec3(), p.plane[1].as_vec3());
-        plane(f, Vec3::ZERO, p0, p1, 1.8, EIGEN);
+        for space in &both {
+            space.plane(f, Vec3::ZERO, p0, p1, 1.8, EIGEN);
+        }
         let circle = ring(p0, p1);
-        f.path(circle.iter().copied(), 1.1, EIGEN.a(0.6));
-        f.path(circle.iter().map(|x| a * *x), 2.0, EIGEN);
+        was.path(f, circle.iter().copied(), 1.1, EIGEN.a(0.6));
+        now.path(f, circle.iter().map(|x| a * *x), 2.0, EIGEN);
         // one arrow of the circle, and where it goes: the turn
-        f.arrow(Vec3::ZERO, p0, 1.3, EIGEN.a(0.7));
-        cx.arrow(f, a * p0, 2.2, EIGEN);
-        cx.name("turned", (p0 - p1) * 1.3, "the map turns this plane within itself", 12.5, EIGEN);
+        was.arrow(f, Vec3::ZERO, p0, 1.3, EIGEN.a(0.7));
+        cx.arrow(f, now, a * p0, 2.2, EIGEN);
+        cx.name("turned", now, (p0 - p1) * 1.3, "the map turns this plane within itself", 12.5, EIGEN);
     }
 }
 
