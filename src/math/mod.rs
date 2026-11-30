@@ -8,6 +8,7 @@ pub mod expr;
 pub mod hermite;
 pub mod laws;
 pub mod linalg;
+pub mod maps;
 pub mod nn;
 pub mod optim;
 pub mod packing;

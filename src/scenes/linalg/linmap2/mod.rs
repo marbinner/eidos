@@ -1,0 +1,1528 @@
+//! Linear maps of the plane: a bench for trying any map, and seeing what kind of map
+//! it is.
+//!
+//! The visitor sets a map by dragging where the two basis arrows land (or where any
+//! two arrows of their own land), and the scene says what that makes it: in a sentence,
+//! in tags for the kinds of map it is (and nearly is), and layer by layer on the
+//! picture: areas, stretches, eigenvectors, what it loses and how to undo it.
+//!
+//! The parts: [`pane`] is the plane before the map and the plane after it, on top of
+//! each other or side by side; [`words`] the sentence and the names of the kinds;
+//! [`stretch`], [`eigen`] and [`undo`] the layers, each with its drawing, its controls
+//! and its numbers. The arithmetic is `crate::math::maps`.
+
+use super::*;
+use crate::math::maps::{self, Eigen2, Facts2, Kind2, KINDS2};
+use crate::scenes::stats::plot;
+use glam::{DMat2, DVec2};
+
+mod eigen;
+mod pane;
+mod stretch;
+mod undo;
+mod words;
+
+use pane::{Layout, Pane};
+
+pub const DEF: SceneDef = SceneDef {
+    id: "linmap2",
+    title: "Linear maps",
+    group: "Linear algebra: vectors and maps",
+    blurb: "Drag where the basis arrows land, or any two arrows of your own, and see what kind of map that makes: what it keeps, what it stretches, which lines stay put, what it loses.",
+    make: |g| Box::new(LinearMap2::new(g)),
+};
+
+// ----- the colours: one for each thing the picture shows --------------------------------
+
+/// The square grid after the map.
+const GRID: Color = pal::BLUE;
+/// The two basis arrows, and where they land: the columns of the matrix.
+const FIRST: Color = pal::PINK;
+const SECOND: Color = pal::GREEN;
+/// The shape and its area; and the same once the plane has been turned over.
+const SHAPE: Color = pal::YELLOW;
+const TURNED_OVER: Color = pal::RED;
+/// The inputs: v, and the second one, w.
+const INPUT: Color = pal::WHITE;
+const OTHER: Color = Color::hex(0xA9B6D0);
+/// The layers.
+const EIGEN: Color = pal::ORANGE;
+const STRETCH: Color = pal::PURPLE;
+const UNDO: Color = pal::CYAN;
+
+/// The largest entry dragging may give the matrix (typing allows the same).
+const ENTRY_MAX: f32 = 100.0;
+
+// ----- what the visitor chooses ----------------------------------------------------------
+
+/// The shape whose area the map is seen to scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Square,
+    Circle,
+    Letter,
+    Triangle,
+    Cloud,
+}
+
+const SHAPES: [Shape; 5] = [Shape::Square, Shape::Circle, Shape::Letter, Shape::Triangle, Shape::Cloud];
+
+/// The letter F: it has no symmetry, so a turn, a mirror and a shear each show.
+const LETTER: [Vec2; 10] = [
+    Vec2::new(0.0, 0.0),
+    Vec2::new(0.3, 0.0),
+    Vec2::new(0.3, 0.55),
+    Vec2::new(0.75, 0.55),
+    Vec2::new(0.75, 0.85),
+    Vec2::new(0.3, 0.85),
+    Vec2::new(0.3, 1.1),
+    Vec2::new(1.0, 1.1),
+    Vec2::new(1.0, 1.4),
+    Vec2::new(0.0, 1.4),
+];
+/// The same as three boxes (corner, opposite corner), for filling.
+const LETTER_BOXES: [(Vec2, Vec2); 3] = [(Vec2::new(0.0, 0.0), Vec2::new(0.3, 1.4)), (Vec2::new(0.3, 1.1), Vec2::new(1.0, 1.4)), (Vec2::new(0.3, 0.55), Vec2::new(0.75, 0.85))];
+
+/// How many corners the circle is drawn with.
+const ROUND: usize = 96;
+
+impl Shape {
+    fn name(self) -> &'static str {
+        match self {
+            Shape::Square => "unit square",
+            Shape::Circle => "unit disc",
+            Shape::Letter => "letter F",
+            Shape::Triangle => "your triangle",
+            Shape::Cloud => "dots",
+        }
+    }
+}
+
+/// The signed area of a polygon, positive if its corners run anticlockwise.
+fn polygon_area(corners: &[Vec2]) -> f32 {
+    (0..corners.len()).map(|i| corners[i].perp_dot(corners[(i + 1) % corners.len()])).sum::<f32>() * 0.5
+}
+
+/// The dots of the cloud: a fixed scatter round (0.4, 0.3), the same in every visit.
+fn cloud() -> Vec<Vec2> {
+    let mut rng = Rng::new(5);
+    (0..70).map(|_| Vec2::new(0.4 + 0.75 * rng.normal(), 0.3 + 0.55 * rng.normal())).collect()
+}
+
+/// What stays as it is while a column is dragged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lock {
+    Free,
+    Area,
+    RightAngle,
+    Shape,
+    Lengths,
+    Symmetric,
+}
+
+const LOCKS: [Lock; 6] = [Lock::Free, Lock::Area, Lock::RightAngle, Lock::Shape, Lock::Lengths, Lock::Symmetric];
+
+impl Lock {
+    fn name(self) -> &'static str {
+        match self {
+            Lock::Free => "nothing",
+            Lock::Area => "the area",
+            Lock::RightAngle => "a right angle",
+            Lock::Shape => "shapes",
+            Lock::Lengths => "lengths",
+            Lock::Symmetric => "symmetry",
+        }
+    }
+
+    /// What it does, for the note under the choice.
+    fn note(self) -> &'static str {
+        match self {
+            Lock::Free => "Each arrow tip goes where you drag it.",
+            Lock::Area => r"The tip you drag slides along the other arrow's direction, so the parallelogram keeps its area: $\det A$ stays what it is. Every such move is a shear.",
+            Lock::RightAngle => "The other arrow turns with the one you drag, keeping its own length and a right angle to it: the grid stays a grid of rectangles.",
+            Lock::Shape => r"The other arrow follows at a right angle and at the same length: $A$ stays a rotation (or a reflection) times a scaling, and every shape keeps its shape.",
+            Lock::Lengths => "Both arrows keep length 1 and a right angle between them: $A$ stays a rotation (or a reflection).",
+            Lock::Symmetric => r"The other arrow's tip moves so that $A$ stays equal to $A^\top$: the map stays a scaling along two lines at right angles.",
+        }
+    }
+}
+
+/// The matrix after column `j` has been dragged to `p`, with `lock` kept.
+fn locked(lock: Lock, m: Mat2, j: usize, p: Vec2) -> Mat2 {
+    let other = if j == 0 { m.y_axis } else { m.x_axis };
+    let quarter = |v: Vec2| Vec2::new(-v.y, v.x);
+    // (the other arrow goes a quarter turn from the dragged one, on the side it is on now)
+    let side = if m.determinant() < 0.0 { -1.0 } else { 1.0 };
+    let across = |p: Vec2| if j == 0 { quarter(p) * side } else { quarter(p) * -side };
+    let (p, other) = match lock {
+        Lock::Free => (p, other),
+        Lock::Area => {
+            // the determinant as a function of the dragged column has this slope: the
+            // tip goes to the nearest point where the determinant is what it was
+            let slope = if j == 0 { Vec2::new(other.y, -other.x) } else { Vec2::new(-other.y, other.x) };
+            let now = if j == 0 { p.perp_dot(other) } else { other.perp_dot(p) };
+            if slope.length_squared() < 1e-10 {
+                (p, other)
+            } else {
+                (p + slope * ((m.determinant() - now) / slope.length_squared()), other)
+            }
+        }
+        Lock::RightAngle => match p.try_normalize() {
+            Some(unit) => (p, across(unit) * other.length()),
+            None => (p, other),
+        },
+        Lock::Shape => (p, across(p)),
+        Lock::Lengths => {
+            let unit = p.try_normalize().unwrap_or(if j == 0 { Vec2::X } else { Vec2::Y });
+            (unit, across(unit))
+        }
+        Lock::Symmetric => {
+            if j == 0 {
+                (p, Vec2::new(p.y, other.y))
+            } else {
+                (p, Vec2::new(other.x, p.x))
+            }
+        }
+    };
+    if j == 0 {
+        Mat2::from_cols(p, other)
+    } else {
+        Mat2::from_cols(other, p)
+    }
+}
+
+/// How near (in logical pixels) a dragged tip must come to a special place to be
+/// drawn to it.
+const SNAP_PIXELS: f32 = 7.0;
+
+/// Where a tip dragged to `p` goes instead, if within `reach` of it there is a place
+/// that makes the map of a kind it is not yet of (two kinds, if one place does for
+/// both): a tip dragged nearly to where the map is a rotation, or symmetric, or keeps
+/// areas, lands there exactly. Otherwise `p` itself.
+///
+/// `with` is the matrix when the tip is at a place, and `tip` where the tip is for a
+/// matrix; `far` is how much the matrix can change for the tip moving `reach`.
+fn magnet(with: &dyn Fn(Vec2) -> Mat2, tip: &dyn Fn(DMat2) -> Vec2, p: Vec2, reach: f32, far: f32) -> Vec2 {
+    if reach <= 0.0 || !p.is_finite() {
+        return p;
+    }
+    let here = with(p).as_dmat2();
+    if !here.is_finite() {
+        return p;
+    }
+    // The place for the tip that makes the map of all of `kinds`, if there is one
+    // close by: the tip goes to where it would be in the nearest map of each kind in
+    // turn, over and over (the rest of the map staying as dragging leaves it), which
+    // closes in on a place that serves them all, where there is one.
+    let pull = |kinds: &[Kind2], from: Vec2| -> Option<Vec2> {
+        let mut q = from;
+        for _ in 0..60 {
+            let before = q;
+            for kind in kinds {
+                q = tip(kind.nearest(with(q).as_dmat2()));
+            }
+            if !q.is_finite() || (q - p).length() > 2.0 * reach {
+                return None;
+            }
+            if (q - before).length() <= 1e-7 * (1.0 + q.length()) {
+                break;
+            }
+        }
+        let m = with(q).as_dmat2();
+        let exact = 1e-5 * maps::size(m).max(1.0);
+        (m.is_finite() && (q - p).length() <= reach && kinds.iter().all(|k| k.off(m) <= exact)).then_some(q)
+    };
+    // (only a kind the map is close to can have such a place close by)
+    let close: Vec<Kind2> = KINDS2.into_iter().filter(|k| !k.is(here) && k.off(here) <= far as f64).collect();
+    let nearest = |found: Vec<(Kind2, Vec2)>| found.into_iter().min_by(|a, b| (a.1 - p).length().total_cmp(&(b.1 - p).length()));
+    let Some((first, at)) = nearest(close.iter().filter_map(|k| pull(&[*k], p).map(|q| (*k, q))).collect()) else { return p };
+    // from there, a place that makes it of a second kind as well
+    let both = nearest(close.iter().filter(|k| **k != first && !k.is(with(at).as_dmat2())).filter_map(|k| pull(&[first, *k], at).map(|q| (*k, q))).collect());
+    // (to five decimals: the closing in stops a hair short, and 1.0000006 is 1)
+    let q = both.map_or(at, |(_, q)| q);
+    (q * 1e5).round() / 1e5
+}
+
+/// How the animation gets from the plane as it was to the plane after the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Route {
+    /// Every point straight to where it lands.
+    Straight,
+    /// A stretch with no turning, then a turn (or a mirror).
+    StretchTurn,
+    /// A turn, a stretch along the axes, a turn: the singular value decomposition.
+    TurnStretchTurn,
+}
+
+const ROUTES: [Route; 3] = [Route::Straight, Route::StretchTurn, Route::TurnStretchTurn];
+
+impl Route {
+    fn name(self) -> &'static str {
+        match self {
+            Route::Straight => "straight there",
+            Route::StretchTurn => "stretch, then turn",
+            Route::TurnStretchTurn => "turn, stretch, turn",
+        }
+    }
+
+    fn seconds(self) -> f32 {
+        match self {
+            Route::Straight => 1.6,
+            Route::StretchTurn => 3.0,
+            Route::TurnStretchTurn => 4.2,
+        }
+    }
+
+    fn stages(self) -> usize {
+        match self {
+            Route::Straight => 1,
+            Route::StretchTurn => 2,
+            Route::TurnStretchTurn => 3,
+        }
+    }
+}
+
+/// An angle brought to between −π and π.
+fn short_way(a: f64) -> f64 {
+    (a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
+}
+
+/// The map at `t` of the way (0 to 1) along a route from the identity to `m`, and
+/// which stage of the route that is (from 0).
+fn on_the_way(route: Route, m: Mat2, t: f32) -> (Mat2, usize) {
+    if t >= 1.0 {
+        return (m, route.stages() - 1);
+    }
+    let t = t.max(0.0) as f64;
+    let f = Facts2::of(m.as_dmat2());
+    let id = DMat2::IDENTITY;
+    // (which stage, and how far through it, eased at both ends)
+    let stages = route.stages() as f64;
+    let stage = ((t * stages).floor() as usize).min(route.stages() - 1);
+    let within = smoothstep((t * stages - stage as f64) as f32) as f64;
+    let done = |k: usize| if stage > k { 1.0 } else if stage == k { within } else { 0.0 };
+    // The singular vectors are settled only up to turning both half round: taken so
+    // that the first turn is the short way.
+    let beta = (f.beta + std::f64::consts::FRAC_PI_2).rem_euclid(std::f64::consts::PI) - std::f64::consts::FRAC_PI_2;
+    let alpha = short_way(f.alpha + (beta - f.beta));
+    let shown = match route {
+        Route::Straight => id + (f.m - id) * within,
+        Route::StretchTurn => {
+            let (q, s) = f.polar();
+            let stretch = id + (s - id) * done(0);
+            // a turn turns; a mirror cannot be reached by turning, and squashes the
+            // plane flat on the way over
+            let rest = if f.flip > 0.0 { maps::turn(short_way(f.alpha - f.beta) * done(1)) } else { id + (q - id) * done(1) };
+            rest * stretch
+        }
+        Route::TurnStretchTurn => {
+            let stretch = DVec2::new(1.0 + (f.sigma[0] - 1.0) * done(1), 1.0 + (f.flip * f.sigma[1] - 1.0) * done(1));
+            maps::turn(alpha * done(2)) * DMat2::from_diagonal(stretch) * maps::turn(-beta * done(0))
+        }
+    };
+    (shown.as_mat2(), stage)
+}
+
+/// The matrix on its way to another, after a tag was clicked.
+#[derive(Clone, Copy, Debug)]
+struct Glide {
+    from: Mat2,
+    to: Mat2,
+    t: f32,
+}
+
+// ----- what a layer draws with -----------------------------------------------------------
+
+/// Which of the two planes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Plane {
+    /// The plane before the map.
+    In,
+    /// The plane after it.
+    Out,
+}
+
+/// A name asked for, to be written once everything is drawn and the room is known.
+struct Ask {
+    plane: Plane,
+    tag: Tag,
+    /// The point to be named; or several, of which the first with room is.
+    at: Vec<Vec2>,
+    text: String,
+    size: f32,
+    color: Color,
+    towards: Vec2,
+}
+
+/// What a layer is given to draw with in a frame.
+pub(super) struct Cx<'a> {
+    pub lay: Layout,
+    /// The map as it is on the picture now: on its way from the identity while the
+    /// animation plays, the matrix itself otherwise. A layer draws this one.
+    pub a: Mat2,
+    /// Its facts.
+    pub facts: Facts2,
+    /// The picture shows the map itself (the animation is at its end): what is on the
+    /// plane after the map can be dragged.
+    pub settled: bool,
+    /// The inputs.
+    pub v: Vec2,
+    pub w: Option<Vec2>,
+    room: &'a mut Room,
+    asks: Vec<Ask>,
+    /// How much of the picture's right edge, from the bottom up, charts have taken.
+    charts: f32,
+}
+
+impl Cx<'_> {
+    pub fn pane(&self, plane: Plane) -> Pane {
+        match plane {
+            Plane::In => self.lay.inp,
+            Plane::Out => self.lay.out,
+        }
+    }
+
+    /// Ask for `text` beside the point `at` of a plane, on whichever side is clear,
+    /// trying first the side `towards` (a direction of the plane). Names are written
+    /// when everything is drawn, in the order asked.
+    #[allow(clippy::too_many_arguments)]
+    pub fn name(&mut self, plane: Plane, tag: impl Into<Tag>, at: Vec2, text: impl Into<String>, size: f32, color: Color, towards: Vec2) {
+        self.asks.push(Ask { plane, tag: tag.into(), at: vec![at], text: text.into(), size, color, towards });
+    }
+
+    /// Ask for `text` on the first of several points of a plane that has room for it
+    /// (on the point itself: for words that belong inside a shape).
+    pub fn name_inside(&mut self, plane: Plane, tag: impl Into<Tag>, at: Vec<Vec2>, text: impl Into<String>, size: f32, color: Color) {
+        self.asks.push(Ask { plane, tag: tag.into(), at, text: text.into(), size, color, towards: Vec2::ZERO });
+    }
+
+    /// Keep names off the segment from `a` to `b` of a plane.
+    pub fn busy(&mut self, f: &Frame, plane: Plane, a: Vec2, b: Vec2) {
+        self.pane(plane).busy(f, self.room, a, b);
+    }
+
+    /// An arrow from 0 to `tip` on a plane, which names keep clear of.
+    pub fn arrow(&mut self, f: &mut Frame, plane: Plane, tip: Vec2, width: f32, color: Color) {
+        self.pane(plane).arrow(f, Vec2::ZERO, tip, width, color);
+        self.busy(f, plane, Vec2::ZERO, tip);
+    }
+
+    /// Room for a chart `size` logical pixels across and down, in the picture's lower
+    /// right corner, above any chart placed before it: its top-left and bottom-right
+    /// corners, or nothing if the picture is too small to spare the room.
+    pub fn chart(&mut self, f: &Frame, size: Vec2) -> Option<plot::Rect> {
+        let view = f.view_size();
+        let max = Vec2::new(view.x - 16.0, view.y - 16.0 - self.charts);
+        let min = max - size;
+        if min.x < view.x * 0.45 || min.y < f.top_inset + 150.0 {
+            return None;
+        }
+        self.charts += size.y + 14.0;
+        self.room.wall(min - Vec2::splat(8.0), max + Vec2::splat(8.0));
+        Some((min, max))
+    }
+
+    /// Write the names asked for.
+    fn write(&mut self, f: &mut Frame) {
+        for ask in std::mem::take(&mut self.asks) {
+            let pane = self.pane(ask.plane);
+            // (the side asked for is a direction of the plane, where y runs upwards)
+            let towards = Vec2::new(ask.towards.x, -ask.towards.y);
+            let points: Vec<Vec3> = ask.at.iter().filter(|p| pane.sees(**p)).map(|p| pane.at(*p)).collect();
+            if !points.is_empty() {
+                self.room.label_any(f, ask.tag, &points, &ask.text, ask.size, ask.color, towards, 9.0, false);
+            }
+        }
+    }
+}
+
+// ----- the scene ---------------------------------------------------------------------------
+
+pub struct LinearMap2 {
+    m: Mat2,
+    /// The inputs: v, and a second one, w, shown or not.
+    v: Vec2,
+    w: Vec2,
+    second: bool,
+    /// The map is set by where v and w land, not by where the basis arrows do.
+    by_inputs: bool,
+    lock: Lock,
+    shape: Shape,
+    /// The corners of the visitor's own triangle.
+    corners: [Vec2; 3],
+    /// The two planes side by side.
+    split: bool,
+    morph: f32,
+    playing: bool,
+    route: Route,
+    glide: Option<Glide>,
+    show_area: bool,
+    show_stretch: bool,
+    show_eigen: bool,
+    show_undo: bool,
+    /// The map applied again and again to v.
+    show_repeat: bool,
+    /// A tip dragged close to a place that makes the map of some kind goes to it.
+    snap: bool,
+    /// The plane's units to a logical pixel in the last frame (for how close is close).
+    wpp: f32,
+    stretch: stretch::State,
+    eigen: eigen::State,
+    undo: undo::State,
+    /// How many random matrices have been asked for (each the next of one sequence).
+    rolls: u64,
+    /// A new view to glide to: asked for when the planes are set side by side or
+    /// brought back together.
+    wanted: Option<View>,
+    /// The picture's size in the last frame (logical pixels), for choosing that view,
+    /// and how much of its top the sentence and the tags took (the most so far).
+    view_size: Vec2,
+    written: f32,
+    /// The view has been fitted to the picture's real size (the first frame does it).
+    fitted: bool,
+    /// The view is to be fitted again, once this frame has measured what is written.
+    refit: bool,
+}
+
+impl LinearMap2 {
+    pub fn new(_: &Gfx) -> Self {
+        Self::create()
+    }
+
+    /// (Nothing here needs the graphics device, so the tests can make one too.)
+    fn create() -> Self {
+        LinearMap2 {
+            m: Mat2::from_cols(Vec2::new(1.5, 0.5), Vec2::new(-0.5, 1.2)),
+            v: Vec2::new(1.0, 1.5),
+            w: Vec2::new(2.0, 0.5),
+            second: false,
+            by_inputs: false,
+            lock: Lock::Free,
+            shape: Shape::Square,
+            corners: [Vec2::new(0.0, 0.0), Vec2::new(1.5, 0.0), Vec2::new(0.5, 1.2)],
+            split: false,
+            morph: 1.0,
+            playing: false,
+            route: Route::Straight,
+            glide: None,
+            show_area: true,
+            show_stretch: false,
+            show_eigen: true,
+            show_undo: false,
+            show_repeat: false,
+            snap: true,
+            wpp: 0.0085,
+            stretch: Default::default(),
+            eigen: Default::default(),
+            undo: Default::default(),
+            rolls: 0,
+            wanted: None,
+            view_size: Vec2::new(1000.0, 900.0),
+            written: 150.0,
+            fitted: false,
+            refit: false,
+        }
+    }
+
+    /// Move the animations on by `dt` seconds of scene time.
+    fn advance(&mut self, dt: f32) {
+        if self.playing {
+            self.morph += dt / self.route.seconds();
+            if self.morph >= 1.0 {
+                self.morph = 1.0;
+                self.playing = false;
+            }
+        }
+        if let Some(g) = &mut self.glide {
+            g.t += dt / 0.4;
+            if g.t >= 1.0 {
+                self.m = g.to;
+                self.glide = None;
+            } else {
+                let s = smoothstep(g.t);
+                self.m = Mat2::from_cols(g.from.x_axis.lerp(g.to.x_axis, s), g.from.y_axis.lerp(g.to.y_axis, s));
+            }
+        }
+    }
+
+    /// The matrix as drawn (on its way from the identity while the animation plays),
+    /// and the stage of the route it is on.
+    fn shown(&self) -> (Mat2, usize) {
+        on_the_way(self.route, self.m, self.morph)
+    }
+
+    /// Glide to another matrix.
+    fn go_to(&mut self, to: Mat2) {
+        if to.is_finite() && to != self.m {
+            self.glide = Some(Glide { from: self.m, to, t: 0.0 });
+        }
+    }
+
+    /// Play the animation from the plane as it was.
+    fn replay(&mut self) {
+        (self.morph, self.playing) = (0.0, true);
+    }
+
+    /// Give the matrix the value `m`, if it is one the scene can hold.
+    fn set(&mut self, m: Mat2) {
+        if m.is_finite() && m.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
+            self.m = m;
+        }
+    }
+
+    /// How far (in the plane's units) a dragged tip is pulled to a special place: a
+    /// few pixels.
+    fn reach(&self) -> f32 {
+        if self.snap {
+            SNAP_PIXELS * self.wpp
+        } else {
+            0.0
+        }
+    }
+
+    /// Column `j` has been dragged to `p`.
+    fn drag_column(&mut self, j: usize, p: Vec2) {
+        let m = self.m;
+        let with = |p: Vec2| if j == 0 { Mat2::from_cols(p, m.y_axis) } else { Mat2::from_cols(m.x_axis, p) };
+        // (with something kept, the tip is where that puts it; free, it is drawn to
+        // any special place close by. A column moved by so much is a matrix moved by
+        // as much.)
+        let p = if self.lock == Lock::Free { magnet(&with, &|n: DMat2| n.col(j).as_vec2(), p, self.reach(), self.reach()) } else { p };
+        self.set(locked(self.lock, self.m, j, p));
+    }
+
+    /// An input (0 for v, 1 for w) has been dragged to `p` while the map is set by
+    /// where the inputs land: its landing place stays, and the map changes. (Not onto
+    /// the other input's line, where no map would do.)
+    fn drag_input(&mut self, k: usize, p: Vec2) {
+        let landed = Mat2::from_cols(self.m * self.v, self.m * self.w);
+        let inputs = if k == 0 { Mat2::from_cols(p, self.w) } else { Mat2::from_cols(self.v, p) };
+        if inputs.determinant().abs() < 0.05 * (inputs.x_axis.length() * inputs.y_axis.length()).max(0.05) {
+            return;
+        }
+        let m = landed * inputs.inverse();
+        if m.is_finite() && m.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
+            self.m = m;
+            *(if k == 0 { &mut self.v } else { &mut self.w }) = p;
+        }
+    }
+
+    /// Where an input lands (0 for v, 1 for w) has been dragged to `p`: the map changes
+    /// so that it lands there, and the other input's landing place stays.
+    fn drag_landing(&mut self, k: usize, p: Vec2) {
+        let inputs = Mat2::from_cols(self.v, self.w);
+        if inputs.determinant().abs() < 1e-4 {
+            return;
+        }
+        let (back, m, v, w) = (inputs.inverse(), self.m, self.v, self.w);
+        let with = |p: Vec2| (if k == 0 { Mat2::from_cols(p, m * w) } else { Mat2::from_cols(m * v, p) }) * back;
+        let mine = if k == 0 { v } else { w };
+        // (a landing place moved by so much moves the matrix by that times the length
+        // of a row of the inputs' inverse)
+        let row = Vec2::new(back.x_axis.x, back.y_axis.x).length().max(Vec2::new(back.x_axis.y, back.y_axis.y).length());
+        let p = magnet(&with, &|n: DMat2| n.as_mat2() * mine, p, self.reach(), self.reach() * row.max(1.0));
+        self.set(with(p));
+    }
+
+    /// The outline of the shape (before the map), and the boxes or the one polygon it
+    /// is filled as.
+    fn outline(&self) -> Vec<Vec2> {
+        match self.shape {
+            Shape::Square => vec![Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
+            Shape::Circle => (0..ROUND).map(|i| Vec2::from_angle(i as f32 / ROUND as f32 * TAU)).collect(),
+            Shape::Letter => LETTER.to_vec(),
+            Shape::Triangle => self.corners.to_vec(),
+            Shape::Cloud => Vec::new(),
+        }
+    }
+
+    /// The shape's area before the map (not negative), if it has one.
+    fn area(&self) -> Option<f32> {
+        match self.shape {
+            Shape::Cloud => None,
+            Shape::Circle => Some(PI),
+            _ => Some(polygon_area(&self.outline()).abs()),
+        }
+    }
+
+    /// The view that shows the planes well, for a picture of the size last seen with
+    /// as much written over its top as was then.
+    fn fitting_view(&self) -> View {
+        let (w, h) = (self.view_size.x.max(1.0), self.view_size.y.max(1.0));
+        if !self.split {
+            // the origin a little below the middle: the top of the picture is written over
+            let half_height = 4.2;
+            let lower = if w < 560.0 { 0.5 * self.written } else { 0.25 * self.written };
+            return View::Flat { center: Vec2::new(0.0, lower * 2.0 * half_height / h), half_height };
+        }
+        // each plane gets about 3 units either way along its shorter side
+        let plane = if pane::upright(self.view_size) { Vec2::new(w, (h - self.written).max(h * 0.5) * 0.5) } else { Vec2::new(w * 0.5, h) };
+        let half_height = 3.0 * h / plane.min_element().max(1.0);
+        View::Flat { center: Vec2::ZERO, half_height }
+    }
+
+    fn set_split(&mut self, on: bool) {
+        if self.split != on {
+            self.split = on;
+            // (how much is written over the top is measured afresh for the new layout)
+            self.written = 0.0;
+            self.refit = true;
+        }
+    }
+
+    /// The next random matrix: entries of ordinary size, no two the same.
+    fn roll(&mut self) -> Mat2 {
+        self.rolls += 1;
+        let mut rng = Rng::new(1000 + self.rolls);
+        let entry = |rng: &mut Rng| (rng.normal() * 1.1 * 10.0).round() / 10.0;
+        Mat2::from_cols(Vec2::new(entry(&mut rng), entry(&mut rng)), Vec2::new(entry(&mut rng), entry(&mut rng)))
+    }
+}
+
+/// Buttons flowing from `x0` along rows `h` high, breaking to a new row at `x1`: the
+/// box of each, and the bottom of the last row.
+fn flow(f: &Frame, words: &[String], x0: f32, x1: f32, y: f32, h: f32, size: f32) -> (Vec<plot::Rect>, f32) {
+    let gap = 5.0;
+    let (mut x, mut y) = (x0, y);
+    let mut boxes = Vec::with_capacity(words.len());
+    for word in words {
+        let width = f.text_size(word, size).x + 16.0;
+        if x > x0 && x + width > x1 {
+            (x, y) = (x0, y + h + gap);
+        }
+        boxes.push((Vec2::new(x, y), Vec2::new(x + width, y + h)));
+        x += width + gap;
+    }
+    (boxes, y + h)
+}
+
+/// A tag on the picture: lit for something the map is or keeps, dim for something it
+/// is not. True in the frame it is clicked (the click is then the tag's alone).
+fn chip(f: &mut Frame, (min, max): plot::Rect, text: &str, size: f32, lit: bool, clickable: bool) -> bool {
+    let over = clickable && plot::pointer(f).is_some_and(|p| plot::within(p, (min, max), 0.0));
+    let backing = match (lit, over) {
+        (true, _) => Color::hex(0x2B3D66),
+        (false, true) => Color::hex(0x232B42),
+        _ => Color::hex(0x0D111B),
+    };
+    hud_rect(f, min, max, backing);
+    let edge = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y), min];
+    let ink = if lit {
+        0.95
+    } else if over {
+        0.6
+    } else {
+        0.2
+    };
+    plot::path_of(f, plot::BUTTONS, &edge, if lit { 1.4 } else { 1.0 }, pal::LINK.a(ink));
+    f.text_px((min + max) * 0.5, text, size, if lit { pal::WHITE } else { pal::DIM }, Align2::CENTER_CENTER);
+    if over {
+        f.handles.claim_clicks();
+        f.handles.capture();
+    }
+    let clicked = over && f.ptr.clicked;
+    if clicked {
+        f.ptr.clicked = false;
+    }
+    clicked
+}
+
+/// The image of the integer grid under `m`, as much of it as the plane shows.
+fn warped_grid(f: &mut Frame, pane: &Pane, m: Mat2, color: Color) {
+    // how far out the grid must go to cover what is in sight: the corners of the
+    // plane, taken back through the map (9 lines either way at least, 40 at most)
+    let far = if m.determinant().abs() > 1e-4 {
+        let back = m.inverse();
+        let corners = [pane.min, pane.max, Vec2::new(pane.min.x, pane.max.y), Vec2::new(pane.max.x, pane.min.y)];
+        corners.iter().map(|c| (back * *c).abs().max_element()).fold(0.0f32, f32::max)
+    } else {
+        9.0
+    };
+    let n = if far.is_finite() { (far.ceil() as i32).clamp(9, 40) } else { 9 };
+    let l = n as f32;
+    for k in -n..=n {
+        let kf = k as f32;
+        let (w, a) = if k == 0 { (2.0, 0.95) } else { (1.1, 0.42) };
+        pane.line(f, m * Vec2::new(kf, -l), m * Vec2::new(kf, l), w, color.a(a));
+        pane.line(f, m * Vec2::new(-l, kf), m * Vec2::new(l, kf), w, color.a(a));
+    }
+}
+
+impl LinearMap2 {
+    /// What lies over the picture: the sentence on what the map does, the tags of what
+    /// it keeps, the kinds it is of and the kinds nearest to it, and the buttons that
+    /// show and hide the layers.
+    /// Returns the bottom of what lies along the top (logical pixels).
+    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) -> f32 {
+        let view = f.view_size();
+        let top = f.top_inset + 10.0;
+        if view.x < 230.0 || view.y < 220.0 {
+            return top;
+        }
+        let facts = Facts2::of(self.m.as_dmat2());
+        let (x0, x1) = (12.0, (view.x - 12.0).min(12.0 + 660.0));
+        let mut y = top;
+
+        // the sentence (while a staged animation plays: what this stage is)
+        let told = match (self.playing, self.route) {
+            (true, Route::StretchTurn) => ["First the stretch, with no turning ...", "... then the turn (or the mirror)."][stage.min(1)].to_string(),
+            (true, Route::TurnStretchTurn) => ["First a turn ...", "... then a stretch along the two axes ...", "... then a second turn."][stage.min(2)].to_string(),
+            _ => words::describe(&facts).text,
+        };
+        let size = 13.5;
+        let room_for_words = x1 - x0 - 20.0;
+        let one_line = f.text_size(&told, size).x;
+        let (width, height) = if one_line <= room_for_words { (one_line + 20.0, size + 5.0) } else { (x1 - x0, wrapped_px_height(f, room_for_words, &told, size)) };
+        hud_panel(f, Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
+        wrapped_px(f, Vec2::new(x0 + 10.0, y + 7.0), room_for_words, &told, size, pal::TEXT);
+        room.wall(Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
+        y += height + 14.0 + 6.0;
+
+        // three rows of tags: what it keeps, the kinds it is of, and the kinds nearest to it
+        let h = 22.0;
+        let heads = ["keeps", "is", "nearest", "show"];
+        let head_w = heads.iter().map(|w| f.text_size(w, 12.0).x).fold(0.0f32, f32::max) + 12.0;
+        let mut go: Option<Kind2> = None;
+        let mut row = |f: &mut Frame, room: &mut Room, y: &mut f32, head: &str, tags: &[(Option<Kind2>, String, bool)]| {
+            if tags.is_empty() {
+                return;
+            }
+            let words: Vec<String> = tags.iter().map(|t| t.1.clone()).collect();
+            let (boxes, bottom) = flow(f, &words, x0 + head_w, x1, *y, h, 12.0);
+            f.caption_px(Vec2::new(x0 + 2.0, *y + h * 0.5), head, 12.0, pal::DIM, Align2::LEFT_CENTER);
+            room.wall(Vec2::new(x0, *y), Vec2::new(boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max), bottom));
+            for ((kind, text, lit), rect) in tags.iter().zip(&boxes) {
+                if chip(f, *rect, text, 12.0, *lit, kind.is_some() && !*lit) {
+                    go = *kind;
+                }
+            }
+            *y = bottom + 5.0;
+        };
+        // what it keeps: lit or not, and which side of the plane is up
+        let mut keeps: Vec<(Option<Kind2>, String, bool)> = KINDS2[..3].iter().map(|k| (Some(*k), words::name(*k).to_string(), facts.is(*k))).collect();
+        if facts.rank == 2 {
+            keeps.push((None, "which side is up".to_string(), facts.flip > 0.0));
+        }
+        row(f, room, &mut y, heads[0], &keeps);
+        // the kinds it is of
+        let is: Vec<(Option<Kind2>, String, bool)> = KINDS2[3..].iter().filter(|k| facts.is(**k)).map(|k| (Some(*k), words::name(*k).to_string(), true)).collect();
+        row(f, room, &mut y, heads[1], &is);
+        // the three kinds nearest to it that it is not of, each with how far off it is
+        let mut near: Vec<(Kind2, f64)> = KINDS2.iter().filter(|k| !facts.is(**k)).map(|k| (*k, k.off(facts.m))).collect();
+        near.sort_by(|p, q| p.1.total_cmp(&q.1));
+        let near: Vec<(Option<Kind2>, String, bool)> = near.iter().take(3).map(|(k, off)| (Some(*k), format!("{} ${}$", words::name(*k), num(*off, if *off < 0.095 { 3 } else { 2 })), false)).collect();
+        row(f, room, &mut y, heads[2], &near);
+        if let Some(kind) = go {
+            self.go_to(kind.nearest(facts.m).as_mat2());
+        }
+
+        // and a fourth row: what the picture shows
+        let names = ["area", "stretch", "eigenvectors", "undo", "repeat", "side by side"].map(str::to_string);
+        let (boxes, bottom) = flow(f, &names, x0 + head_w, x1, y, h, 12.0);
+        if bottom < view.y - 120.0 {
+            f.caption_px(Vec2::new(x0 + 2.0, y + h * 0.5), "show", 12.0, pal::DIM, Align2::LEFT_CENTER);
+            room.wall(Vec2::new(x0, y), Vec2::new(boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max), bottom));
+            let mut on = [self.show_area, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat, self.split];
+            for (i, rect) in boxes.iter().enumerate() {
+                if chip(f, *rect, &names[i], 12.0, on[i], true) {
+                    on[i] = !on[i];
+                }
+            }
+            [self.show_area, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat] = [on[0], on[1], on[2], on[3], on[4]];
+            self.set_split(on[5]);
+            y = bottom + 5.0;
+        }
+        y
+    }
+
+    /// The shape before the map and after it, and the area it has then.
+    fn draw_shape(&mut self, f: &mut Frame, cx: &mut Cx) {
+        let (inp, out, a) = (cx.lay.inp, cx.lay.out, cx.a);
+        let det = a.determinant();
+        let color = if det >= 0.0 { SHAPE } else { TURNED_OVER };
+        if self.shape == Shape::Cloud {
+            for p in cloud() {
+                inp.dot(f, p, 3.5, pal::DIM.a(0.7));
+                out.dot(f, a * p, 5.0, color);
+            }
+            return;
+        }
+        if self.shape == Shape::Triangle {
+            for k in 0..3 {
+                let mut p = self.corners[k];
+                if inp.drag(f, 7 + k as u32, &mut p, SHAPE) {
+                    self.corners[k] = p;
+                }
+            }
+        }
+        let before = self.outline();
+        let after: Vec<Vec2> = before.iter().map(|p| a * *p).collect();
+        // (the letter is filled box by box, the rest in one piece: each piece stays
+        // convex under any linear map)
+        let pieces: Vec<Vec<Vec2>> = match self.shape {
+            Shape::Letter => LETTER_BOXES.iter().map(|(lo, hi)| vec![*lo, Vec2::new(hi.x, lo.y), *hi, Vec2::new(lo.x, hi.y)]).collect(),
+            _ => vec![before.clone()],
+        };
+        for piece in &pieces {
+            let landed: Vec<Vec2> = piece.iter().map(|p| a * *p).collect();
+            out.fill(f, &landed, color.a(0.22));
+        }
+        inp.dashed_path(f, &before.iter().copied().chain(before.first().copied()).collect::<Vec<_>>(), 1.2, SHAPE.a(0.55));
+        out.path(f, &after, 1.5, color.a(0.8), true);
+        for i in 0..after.len() {
+            cx.busy(f, Plane::Out, after[i], after[(i + 1) % after.len()]);
+        }
+        if let Some(area) = self.area() {
+            // in the middle of the shape, or failing that part of the way to one of its corners
+            let middle = after.iter().copied().sum::<Vec2>() / after.len().max(1) as f32;
+            let step = (after.len() / 8).max(1);
+            let places: Vec<Vec2> = std::iter::once(middle).chain(after.iter().step_by(step).map(|p| middle.lerp(*p, 0.45))).collect();
+            cx.name_inside(Plane::Out, "area", places, format!("area ${}$", fmt(area * det)), 13.0, color);
+        }
+    }
+
+    /// The inputs and where they land; their sum; the map applied again and again.
+    fn draw_inputs(&mut self, f: &mut Frame, cx: &mut Cx) {
+        let (inp, out, a, split) = (cx.lay.inp, cx.lay.out, cx.a, cx.lay.split);
+        let inputs: Vec<(usize, Vec2, Color, &str, &str)> =
+            [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$")].into_iter().take(if self.second { 2 } else { 1 }).collect();
+        // the sum, under the arrows it is the sum of
+        if self.second {
+            let (v, w) = (self.v, self.w);
+            for (from, to) in [(v, v + w), (w, v + w)] {
+                inp.dashed(f, from, to, 1.1, pal::DIM.a(0.7));
+                out.dashed(f, a * from, a * to, 1.1, pal::DIM.a(0.8));
+            }
+            inp.dashed(f, Vec2::ZERO, v + w, 1.3, pal::DIM);
+            cx.arrow(f, Plane::Out, a * (v + w), 2.0, pal::DIM);
+            cx.name(Plane::In, "sum", v + w, "$v + w$", 13.0, pal::DIM, v + w);
+            cx.name(Plane::Out, "sum landed", a * (v + w), "$A(v + w) = Av + Aw$", 13.0, pal::DIM, a * (v + w));
+        }
+        if self.show_repeat {
+            // A v, A² v, A³ v, ... for as long as they stay in sight and apart
+            let mut p = a * self.v;
+            for k in 2u32..=24 {
+                let next = a * p;
+                if !next.is_finite() || next.length() > 1e4 {
+                    break;
+                }
+                let fade = 1.0 - k as f32 / 30.0;
+                out.line(f, p, next, 1.0, INPUT.a(0.35 * fade));
+                out.dot(f, next, 6.5 - 0.12 * k as f32, INPUT.a(0.85 * fade));
+                if k <= 3 {
+                    cx.name(Plane::Out, ("power", k), next, format!("$A^{k}v$"), 12.0, INPUT.a(0.8), next - p);
+                }
+                p = next;
+            }
+        }
+        for (k, p, color, name, landed) in inputs {
+            if split {
+                inp.arrow(f, Vec2::ZERO, p, 2.2, color);
+            } else {
+                inp.dashed(f, Vec2::ZERO, p, 1.5, color.a(0.6));
+            }
+            cx.busy(f, Plane::In, Vec2::ZERO, p);
+            cx.arrow(f, Plane::Out, a * p, 2.6, color);
+            let mut q = p;
+            if inp.drag(f, 3 + k as u32, &mut q, color) {
+                if self.by_inputs {
+                    self.drag_input(k, q);
+                } else if k == 0 {
+                    self.v = q;
+                } else {
+                    self.w = q;
+                }
+            }
+            if self.by_inputs && cx.settled {
+                let mut q = a * p;
+                if out.drag(f, 5 + k as u32, &mut q, color) {
+                    self.drag_landing(k, q);
+                }
+            }
+            cx.name(Plane::In, ("input", k), p, name, 15.0, color, p);
+            cx.name(Plane::Out, ("landed", k), a * p, landed, 15.0, color, a * p);
+        }
+    }
+
+    /// The basis arrows and where they land: the columns of the matrix, to be dragged.
+    fn draw_columns(&mut self, f: &mut Frame, cx: &mut Cx) {
+        let (inp, out, a, split) = (cx.lay.inp, cx.lay.out, cx.a, cx.lay.split);
+        // the arrows as they were: one step along each axis
+        for (e, color, name) in [(Vec2::X, FIRST, r"$\hat\imath$"), (Vec2::Y, SECOND, r"$\hat\jmath$")] {
+            if split {
+                inp.arrow(f, Vec2::ZERO, e, 2.6, color);
+                cx.busy(f, Plane::In, Vec2::ZERO, e);
+                cx.name(Plane::In, ("basis", if e == Vec2::X { 0u32 } else { 1 }), e, name, 16.0, color, e);
+            } else {
+                inp.arrow(f, Vec2::ZERO, e, 1.4, color.a(0.45));
+            }
+        }
+        let cols = [a.x_axis, a.y_axis];
+        for (j, (color, name)) in [(FIRST, r"$A\hat\imath$"), (SECOND, r"$A\hat\jmath$")].into_iter().enumerate() {
+            cx.arrow(f, Plane::Out, cols[j], 3.4, color);
+            let mut p = cols[j];
+            if cx.settled && !self.by_inputs {
+                if out.drag(f, 1 + j as u32, &mut p, color) {
+                    self.drag_column(j, p);
+                }
+            } else {
+                out.dot(f, p, 7.0, color);
+            }
+            cx.name(Plane::Out, ("column", j), cols[j], name, 16.0, color, cols[j]);
+        }
+    }
+}
+
+impl Scene for LinearMap2 {
+    fn view(&self) -> View {
+        self.fitting_view()
+    }
+
+    fn settings(&self, s: &mut ViewSettings) {
+        // (the scene draws its own squared paper: a plane may be only half the picture)
+        s.grid = false;
+    }
+
+    fn take_view(&mut self) -> Option<View> {
+        self.wanted.take()
+    }
+
+    fn animated(&self) -> bool {
+        self.playing || self.glide.is_some()
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
+        ui::note(ui, r"A $2 \times 2$ matrix $A$ moves every point of the plane, and its two columns say where: the first is where the arrow $\textcolor{pink}{\hat\imath} = (1, 0)$ lands, the second where $\textcolor{green}{\hat\jmath} = (0, 1)$ lands. Every other point follows, since $(x, y) = x\hat\imath + y\hat\jmath$:");
+        ui::equation(ui, r"A \begin{bmatrix} x \\ y \end{bmatrix} = x \, \textcolor{pink}{A\hat\imath} + y \, \textcolor{green}{A\hat\jmath}");
+        ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds it nearly is. Click such a tag to go to the nearest map of that kind.");
+
+        ui::section(ui, "Matrix");
+        let mut m = self.m;
+        mat2_edit(ui, &mut m);
+        if m != self.m {
+            (self.m, self.glide) = (m, None);
+        }
+        ui::note(ui, r"First column: where $\hat\imath$ lands. Second column: where $\hat\jmath$ lands. Drag a number sideways, or click it and type.");
+        match ui::buttons(ui, &["the identity", "a random matrix", "its inverse", "its transpose"]) {
+            Some(0) => self.go_to(Mat2::IDENTITY),
+            Some(1) => {
+                let m = self.roll();
+                self.go_to(m);
+            }
+            Some(2) if self.m.determinant().abs() > 1e-3 => {
+                let inverse = self.m.inverse();
+                if inverse.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
+                    self.go_to(inverse);
+                }
+            }
+            Some(3) => self.go_to(self.m.transpose()),
+            _ => {}
+        }
+
+        ui::section(ui, "What you drag");
+        let mut by = self.by_inputs as usize;
+        if ui::choice(ui, &[r"where $\hat\imath$ and $\hat\jmath$ land", "where $v$ and $w$ land"], &mut by) {
+            self.by_inputs = by == 1;
+            self.second |= self.by_inputs;
+        }
+        if self.by_inputs {
+            ui::note(ui, "A linear map is settled by where any two arrows land, as long as they do not lie along one line. Drag the tips of $Av$ and $Aw$ to say where $v$ and $w$ land, or drag $v$ and $w$ themselves, their landing places staying put: the matrix follows.");
+        } else {
+            ui::note(ui, r"Drag the tips of $A\hat\imath$ and $A\hat\jmath$: they are the columns of the matrix. The white dot $v$ is an input to try the map on.");
+            ui::section(ui, "While you drag, keep");
+            let mut k = LOCKS.iter().position(|l| *l == self.lock).unwrap_or(0);
+            if ui::choice(ui, &LOCKS.map(Lock::name), &mut k) {
+                self.lock = LOCKS[k];
+                // (to a map that has what is to be kept: the nearest, or the one with
+                // the first arrow where it is)
+                let m = self.m.as_dmat2();
+                let to = match self.lock {
+                    Lock::Free | Lock::Area => self.m,
+                    Lock::RightAngle => locked(Lock::RightAngle, self.m, 0, self.m.x_axis),
+                    Lock::Shape => Kind2::Angles.nearest(m).as_mat2(),
+                    Lock::Lengths => Kind2::Lengths.nearest(m).as_mat2(),
+                    Lock::Symmetric => Kind2::Symmetric.nearest(m).as_mat2(),
+                };
+                self.go_to(to);
+            }
+            ui::note(ui, self.lock.note());
+        }
+        ui::checkbox(ui, &mut self.snap, "snap: a tip dragged close to a special place goes to it");
+        ui::note(ui, "A special place is one where the map becomes of a kind it was not: a rotation, symmetric, a shear, one that keeps areas, ... The tag of that kind lights up as the tip lands there.");
+
+        ui::section(ui, "Inputs");
+        if ui::checkbox(ui, &mut self.second, "a second input, $w$, and the sum $v + w$").changed() && !self.second {
+            self.by_inputs = false;
+        }
+        ui::checkbox(ui, &mut self.show_repeat, "the map again and again: $Av$, $A^2v$, $A^3v$, ...");
+        ui::checkbox(ui, &mut self.show_area, "a shape, and the area it lands with");
+        if self.show_area {
+            let mut k = SHAPES.iter().position(|s| *s == self.shape).unwrap_or(0);
+            if ui::choice(ui, &SHAPES.map(Shape::name), &mut k) {
+                self.shape = SHAPES[k];
+            }
+        }
+
+        ui::section(ui, "Before and after");
+        let mut split = self.split;
+        ui::checkbox(ui, &mut split, "side by side: the plane as it was, and where the map sends it");
+        self.set_split(split);
+        if ui.button("replay").clicked() {
+            self.replay();
+        }
+        ui::slider(ui, "progress", &mut self.morph, 0.0..=1.0);
+        let mut k = ROUTES.iter().position(|r| *r == self.route).unwrap_or(0);
+        if ui::choice(ui, &ROUTES.map(Route::name), &mut k) {
+            self.route = ROUTES[k];
+            self.replay();
+        }
+        ui::note(
+            ui,
+            match self.route {
+                Route::Straight => "From the plane as it was (0) to the plane after the map (1), every point going straight to where it lands. What lands can be dragged at 1.",
+                Route::StretchTurn => r"Any map is a stretch along two lines at right angles, with no turning, followed by a turn (or by a mirror, if the map turns the plane over): $A = QS$.",
+                Route::TurnStretchTurn => r"Any map is a turn, then a stretch along the two axes, then another turn: $A = U \Sigma V^\top$, the singular value decomposition.",
+            },
+        );
+
+        ui::section(ui, "Show");
+        ui::checkbox(ui, &mut self.show_stretch, "stretch: how much each direction is lengthened");
+        if self.show_stretch {
+            stretch::controls(&mut self.stretch, ui);
+        }
+        ui::checkbox(ui, &mut self.show_eigen, "eigenvectors: the lines that stay on themselves");
+        if self.show_eigen {
+            eigen::controls(&mut self.eigen, ui);
+        }
+        ui::checkbox(ui, &mut self.show_undo, "undo: what lands where, and what is lost");
+        if self.show_undo {
+            undo::controls(&mut self.undo, ui);
+        }
+
+        let facts = Facts2::of(self.m.as_dmat2());
+        ui::section(ui, "Reading the picture");
+        let mut key: Vec<(Color, String)> = vec![
+            (GRID, "blue grid: the square grid, after the map".to_string()),
+            (FIRST, r"$A\hat\imath$: where $\hat\imath = (1, 0)$ lands, the first column of $A$ (the faint arrow is $\hat\imath$ itself)".to_string()),
+            (SECOND, r"$A\hat\jmath$: where $\hat\jmath = (0, 1)$ lands, the second column".to_string()),
+            (INPUT, "the white dot $v$, and the white arrow $Av$: where the map sends it".to_string()),
+        ];
+        if self.second {
+            key.push((OTHER, "the grey dot $w$ and the grey arrow $Aw$; dim, the sum $v + w$ and where it lands".to_string()));
+        }
+        if self.show_area {
+            key.push((SHAPE, "yellow: the shape after the map (dashed: before), with its area".to_string()));
+            key.push((TURNED_OVER, "red instead: the map has turned the plane over, and the determinant is negative".to_string()));
+        }
+        if self.show_stretch {
+            key.extend(stretch::key(&self.stretch));
+        }
+        if self.show_eigen {
+            key.extend(eigen::key(&self.eigen));
+        }
+        if self.show_undo {
+            key.extend(undo::key(&self.undo));
+        }
+        let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
+        ui::key(ui, &entries);
+
+        ui::section(ui, "Words");
+        ui::term(ui, "Linear map:", "a way of moving every point of the plane that keeps $0$ in place and sends a sum of arrows to the sum of where they land, and a multiple of an arrow to the same multiple of where it lands. Grid lines stay straight, parallel and evenly spaced.");
+        ui::term(ui, "Determinant:", "the area the unit square lands with, counted negative if the plane is turned over. Every area is scaled by it.");
+        ui::term(ui, "Trace:", r"the sum of the diagonal entries; also the sum of the eigenvalues, as the determinant is their product.");
+        ui::term(ui, "Rank:", "how many dimensions the plane keeps: 2, or 1 if it is squashed onto a line, 0 if onto a single point.");
+        ui::term(ui, "A line at 30°:", "the line through $0$ that makes that angle with the $x$ axis, measured anticlockwise.");
+        if self.show_stretch {
+            stretch::words(ui);
+        }
+        if self.show_eigen {
+            eigen::words(ui);
+        }
+        if self.show_undo {
+            undo::words(ui);
+        }
+
+        ui::section(ui, "What kind of map it is");
+        ui::note(ui, &words::describe(&facts).text);
+        let mut go: Option<Kind2> = None;
+        for (i, kind) in KINDS2.into_iter().enumerate() {
+            if i == 0 {
+                ui::note(ui, "It keeps:");
+            } else if i == 3 {
+                ui::note(ui, "It is (hover over a name for what it means):");
+            }
+            let is = facts.is(kind);
+            ui.horizontal(|ui| {
+                let text = format!("{} {}", if is { "●" } else { "○" }, words::name(kind));
+                let label = ui.label(ui::label_text(ui, &text, 12.5, Some(if is { pal::TEXT } else { pal::DIM }), false));
+                ui::hover(label, words::means(kind));
+                if !is {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button(ui::label_text(ui, "go", 11.5, None, false)).clicked() {
+                            go = Some(kind);
+                        }
+                        ui.label(ui::label_text(ui, &format!("${}$ away", num(kind.off(facts.m), 3)), 12.0, Some(pal::DIM), false));
+                    });
+                }
+            });
+        }
+        if let Some(kind) = go {
+            self.go_to(kind.nearest(facts.m).as_mat2());
+        }
+        ui::note(ui, "\"Away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the four differences. \"go\" takes it there.");
+
+        ui::section(ui, "Numbers");
+        ui::readout(ui, r"$\det A$ (area scale)", format!("${}$", num(facts.det, 3)));
+        ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
+        ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
+        ui::readout(
+            ui,
+            "the plane is",
+            match (facts.rank, facts.flip > 0.0) {
+                (2, true) => "its side up",
+                (2, false) => "turned over",
+                (1, _) => "squashed onto a line",
+                _ => "squashed onto a point",
+            },
+        );
+        let (v, w) = (self.v.as_dvec2(), self.w.as_dvec2());
+        let landing = |ui: &mut egui::Ui, name: &str, p: DVec2| {
+            let q = facts.m * p;
+            ui::readout(ui, &format!("${name}$, $A{name}$"), format!("${}, {}$", tuple(&[p.x, p.y], 2), tuple(&[q.x, q.y], 2)));
+            if p.length() > 1e-9 {
+                ui::readout(ui, &format!("$|A{name}| / |{name}|$ (stretch)"), format!("${}$", num(q.length() / p.length(), 3)));
+                if q.length() > 1e-9 {
+                    ui::readout(ui, &format!("${name}$ is turned by"), format!("{:.1}°", p.perp_dot(q).atan2(p.dot(q)).to_degrees()));
+                }
+            }
+        };
+        landing(ui, "v", v);
+        if self.second {
+            landing(ui, "w", w);
+            let (av, aw) = (facts.m * v, facts.m * w);
+            let between = |p: DVec2, q: DVec2| if p.length() * q.length() > 1e-12 { format!("{:.1}°", p.perp_dot(q).atan2(p.dot(q)).to_degrees()) } else { "none".to_string() };
+            ui::readout(ui, "angle from $v$ to $w$: before, after", format!("{}, {}", between(v, w), between(av, aw)));
+            ui::readout(ui, r"$v \cdot w$, $Av \cdot Aw$", format!("${}, {}$", num(v.dot(w), 3), num(av.dot(aw), 3)));
+            ui::readout(ui, "area on $v$, $w$: before, after", format!("${}, {}$", num(v.perp_dot(w), 3), num(av.perp_dot(aw), 3)));
+            let basis = DMat2::from_cols(v, w);
+            if basis.determinant().abs() > 1e-6 {
+                let b = basis.inverse() * facts.m * basis;
+                ui::note(ui, "With $v$ and $w$ as the basis (every arrow written as so much of $v$ plus so much of $w$), the same map has the matrix");
+                ui::equation(ui, &format!(r"\begin{{bmatrix}} v & w \end{{bmatrix}}^{{-1}} A \begin{{bmatrix}} v & w \end{{bmatrix}} = {}", bmatrix(&[[b.x_axis.x, b.y_axis.x], [b.x_axis.y, b.y_axis.y]], 2)));
+                ui::note(ui, "Its entries are others, and so are its singular values and whether it is symmetric. Its determinant, trace, eigenvalues and rank are the same: those belong to the map, not to the basis it is written in.");
+            }
+        }
+        if self.show_area {
+            if let Some(area) = self.area() {
+                ui::readout(ui, "the shape's area: before, after", format!("${}, {}$", num(area as f64, 3), num(area as f64 * facts.det, 3)));
+            }
+        }
+        if self.show_stretch {
+            stretch::numbers(&self.stretch, ui, &facts);
+        }
+        if self.show_eigen {
+            eigen::numbers(&self.eigen, ui, &facts, v);
+        }
+        if self.show_undo {
+            undo::numbers(&self.undo, ui, &facts);
+        }
+        ui::see_also(
+            ui,
+            &[
+                ("linmap3", "the same in three dimensions"),
+                ("compose", "one map after another: products and inverses"),
+                ("special", "the kinds of matrix, one by one, and which contain which"),
+                ("svd", "why the circle always becomes an ellipse"),
+                ("eigen", "how eigenvalues are found"),
+                ("basis", "the same map written in another basis"),
+            ],
+        );
+    }
+
+    fn frame(&mut self, f: &mut Frame) {
+        self.advance(f.dt);
+        self.view_size = f.view_size();
+        let (a, stage) = self.shown();
+        let settled = self.morph >= 1.0 && self.glide.is_none();
+        let mut room = Room::new(f);
+        // what lies over the picture comes first: a click on a button is the button's
+        let under = self.overlay(f, &mut room, stage);
+        // (the most so far: the planes are laid out under it, and must not hop each
+        // time a row of tags comes or goes)
+        self.written = self.written.max(under);
+        if !self.fitted {
+            // a narrow picture (a phone) gets the view made for one; a desktop's is the
+            // view the scene opened with
+            self.fitted = true;
+            self.refit |= self.view_size.x < 560.0;
+        }
+        if std::mem::take(&mut self.refit) {
+            self.wanted = Some(self.fitting_view());
+        }
+        let lay = Layout::now(f, self.split, self.written);
+        if lay.wpp.is_finite() && lay.wpp > 0.0 {
+            self.wpp = lay.wpp;
+        }
+
+        lay.inp.graph_paper(f, lay.wpp);
+        if lay.split {
+            lay.out.graph_paper(f, lay.wpp);
+            // the edge between the two planes, and which is which
+            let (lo, hi) = f.cam.flat_bounds();
+            let mid = (lo + hi) * 0.5;
+            let edge = lay.out.at(lay.out.max).y + 5.0 * lay.wpp;
+            let (from, to) = if lay.tall { (Vec2::new(lo.x, edge), Vec2::new(hi.x, edge)) } else { (Vec2::new(mid.x, lo.y), Vec2::new(mid.x, hi.y)) };
+            f.line(from, to, 1.5, pal::FAINT);
+            let view = f.view_size();
+            let (before, after) = if lay.tall { (Vec2::new(14.0, under + 6.0), Vec2::new(14.0, (view.y + self.written) * 0.5 + 10.0)) } else { (Vec2::new(14.0, under + 6.0), Vec2::new(view.x * 0.5 + 12.0, under + 6.0)) };
+            f.caption_px(before, "before: the plane as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
+            f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
+        }
+        warped_grid(f, &lay.out, a, GRID);
+
+        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), room: &mut room, asks: Vec::new(), charts: 0.0 };
+        if self.show_area {
+            self.draw_shape(f, &mut cx);
+        }
+        if self.show_stretch {
+            stretch::draw(&mut self.stretch, f, &mut cx);
+        }
+        if self.show_eigen {
+            eigen::draw(&mut self.eigen, f, &mut cx);
+        }
+        if self.show_undo {
+            undo::draw(&mut self.undo, f, &mut cx);
+        }
+        self.draw_columns(f, &mut cx);
+        self.draw_inputs(f, &mut cx);
+        cx.write(f);
+        if !cx.lay.split {
+            bottom_caption(f, &["blue grid: the square grid, after the map"], 12.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::maps::{apart, rows};
+
+    fn random(rng: &mut Rng) -> Mat2 {
+        Mat2::from_cols(Vec2::new(rng.normal(), rng.normal()), Vec2::new(rng.normal(), rng.normal())) * 1.3
+    }
+
+    /// Whatever is being kept is kept, wherever a column is dragged; and the column
+    /// dragged goes where it is dragged, or as near as what is kept allows.
+    #[test]
+    fn a_lock_keeps_what_it_says() {
+        let mut rng = Rng::new(31);
+        for _ in 0..300 {
+            // (a map that has what is to be kept, as choosing the lock makes it)
+            let free = random(&mut rng);
+            let p = Vec2::new(rng.normal(), rng.normal()) * 1.5;
+            for j in 0..2 {
+                let other = |m: Mat2| if j == 0 { m.y_axis } else { m.x_axis };
+                let dragged = |m: Mat2| if j == 0 { m.x_axis } else { m.y_axis };
+                // free: only the dragged column moves, and to where it is dragged
+                let m = locked(Lock::Free, free, j, p);
+                assert!(dragged(m) == p && other(m) == other(free));
+                // the area: the determinant stays, the other column too, and the tip is
+                // the nearest point to the pointer that keeps it
+                let m = locked(Lock::Area, free, j, p);
+                assert!((m.determinant() - free.determinant()).abs() < 1e-4 && other(m) == other(free), "{free} {p}");
+                assert!((dragged(m) - p).dot(other(free)).abs() < 1e-4 * other(free).length().max(1.0));
+                // a right angle: the columns are at right angles, the other keeps its
+                // length, and the plane is not turned over
+                let m = locked(Lock::RightAngle, free, j, p);
+                assert!(m.x_axis.dot(m.y_axis).abs() < 1e-4 && dragged(m) == p && (other(m).length() - other(free).length()).abs() < 1e-4);
+                assert!(m.determinant() * free.determinant() >= 0.0);
+                // shapes: the map keeps angles
+                let m = locked(Lock::Shape, free, j, p);
+                assert!(dragged(m) == p && Kind2::Angles.off(m.as_dmat2()) < 1e-5 && m.determinant() * free.determinant() >= 0.0, "{m}");
+                // lengths: a rotation or a reflection, the dragged column towards the pointer
+                let m = locked(Lock::Lengths, free, j, p);
+                assert!(Kind2::Lengths.off(m.as_dmat2()) < 1e-5 && dragged(m).perp_dot(p).abs() < 1e-4 && dragged(m).dot(p) > 0.0);
+                assert!(m.determinant() * free.determinant() >= 0.0);
+                // symmetry: the matrix is symmetric, and the diagonal entry of the other column stays
+                let m = locked(Lock::Symmetric, free, j, p);
+                assert!(dragged(m) == p && m.x_axis.y == m.y_axis.x);
+            }
+        }
+        // a column dragged onto 0 leaves the numbers finite under every lock
+        for lock in LOCKS {
+            for j in 0..2 {
+                assert!(locked(lock, Mat2::from_cols(Vec2::new(1.5, 0.5), Vec2::new(-0.5, 1.2)), j, Vec2::ZERO).is_finite(), "{lock:?}");
+                assert!(locked(lock, Mat2::ZERO, j, Vec2::new(0.3, 0.2)).is_finite(), "{lock:?}");
+            }
+        }
+    }
+
+    /// A tip dragged close to a special place goes to it, and the map is then of that
+    /// kind exactly; a tip dragged nowhere near one stays where it is dragged.
+    #[test]
+    fn a_tip_dragged_close_to_a_special_place_lands_on_it() {
+        let reach = 0.06;
+        let column = |m: Mat2, j: usize, p: Vec2| {
+            let with = move |p: Vec2| if j == 0 { Mat2::from_cols(p, m.y_axis) } else { Mat2::from_cols(m.x_axis, p) };
+            let q = magnet(&with, &|n: DMat2| n.col(j).as_vec2(), p, reach, reach);
+            (q, with(q).as_dmat2())
+        };
+        let id = Mat2::IDENTITY;
+        // the second column dragged nearly back to (0, 1): the identity
+        let (q, m) = column(id, 1, Vec2::new(0.02, 1.03));
+        assert!(q == Vec2::Y && Kind2::Identity.is(m), "{q}");
+        // nearly to (0.7, 1): onto the line y = 1, where the map is a shear and keeps areas
+        let (q, m) = column(id, 1, Vec2::new(0.7, 1.04));
+        assert!((q - Vec2::new(0.7, 1.0)).length() < 1e-5 && Kind2::Shear.is(m) && Kind2::Areas.is(m), "{q}");
+        // the first column of a symmetric map dragged a little: back to symmetric, the
+        // tip moving only as far as it must (straight up or down)
+        let sym = Mat2::from_cols(Vec2::new(1.5, 0.5), Vec2::new(0.5, 0.8));
+        let (q, m) = column(sym, 0, Vec2::new(1.31, 0.53));
+        assert!((q - Vec2::new(1.31, 0.5)).length() < 1e-5 && Kind2::Symmetric.is(m), "{q}");
+        // a place that serves two kinds at once: symmetric and keeping areas
+        let (q, m) = column(Mat2::from_cols(Vec2::new(1.5, 0.5), Vec2::new(0.5, 0.84)), 1, Vec2::new(0.51, 0.82));
+        assert!(Kind2::Symmetric.is(m) && Kind2::Areas.is(m) && (q - Vec2::new(0.5, 2.5 / 3.0)).length() < 1e-4, "{q}");
+        // the second column of a quarter turn's first: to the quarter turn
+        let (q, m) = column(Mat2::from_cols(Vec2::Y, Vec2::new(0.3, 0.3)), 1, Vec2::new(-0.97, 0.03));
+        assert!((q - Vec2::NEG_X).length() < 1e-5 && Kind2::Rotation.is(m), "{q}");
+        // nowhere near anything special: left alone; and never further than the reach
+        let mut rng = Rng::new(35);
+        let (mut moved, mut left) = (0, 0);
+        for _ in 0..300 {
+            let m = random(&mut rng);
+            let (j, p) = (rng.below(2), Vec2::new(rng.normal(), rng.normal()) * 1.5);
+            let (q, after) = column(m, j, p);
+            assert!((q - p).length() <= reach + 1e-6);
+            let before = if j == 0 { Mat2::from_cols(p, m.y_axis) } else { Mat2::from_cols(m.x_axis, p) }.as_dmat2();
+            if q == p {
+                left += 1;
+            } else {
+                moved += 1;
+                // it is now of a kind it was not of
+                assert!(KINDS2.iter().any(|k| k.is(after) && !k.is(before)), "{m} column {j} to {p}: moved to {q} for nothing");
+            }
+        }
+        assert!(moved > 20 && left > 20, "{moved} moved, {left} left");
+        // no reach, no pull
+        let with = |p: Vec2| Mat2::from_cols(Vec2::X, p);
+        assert_eq!(magnet(&with, &|n: DMat2| n.col(1).as_vec2(), Vec2::new(0.02, 1.03), 0.0, 0.0), Vec2::new(0.02, 1.03));
+    }
+
+    /// Every route ends at the map, starts at the plane as it was, and is made of
+    /// what its name says.
+    #[test]
+    fn every_route_leads_from_the_plane_as_it_was_to_the_map() {
+        let mut rng = Rng::new(32);
+        let mut turned_over = 0;
+        for _ in 0..200 {
+            let m = random(&mut rng);
+            turned_over += (m.determinant() < 0.0) as usize;
+            for route in ROUTES {
+                assert_eq!(on_the_way(route, m, 1.0).0, m);
+                assert!((on_the_way(route, m, 0.0).0 - Mat2::IDENTITY).to_cols_array().iter().all(|e| e.abs() < 1e-6));
+                // no jump on the way: neighbouring moments are neighbouring matrices
+                let steps = 400;
+                for i in 0..steps {
+                    let (p, q) = (on_the_way(route, m, i as f32 / steps as f32).0, on_the_way(route, m, (i + 1) as f32 / steps as f32).0);
+                    assert!(p.is_finite() && apart(p.as_dmat2(), q.as_dmat2()) < 0.06 * (1.0 + maps::size(m.as_dmat2())), "{route:?} {m} at {i}");
+                }
+            }
+            // stretch, then turn: the first half is symmetric (no turning), and the
+            // second keeps the lengths the first half ended with
+            let half = on_the_way(Route::StretchTurn, m, 0.5).0.as_dmat2();
+            let f = Facts2::of(m.as_dmat2());
+            assert!(Kind2::Symmetric.off(on_the_way(Route::StretchTurn, m, 0.3).0.as_dmat2()) < 1e-5 && apart(half, f.polar().1) < 1e-5);
+            if f.flip > 0.0 {
+                let later = Facts2::of(on_the_way(Route::StretchTurn, m, 0.8).0.as_dmat2());
+                assert!((later.sigma[0] - f.sigma[0]).abs() < 1e-5 && (later.sigma[1] - f.sigma[1]).abs() < 1e-5);
+            }
+            // turn, stretch, turn: a rotation first, then a diagonal stretch of it
+            let first = on_the_way(Route::TurnStretchTurn, m, 0.2).0.as_dmat2();
+            assert!(Kind2::Rotation.off(first) < 1e-5, "{first}");
+            let third = on_the_way(Route::TurnStretchTurn, m, 2.0 / 3.0).0.as_dmat2();
+            let turned_back = third * on_the_way(Route::TurnStretchTurn, m, 1.0 / 3.0).0.as_dmat2().transpose();
+            assert!(Kind2::Diagonal.off(turned_back) < 1e-5, "{turned_back}");
+        }
+        assert!(turned_over > 50);
+    }
+
+    /// Setting the map by where two inputs land: the inputs land where they were put,
+    /// and an input moved keeps both landing places.
+    #[test]
+    fn two_inputs_and_where_they_land_settle_the_map() {
+        let mut rng = Rng::new(33);
+        let mut scene = LinearMap2::create();
+        // (with nothing drawing the tips aside: that is the next test's business)
+        (scene.by_inputs, scene.second, scene.snap) = (true, true, false);
+        let mut moved = 0;
+        for _ in 0..400 {
+            let (k, p) = ((rng.f32() < 0.5) as usize, Vec2::new(rng.normal(), rng.normal()) * 1.5);
+            let before = (scene.m, scene.v, scene.w);
+            if rng.f32() < 0.5 {
+                // a landing place is dragged: that input now lands there, the other where it did
+                scene.drag_landing(k, p);
+                let (mine, other) = if k == 0 { (scene.v, scene.w) } else { (scene.w, scene.v) };
+                assert!((scene.m * mine - p).length() < 2e-3 * (1.0 + p.length()) && (scene.m * other - before.0 * other).length() < 2e-3, "{:?}", scene.m);
+            } else {
+                // an input is dragged: both landing places stay (or the move is refused)
+                scene.drag_input(k, p);
+                let was = [before.0 * before.1, before.0 * before.2];
+                if (scene.v, scene.w) != (before.1, before.2) {
+                    moved += 1;
+                    assert!((scene.m * scene.v - was[0]).length() < 5e-3 * (1.0 + was[0].length()) && (scene.m * scene.w - was[1]).length() < 5e-3 * (1.0 + was[1].length()));
+                } else {
+                    assert_eq!(scene.m, before.0);
+                }
+            }
+            assert!(scene.m.is_finite() && scene.m.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX));
+        }
+        assert!(moved > 100, "{moved}");
+        // an input dragged onto the other's line is refused: no map would do
+        let mut scene = LinearMap2::create();
+        let before = (scene.m, scene.v);
+        scene.drag_input(0, scene.w * 0.7);
+        assert_eq!((scene.m, scene.v), before);
+    }
+
+    /// The shapes have the areas the panel gives them, and the letter's boxes are the letter.
+    #[test]
+    fn the_shapes_have_their_areas() {
+        let mut scene = LinearMap2::create();
+        let areas = SHAPES.map(|shape| {
+            scene.shape = shape;
+            scene.area()
+        });
+        assert_eq!(areas[0], Some(1.0));
+        assert!((areas[1].unwrap() - PI).abs() < 1e-6 && (areas[3].unwrap() - 0.9).abs() < 1e-6 && areas[4].is_none());
+        let boxes: f32 = LETTER_BOXES.iter().map(|(lo, hi)| (hi.x - lo.x) * (hi.y - lo.y)).sum();
+        assert!((areas[2].unwrap() - boxes).abs() < 1e-6 && (polygon_area(&LETTER) - boxes).abs() < 1e-6);
+        // the circle drawn is near enough a circle: its polygon has the area of the disc to a part in a thousand
+        scene.shape = Shape::Circle;
+        assert!((polygon_area(&scene.outline()) - PI).abs() < 3e-3);
+        // every matrix a random roll gives is one the scene can hold, and no two rolls are the same
+        let (a, b) = (scene.roll(), scene.roll());
+        assert!(a != b && a.is_finite() && rows(a.x_axis.x as f64, 0.0, 0.0, 0.0).is_finite());
+    }
+
+    /// A tag clicked takes the matrix to the nearest map of that kind, and it is then of the kind.
+    #[test]
+    fn going_to_a_kind_arrives_at_it() {
+        let mut rng = Rng::new(34);
+        for _ in 0..40 {
+            for kind in KINDS2 {
+                let mut scene = LinearMap2::create();
+                scene.m = random(&mut rng);
+                let to = kind.nearest(scene.m.as_dmat2()).as_mat2();
+                scene.go_to(to);
+                for _ in 0..200 {
+                    scene.advance(1.0 / 60.0);
+                }
+                assert!(scene.glide.is_none() && scene.m == to && !scene.animated());
+                // (in single precision now: still of the kind, to the tolerance of the tags;
+                // but for the kinds that leave out a point, when that point is the nearest)
+                let lone = matches!(kind, Kind2::Shear | Kind2::Defective | Kind2::Angles) && !kind.is(kind.nearest(scene.m.as_dmat2()));
+                assert!(kind.is(scene.m.as_dmat2()) || lone, "{kind:?}: {}", scene.m);
+            }
+        }
+    }
+}

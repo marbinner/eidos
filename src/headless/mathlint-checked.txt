@@ -188,3 +188,4 @@ highdim: =$r$ →
 highdim: =before →
 highdim: dimensions →
 highdim: beyond 2 →
+linmap2: letter F

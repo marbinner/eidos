@@ -56,7 +56,9 @@ needs its brackets (`sin(x)`, not `sin x`).
 
 - **Linear algebra**, as a course in seven parts.
   *Vectors and maps*: dot and cross products as a shadow and an area; span and
-  independence; linear maps in 2D and 3D with draggable basis vectors; one map after
+  independence; linear maps in 2D and 3D, as benches (drag where the basis arrows land, or
+  any two arrows and their landing places, and read off what kind of map that makes: what
+  it keeps, what it stretches, which lines stay put, how it is undone); one map after
   another (products, order, inverses); determinants as area and volume; change of basis;
   rotations in 3D.
   *Equations*: elimination step by step, as planes meeting; the four subspaces; Gram–Schmidt
@@ -486,7 +488,7 @@ a matrix). Not: counts and quantities in prose ("after 30 steps", "3 million peo
 read-out's value is a number, and stays plain unless it is a formula: a point, a
 complex number, or anything `fmt` may write as `1.5e-4` (wrap it: `format!("${}$",
 fmt(v))`, and then every value of that read-out list alike). From the pilot scenes
-(`linalg/linmap2.rs`, `linalg/lsq.rs`, `neural/fit1d.rs`; read them before converting):
+(`linalg/linmap2/`, `linalg/lsq.rs`, `neural/fit1d.rs`; read them before converting):
 
 | before | after |
 |---|---|
