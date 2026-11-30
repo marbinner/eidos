@@ -699,7 +699,7 @@ fn draw_chart(f: &mut Frame, cx: &mut Cx) {
 /// there only for a complex pair), or whose dashes are counted along it: in the batch
 /// everything else is drawn in, such a curve would put every point drawn after it out of
 /// its place, which `eidos motion` sees as a jump. Drawn as the scene's other lines are.
-/// Kinds 0 to 3 are this layer's, 4 to 7 the stretch layer's, 8 to 11 the undo layer's.
+/// Kinds 0 to 3 are this layer's, 4 to 7 the stretch layer's, 8 to 12 the undo layer's.
 pub(super) fn own<'b>(f: &'b mut Frame<'_>, k: u8) -> &'b mut crate::gfx::draw::LineBatch {
     f.dl.lines_with(LineKind::Blend, LineStyle { fade_power: 300.0 + k as f32, ..Default::default() })
 }
@@ -755,14 +755,19 @@ pub(super) fn dashed_loop(f: &mut Frame, k: u8, space: Space, points: &[Vec3], d
 }
 
 /// A flat closed curve of a space (its last point the same as its first) filled, as a
-/// fan of triangles from its middle.
+/// fan of triangles from its middle. Not one thinner than a pixel, whose slivers of
+/// triangles the picture does not show and the renderer can make a blot of.
 pub(super) fn fan(f: &mut Frame, space: Space, points: &[Vec3], color: Color) {
     let n = points.len().saturating_sub(1);
     if n < 3 {
         return;
     }
     let middle = points[..n].iter().copied().sum::<Vec3>() / n as f32;
-    if !middle.is_finite() {
+    // (as thick as twice the area over the length round it: a strip of that width)
+    let area: f32 = points.windows(2).map(|p| (p[0] - middle).cross(p[1] - middle).length() * 0.5).sum();
+    let round: f32 = points.windows(2).map(|p| (p[1] - p[0]).length()).sum();
+    let pixel = f.cam.world_per_px(space.at(middle)) * f.px;
+    if !(middle.is_finite() && 2.0 * area >= pixel * round) {
         return;
     }
     for pair in points.windows(2) {
