@@ -79,7 +79,7 @@ pub fn key(state: &State) -> Vec<(Color, String)> {
     }
     key.push((
         EIGEN,
-        r"orange ellipses, when there is no eigenvector line (a complex pair): dashed, the ellipse through $v$; solid, where it lands, $|\lambda|$ times as large. The curved arrow from the dot $|\lambda| v$ to $Av$ is how far round the map slides every point: the same share of the way round for all of them".to_string(),
+        r"orange ellipses, when there is no eigenvector line (a complex pair): dashed, the ellipse through $v$ (or, with $v$ near $0$, through the dot further out along its line); solid, where it lands, $|\lambda|$ times as large. The curved arrow, from $|\lambda|$ times the point followed (the small dot: $v$ itself, unless $v$ is near $0$) to where that point lands, is how far round the map slides every point: the same share of the way round for all of them".to_string(),
     ));
     if state.chart {
         key.push((
@@ -189,7 +189,7 @@ pub fn numbers(state: &State, ui: &mut egui::Ui, facts: &Facts2, v: DVec2) {
 /// Two lines (unit arrows `now`) in the order and with the signs that carry on from the
 /// lines `before`: for each place in the order, which of `now` it is and the arrow
 /// along it pointing the way the one before it did.
-fn follow(before: Option<[DVec2; 2]>, now: [DVec2; 2]) -> ([usize; 2], [DVec2; 2]) {
+pub(super) fn follow(before: Option<[DVec2; 2]>, now: [DVec2; 2]) -> ([usize; 2], [DVec2; 2]) {
     let Some(was) = before else { return ([0, 1], now) };
     let order = if now[0].dot(was[0]).abs() + now[1].dot(was[1]).abs() >= now[0].dot(was[1]).abs() + now[1].dot(was[0]).abs() { [0, 1] } else { [1, 0] };
     let signed = |k: usize, j: usize| if now[k].dot(was[j]) < 0.0 { -now[k] } else { now[k] };
@@ -224,7 +224,7 @@ fn dragged(held: &Held, p: DVec2) -> Option<(DMat2, DVec2)> {
 
 /// Is a tip at `p` (on the plane after the map) clear of the scene's own handles: the
 /// columns' tips, and the inputs and where they land?
-fn clear_of_handles(cx: &Cx, p: Vec2) -> bool {
+pub(super) fn clear_of_handles(cx: &Cx, p: Vec2) -> bool {
     let a = cx.a;
     let mut others = vec![a.x_axis, a.y_axis, a * cx.v];
     if let Some(w) = cx.w {
@@ -374,18 +374,22 @@ fn share_round(re: f64, im: f64) -> f64 {
     im.atan2(re) / std::f64::consts::TAU
 }
 
+/// The least size of the ellipse shown, against the one of the family whose area is π.
+const SMALLEST: f64 = 0.8;
+
 /// The ellipse the picture shows for a complex pair: the frame scaled so that the
-/// ellipse passes through `v` (if `v` is not 0; else of area π), and the angle in the
-/// frame at which the point it follows round starts (at `v`, or at the end of the
-/// ellipse's longest axis).
+/// ellipse passes through `v`, and the angle in the frame at which the point it follows
+/// round starts (at `v`). With `v` too near 0 for an ellipse through it to be seen, the
+/// ellipse is [`SMALLEST`] times the one of area π, through the point further out
+/// along `v`'s line (and with `v` at 0, from the end of its longest axis).
 fn shown_ellipse(m: DMat2, re: f64, im: f64, v: DVec2) -> (DMat2, f64) {
     let frame = turning_frame(m, re, im);
-    let c = frame.inverse() * v;
-    if v.length() > 1e-4 && c.is_finite() && c.length() > 1e-12 {
-        return (frame * c.length(), c.y.atan2(c.x));
+    let unit = frame / frame.determinant().abs().sqrt();
+    let c = unit.inverse() * v;
+    if !(c.is_finite() && c.length() > 1e-9) {
+        return (unit * SMALLEST, Facts2::of(unit).beta);
     }
-    let frame = frame / frame.determinant().abs().sqrt();
-    (frame, Facts2::of(frame).beta)
+    (unit * c.length().max(SMALLEST), c.y.atan2(c.x))
 }
 
 /// The ellipse through v, where it lands, and how far round the map moves v.
@@ -403,13 +407,9 @@ fn draw_turning(f: &mut Frame, cx: &mut Cx, re: f64, im: f64) {
         dashed_in(f, &out, OWN + 1, split, &before, 1.1, EIGEN.a(0.4));
     }
     path_in(f, &out, OWN + 2, split, &after, 1.6, EIGEN.a(0.85));
-    // (labels keep off both, each on the plane it is drawn on)
-    let rings = [(Plane::In, &before), (Plane::Out, &after)].into_iter().chain(split.then_some((Plane::Out, &before)));
-    for (plane, ring) in rings {
-        for pair in ring.iter().step_by(4).collect::<Vec<_>>().windows(2) {
-            cx.busy(f, plane, *pair[0], *pair[1]);
-        }
-    }
+    // (the ellipses are left free for names, as the stretch layer's is: they sweep
+    // across the picture as the matrix changes, and a name kept off them would be
+    // forever moving out of their way)
     // the follow-round: v scaled by |λ| (out along its ray), then slid round the
     // ellipse it has landed on, to where A v is
     let from = point(start, 1.0);
@@ -444,6 +444,8 @@ fn draw_turning(f: &mut Frame, cx: &mut Cx, re: f64, im: f64) {
         None => path_in(f, &out, OWN + 3, split, &arc(start + turn), 2.6, EIGEN),
     }
     out.dot(f, scaled, 7.0, EIGEN);
+    // (and the point followed, which is v itself unless v is too near 0)
+    inp.dot(f, from, 6.0, EIGEN);
     for pair in arc(start + turn).windows(2) {
         cx.busy(f, Plane::Out, pair[0], pair[1]);
     }
@@ -579,16 +581,17 @@ fn name_places(chart: &plot::Plot, sizes: &[Vec2; 4]) -> Vec<(Region, Vec2)> {
 }
 
 /// The first of `texts` that is no wider than `room` at `size` (the last if none is).
-fn fitting<'t>(f: &Frame, texts: &[&'t str], size: f32, room: f32) -> &'t str {
+pub(super) fn fitting<'t>(f: &Frame, texts: &[&'t str], size: f32, room: f32) -> &'t str {
     texts.iter().find(|t| f.text_size(t, size).x <= room).or(texts.last()).copied().unwrap_or("")
 }
 
-/// Room for a chart of up to `want` (logical pixels), narrower on a narrow picture: and
-/// on one too narrow for charts side by side with the planes (a phone), only if no
-/// other chart has been placed.
-fn chart_room(f: &Frame, cx: &mut Cx, want: Vec2) -> Option<plot::Rect> {
+/// Room for a chart of up to `want` (logical pixels), narrower on a narrow picture. On
+/// one too narrow for charts beside the planes (a phone) a chart lies over the plane:
+/// there is room for one, and none when the planes are one above the other, each
+/// half the height. With the planes side by side, charts keep to the lower half.
+pub(super) fn chart_room(f: &Frame, cx: &mut Cx, want: Vec2) -> Option<plot::Rect> {
     let view = f.view_size();
-    if view.x < 700.0 && cx.charts > 0.0 {
+    if view.x < 700.0 && (cx.charts > 0.0 || cx.lay.split) {
         return None;
     }
     // (`Cx::chart` keeps a chart to the right 55% of the picture, 16 pixels in)
@@ -596,7 +599,15 @@ fn chart_room(f: &Frame, cx: &mut Cx, want: Vec2) -> Option<plot::Rect> {
     if width < 170.0 {
         return None;
     }
-    cx.chart(f, Vec2::new(width, want.y))
+    // (and on a narrow picture the caption along the bottom reaches under it: the
+    // chart stands on a strip kept free above it)
+    let strip = if view.x < 700.0 { 20.0 } else { 0.0 };
+    // Side by side, the plane after the map is half the picture and the charts lie
+    // over it: they keep to the lower half of the picture (two of them, on a desktop).
+    if cx.lay.split && view.y - 16.0 - cx.charts - want.y - strip < view.y * 0.5 {
+        return None;
+    }
+    cx.chart(f, Vec2::new(width, want.y + strip)).map(|(min, max)| (min, max - Vec2::new(0.0, strip)))
 }
 
 /// The chart: trace across, determinant up, the parabola and the line det = 0, the
@@ -660,8 +671,8 @@ const OWN: u8 = 0;
 /// cut off at the plane's edge, or dashed (its dashes are counted along it as it lies on
 /// the screen). In the batch everything else is drawn in, such a curve would put every
 /// point drawn after it out of its place, which `eidos motion` sees as a jump. Drawn as
-/// the scene's other lines are. Kinds 0 to 3 are this layer's, 4 to 7 the stretch
-/// layer's, 8 to 11 the undo layer's.
+/// the scene's other lines are. Kinds 0 to 3 are this layer's, 4 and 5 the stretch
+/// layer's, 8 to 12 the undo layer's.
 pub(super) fn own<'b>(f: &'b mut Frame<'_>, k: u8) -> &'b mut crate::gfx::draw::LineBatch {
     f.dl.lines_with(LineKind::Blend, LineStyle { fade_power: 200.0 + k as f32, ..Default::default() })
 }
@@ -795,9 +806,16 @@ mod tests {
             assert!(apart(frame.inverse() * m * frame, maps::turn(turn) * size) < 1e-9 * scale, "{m}");
             let v = DVec2::new(rng.normal() as f64, rng.normal() as f64);
             let (shown, start) = shown_ellipse(m, re, im, v);
-            // through v, and v goes to |λ| times the point arg λ further round
-            assert!((shown * maps::unit(start) - v).length() < 1e-9 * (1.0 + v.length()));
-            assert!((m * v - shown * maps::unit(start + turn) * size).length() < 1e-8 * scale * (1.0 + v.length()), "{m}");
+            // through the point followed, on v's line: v itself unless v is too near 0
+            // for that ellipse to be seen; and that point goes to |λ| times the point
+            // arg λ further round
+            let followed = shown * maps::unit(start);
+            let unit = frame / frame.determinant().abs().sqrt();
+            let far_enough = (unit.inverse() * v).length() >= SMALLEST;
+            assert!(followed.perp_dot(v).abs() < 1e-9 * (1.0 + v.length()) * scale && followed.dot(v) > 0.0);
+            assert!(!far_enough || (followed - v).length() < 1e-9 * (1.0 + v.length()), "{m}");
+            assert!(far_enough || (followed.length() >= v.length() && (unit.inverse() * followed).length() - SMALLEST < 1e-9));
+            assert!((m * followed - shown * maps::unit(start + turn) * size).length() < 1e-8 * scale * (1.0 + v.length()), "{m}");
             // every point of the ellipse lands on |λ| times the ellipse
             let back = shown.inverse();
             for k in 0..12 {
@@ -813,9 +831,13 @@ mod tests {
             // "anticlockwise" when the turning part turns that way: every direction does
             let way = facts.parts.r.signum();
             assert!((0..36).all(|d| facts.turned((d as f64 * 5.0).to_radians()) * way > 0.0), "{m}");
-            // with v at 0: an ellipse of the family all the same, of area π
+            // with v at 0 or near it: an ellipse of the family all the same, of area
+            // SMALLEST² π, through a point along v's line
             let (zero, at) = shown_ellipse(m, re, im, DVec2::ZERO);
-            assert!((zero.determinant().abs() - 1.0).abs() < 1e-9 && apart(zero.inverse() * m * zero, maps::turn(turn) * size) < 1e-9 * scale && at.is_finite());
+            let area = std::f64::consts::PI * zero.determinant().abs();
+            assert!((area - std::f64::consts::PI * SMALLEST * SMALLEST).abs() < 1e-9 && apart(zero.inverse() * m * zero, maps::turn(turn) * size) < 1e-9 * scale && at.is_finite());
+            let (near, at) = shown_ellipse(m, re, im, v * 1e-3);
+            assert!((near.determinant().abs() - zero.determinant().abs()).abs() < 1e-9 && (near * maps::unit(at)).perp_dot(v).abs() < 1e-9 * v.length() * scale);
         }
         assert!(pairs > 100, "{pairs}");
         // the default matrix of the scene is one

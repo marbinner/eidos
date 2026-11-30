@@ -32,6 +32,9 @@ pub struct Clicked {
     /// One of the buttons of what the picture shows: its place in the row.
     pub show: Option<usize>,
     pub bottom: f32,
+    /// The box all of it lies in (its top-left and bottom-right corners), for what
+    /// else is written on the picture to keep out of.
+    pub taken: (Vec2, Vec2),
 }
 
 /// Buttons flowing from `x0` along rows `h` high, breaking to a new row at `x1`: the
@@ -88,10 +91,11 @@ pub fn chip(f: &mut Frame, (min, max): plot::Rect, text: &str, size: f32, lit: b
 pub fn overlay(f: &mut Frame, room: &mut Room, o: &Overlay) -> Clicked {
     let view = f.view_size();
     let top = f.top_inset + 10.0;
-    let mut clicked = Clicked { bottom: top, ..Default::default() };
+    let mut clicked = Clicked { bottom: top, taken: (Vec2::new(0.0, top), Vec2::new(0.0, top)), ..Default::default() };
     if view.x < 230.0 || view.y < 220.0 {
         return clicked;
     }
+    let mut right = 0.0f32;
     let (x0, x1) = (12.0, (view.x - 12.0).min(12.0 + 660.0));
     let mut y = top;
 
@@ -104,6 +108,7 @@ pub fn overlay(f: &mut Frame, room: &mut Room, o: &Overlay) -> Clicked {
     hud_panel(f, Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
     wrapped_px(f, Vec2::new(x0 + 10.0, y + 7.0), room_for_words, o.sentence, size, pal::TEXT);
     room.wall(Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
+    right = right.max(x0 + width);
     y += height + 14.0 + 6.0;
 
     let h = 22.0;
@@ -116,7 +121,9 @@ pub fn overlay(f: &mut Frame, room: &mut Room, o: &Overlay) -> Clicked {
         let words: Vec<String> = tags.iter().map(|t| t.text.clone()).collect();
         let (boxes, bottom) = flow(f, &words, x0 + head_w, x1, y, h, 12.0);
         f.caption_px(Vec2::new(x0 + 2.0, y + h * 0.5), head, 12.0, pal::DIM, Align2::LEFT_CENTER);
-        room.wall(Vec2::new(x0, y), Vec2::new(boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max), bottom));
+        let end = boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max);
+        right = right.max(end);
+        room.wall(Vec2::new(x0, y), Vec2::new(end, bottom));
         for (tag, rect) in tags.iter().zip(&boxes) {
             if chip(f, *rect, &tag.text, 12.0, tag.lit, tag.kind.is_some() && !tag.lit) {
                 clicked.go = tag.kind;
@@ -129,7 +136,9 @@ pub fn overlay(f: &mut Frame, room: &mut Room, o: &Overlay) -> Clicked {
     let (boxes, bottom) = flow(f, &names, x0 + head_w, x1, y, h, 12.0);
     if bottom < view.y - 120.0 {
         f.caption_px(Vec2::new(x0 + 2.0, y + h * 0.5), heads[3], 12.0, pal::DIM, Align2::LEFT_CENTER);
-        room.wall(Vec2::new(x0, y), Vec2::new(boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max), bottom));
+        let end = boxes.iter().map(|b| b.1.x).fold(x0 + head_w, f32::max);
+        right = right.max(end);
+        room.wall(Vec2::new(x0, y), Vec2::new(end, bottom));
         for (i, rect) in boxes.iter().enumerate() {
             if chip(f, *rect, &names[i], 12.0, o.show[i].1, true) {
                 clicked.show = Some(i);
@@ -138,6 +147,7 @@ pub fn overlay(f: &mut Frame, room: &mut Room, o: &Overlay) -> Clicked {
         y = bottom + 5.0;
     }
     clicked.bottom = y;
+    clicked.taken = (Vec2::new(x0, top), Vec2::new(right, y));
     clicked
 }
 

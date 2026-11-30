@@ -266,9 +266,9 @@ impl Pane {
         }
     }
 
-    /// The square grid, faint, with the two axes a little stronger, and numbers along
-    /// them: what the renderer draws for other flat scenes, drawn here because a plane
-    /// may be only half the picture.
+    /// The square grid, faint, with the two axes a little stronger: what the renderer
+    /// draws for other flat scenes, drawn here because a plane may be only half the
+    /// picture. (Its numbers are [`Pane::graph_numbers`], written last.)
     pub fn graph_paper(&self, f: &mut Frame, wpp: f32) {
         if !(wpp.is_finite() && wpp > 0.0) {
             return;
@@ -289,26 +289,43 @@ impl Pane {
             let (w, a) = if y == 0.0 { (1.3, 0.42) } else { (1.0, 0.16) };
             self.line(f, Vec2::new(self.min.x, y), Vec2::new(self.max.x, y), w, ink.a(a));
         }
-        // numbers: under the x axis and beside the y axis, or along the edge when an
-        // axis is out of sight
-        let number_step = nice_step(wpp * 95.0);
+    }
+
+    /// The numbers along the two axes: under the x axis and beside the y axis, or
+    /// along the edge when an axis is out of sight. None is written inside one of the
+    /// boxes `taken` (on the screen, logical pixels): what lies over the picture, where
+    /// a number would show through.
+    pub fn graph_numbers(&self, f: &mut Frame, wpp: f32, taken: &[(Vec2, Vec2)]) {
+        if !(wpp.is_finite() && wpp > 0.0) {
+            return;
+        }
+        let step = nice_step(wpp * 95.0);
         let margin = 16.0 * wpp;
         let y_anchor = 0.0f32.max(self.min.y + margin * 1.6).min(self.max.y - margin * 0.4);
         let x_anchor = 0.0f32.max(self.min.x + margin * 0.4).min(self.max.x - margin * 2.4);
         let edge = 20.0 * wpp;
         let numbers = |lo: f32, hi: f32| {
-            let first = (lo / number_step).ceil() as i64;
-            let last = ((hi / number_step).floor() as i64).min(first + 400);
-            (first..=last).map(move |k| k as f32 * number_step)
+            let first = (lo / step).ceil() as i64;
+            let last = ((hi / step).floor() as i64).min(first + 400);
+            (first..=last).map(move |k| k as f32 * step)
+        };
+        let write = |f: &mut Frame, at: Vec2, offset: Vec2, value: f32, align: Align2| {
+            let Some(px) = on_screen(f, self.at(at)) else { return };
+            let px = px + offset;
+            // (a number is some 30 pixels by 14: kept that clear of a box)
+            let near = |(min, max): &(Vec2, Vec2)| px.x > min.x - 30.0 && px.x < max.x + 30.0 && px.y > min.y - 16.0 && px.y < max.y + 16.0;
+            if !taken.iter().any(near) {
+                f.text_px(px, fmt_tick(value, step), 12.0, pal::DIM, align);
+            }
         };
         for x in numbers(self.min.x, self.max.x) {
-            if x.abs() > number_step * 0.01 && x > self.min.x + edge && x < self.max.x - edge {
-                f.text_off(self.at(Vec2::new(x, y_anchor)), Vec2::new(0.0, 5.0), fmt_tick(x, number_step), 12.0, pal::DIM, Align2::CENTER_TOP);
+            if x.abs() > step * 0.01 && x > self.min.x + edge && x < self.max.x - edge {
+                write(f, Vec2::new(x, y_anchor), Vec2::new(0.0, 5.0), x, Align2::CENTER_TOP);
             }
         }
         for y in numbers(self.min.y, self.max.y) {
-            if y.abs() > number_step * 0.01 && y > self.min.y + edge * 0.6 && y < self.max.y - edge * 0.6 {
-                f.text_off(self.at(Vec2::new(x_anchor, y)), Vec2::new(6.0, 0.0), fmt_tick(y, number_step), 12.0, pal::DIM, Align2::LEFT_CENTER);
+            if y.abs() > step * 0.01 && y > self.min.y + edge * 0.6 && y < self.max.y - edge * 0.6 {
+                write(f, Vec2::new(x_anchor, y), Vec2::new(6.0, 0.0), y, Align2::LEFT_CENTER);
             }
         }
     }

@@ -376,8 +376,10 @@ pub(super) struct Cx<'a> {
     pub wish: Option<Mat2>,
     room: &'a mut Room,
     asks: Vec<Ask>,
-    /// How much of the picture's right edge, from the bottom up, charts have taken.
+    /// How much of the picture's right edge, from the bottom up, charts have taken,
+    /// and the boxes they lie in.
     charts: f32,
+    chart_boxes: Vec<(Vec2, Vec2)>,
 }
 
 impl Cx<'_> {
@@ -425,6 +427,7 @@ impl Cx<'_> {
         }
         self.charts += size.y + 14.0;
         self.room.wall(min - Vec2::splat(8.0), max + Vec2::splat(8.0));
+        self.chart_boxes.push((min, max));
         Some((min, max))
     }
 
@@ -713,8 +716,9 @@ impl LinearMap2 {
     /// What lies over the picture: the sentence on what the map does, the tags of what
     /// it keeps, the kinds it is of and the kinds nearest to it, and the buttons that
     /// show and hide the layers.
-    /// Returns the bottom of what lies along the top (logical pixels).
-    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) -> f32 {
+    /// Returns the bottom of what lies along the top (logical pixels), and the box
+    /// all of it lies in.
+    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) -> (f32, (Vec2, Vec2)) {
         let facts = Facts2::of(self.m.as_dmat2());
         // the sentence (while a staged animation plays: what this stage is)
         let told = match (self.playing, self.route) {
@@ -746,7 +750,7 @@ impl LinearMap2 {
             Some(5) => self.set_split(!self.split),
             _ => {}
         }
-        clicked.bottom
+        (clicked.bottom, clicked.taken)
     }
 
     /// The shape before the map and after it, and the area it has then.
@@ -1146,7 +1150,7 @@ impl Scene for LinearMap2 {
         let settled = self.morph >= 1.0 && self.glide.is_none();
         let mut room = Room::new(f);
         // what lies over the picture comes first: a click on a button is the button's
-        let under = self.overlay(f, &mut room, stage);
+        let (under, written) = self.overlay(f, &mut room, stage);
         // (the most so far: the planes are laid out under it, and must not hop each
         // time a row of tags comes or goes)
         self.written = self.written.max(under);
@@ -1180,7 +1184,7 @@ impl Scene for LinearMap2 {
         }
         warped_grid(f, &lay.out, a, GRID);
 
-        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0 };
+        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, chart_boxes: Vec::new() };
         if self.show_area {
             self.draw_shape(f, &mut cx);
         }
@@ -1196,6 +1200,14 @@ impl Scene for LinearMap2 {
         self.draw_columns(f, &mut cx);
         self.draw_inputs(f, &mut cx);
         cx.write(f);
+        // the numbers along the axes, last: not where a chart or the tags lie over the picture
+        let mut taken = std::mem::take(&mut cx.chart_boxes);
+        taken.push(written);
+        let lay = cx.lay;
+        lay.inp.graph_numbers(f, lay.wpp, &taken);
+        if lay.split {
+            lay.out.graph_numbers(f, lay.wpp, &taken);
+        }
         if let Some(m) = cx.wish.take() {
             self.set(m);
         }
