@@ -80,7 +80,7 @@ pub const SPECIAL3: [(&str, [[f32; 3]; 3]); 9] = [
 
 pub const OPT_SHIFT: bench::Control = (
     "$A - cB$: take a multiple of a matrix off",
-    "A slider for $c$, and a special matrix $B$ from a list: the matrix on the bench becomes $A - cB$, where $A$ is what it was at $c = 0$, and everything the bench shows follows. The chart draws the determinant of $A - cB$ against $c$: where it crosses 0 the map is flat. With $B = I$ those places are the eigenvalues of $A$.",
+    "A slider for $c$, and a special matrix $B$ from a list: the matrix on the bench becomes $A - cB$, where $A$ is what it was at $c = 0$, and everything the bench shows follows. The chart draws the determinant of $A - cB$ against $c$: where it crosses 0 the map is flat. With $B = I$ those places are the eigenvalues of $A$. The white dot on the chart is where $c$ is now: it can be dragged along, as the slider can.",
 );
 
 /// What taking multiples of the identity off shows, and of any other matrix.
@@ -146,8 +146,9 @@ pub fn roots(p: &dyn Fn(f64) -> f64, lo: f64, hi: f64) -> Vec<f64> {
 /// The chart, in the box from `min` to `max` (logical pixels of the picture): the
 /// determinant `p(c)` of `A − cB` against `c`, the places where it is 0, and where
 /// `c` is now. `of_identity`: the special matrix is the identity, and the zeros are
-/// the eigenvalues.
-pub fn chart(f: &mut Frame, (min, max): plot::Rect, p: &dyn Fn(f64) -> f64, c: f64, roots: &[f64], of_identity: bool) {
+/// the eigenvalues. With `handle`, the dot at `c` can be dragged along the chart: says
+/// where `c` has been dragged to, while it is.
+pub fn chart(f: &mut Frame, (min, max): plot::Rect, p: &dyn Fn(f64) -> f64, c: f64, roots: &[f64], of_identity: bool, handle: Option<u32>) -> Option<f64> {
     hud_panel(f, min, max);
     let rect = (min + Vec2::new(40.0, 50.0), max - Vec2::new(14.0, 38.0));
     let range = RANGE as f64;
@@ -167,7 +168,13 @@ pub fn chart(f: &mut Frame, (min, max): plot::Rect, p: &dyn Fn(f64) -> f64, c: f
     f.text_px(min + Vec2::new(10.0, 8.0), *title, 12.0, pal::TEXT, Align2::LEFT_TOP);
     let now = p(c);
     let flat = roots.iter().any(|r| (r - c).abs() < 2e-3);
-    let says = if flat { format!("$c = {}$: the map is flat", num(c, 2)) } else { format!(r"$c = {}$: the determinant is ${}$", num(c, 2), num(now, 2)) };
+    let says = if flat {
+        format!("$c = {}$: the map is flat", num(c, 2))
+    } else if handle.is_some() && f.text_size(&format!(r"$c = {}$: the determinant is ${}$ (drag the dot)", num(c, 2), num(now, 2)), 11.0).x <= room {
+        format!(r"$c = {}$: the determinant is ${}$ (drag the dot)", num(c, 2), num(now, 2))
+    } else {
+        format!(r"$c = {}$: the determinant is ${}$", num(c, 2), num(now, 2))
+    };
     f.text_px(min + Vec2::new(10.0, 25.0), says, 11.0, SHIFT.mix(pal::TEXT, 0.5), Align2::LEFT_TOP);
     chart.y_grid(f);
     chart.x_axis(f, "$c$", 10.5);
@@ -185,10 +192,18 @@ pub fn chart(f: &mut Frame, (min, max): plot::Rect, p: &dyn Fn(f64) -> f64, c: f
         }
     }
     let at = chart.at(c, now.max(chart.y[0]).min(chart.y[1]));
-    if at.is_finite() {
-        let point = f.hud(at);
-        plot::dot_batch(f, 29).push(point, 12.0, Color::hex(0x0D111B));
-        plot::dot_batch(f, 29).push(point, 8.5, pal::WHITE);
+    if !at.is_finite() {
+        return None;
+    }
+    match handle {
+        // (dragged along: only where it is across the chart counts)
+        Some(id) => bench::knob(f, id, at, pal::WHITE).map(|to| chart.x_at(to.x).max(-range).min(range)),
+        None => {
+            let point = f.hud(at);
+            plot::dot_batch(f, 29).push(point, 12.0, Color::hex(0x0D111B));
+            plot::dot_batch(f, 29).push(point, 8.5, pal::WHITE);
+            None
+        }
     }
 }
 

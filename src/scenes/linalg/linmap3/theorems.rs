@@ -27,6 +27,8 @@ pub enum Which {
     Transpose,
     Cramer,
     Rank,
+    Spectral,
+    Perron,
 }
 
 /// A theorem as the panel lists it.
@@ -115,6 +117,23 @@ pub const GROUPS: &[(&str, &[Theorem])] = &[
             why: r"Coordinate $i$ of $Ax$ is row $i$'s dot product with $x$, so $Ax = 0$ says exactly that $x$ is at right angles to every row; and the same said of $A^\top$, whose rows are the columns of $A$, puts what $A^\top$ sends to $0$ at right angles to the columns, so to all they reach. The rows span as many dimensions as the columns do (the rank), and what is at right angles to the rows makes up the rest of the 3.",
         }],
     ),
+    (
+        "lines that stay put",
+        &[Theorem {
+            which: Which::Spectral,
+            name: "the spectral theorem",
+            says: r"A = A^\top \implies A = \lambda_1 e_1 e_1^\top + \lambda_2 e_2 e_2^\top + \lambda_3 e_3 e_3^\top, \quad e_i \perp e_j",
+            look: r"A symmetric matrix has three real eigenvalues, and eigenvector lines at right angles to one another (orchid; the white squares mark the right angles). Where an eigenvalue is repeated there is a whole plane of eigenvectors, and two lines at right angles can be chosen in it (dashed). For a map that is not symmetric the picture marks the angles its eigenvector lines do make, or the plane of a complex pair: try a shear, or a turn, and then the button below, which goes to the symmetric part.",
+            why: r"For a symmetric $A$, $Ax \cdot y = x \cdot Ay$ for any two arrows. If $Ax = \lambda x$ and $Ay = \mu y$, that reads $\lambda\, x \cdot y = \mu\, x \cdot y$: so where $\lambda \ne \mu$, $x \cdot y = 0$. The same with complex arrows shows that $\lambda$ is real. And the map sends the plane at right angles to an eigenvector into itself ($Ax \cdot e = x \cdot Ae = 0$), where the same can be said again: so even a repeated eigenvalue leaves three lines at right angles.",
+        },
+        Theorem {
+            which: Which::Perron,
+            name: "Perron–Frobenius",
+            says: r"\text{every } a_{ij} > 0 \implies \lambda_1 > |\lambda_2|,\ |\lambda_3|, \quad Ae = \lambda_1 e \text{ with every } e_i > 0",
+            look: r"The faint orchid triangle is the octant of arrows with every number positive, cut by the plane through $2e_1$, $2e_2$ and $2e_3$. A map with every entry positive sends the octant into itself: the next triangle is where it goes, cut by the same plane, the next where it goes again, each inside the last. They close in on one point, on the eigenvector of the largest eigenvalue (the orchid line), towards which the map turns every arrow of the octant. Make an entry $0$ or less and the theorem says nothing: the picture then shows where the map sends the octant once.",
+            why: r"Arrows with every number positive are sent to arrows with every number positive, so the triangle is sent inside itself, and again inside that; and each time it shrinks by at least a fixed share, in a measure of distance suited to the octant. So the triangles close in on one point, whose line the map keeps: an eigenvector with every number positive. That is the idea of it; that its eigenvalue is larger in size than the other two, and not repeated, takes more.",
+        }],
+    ),
 ];
 
 /// Every theorem, in the order of the list.
@@ -139,8 +158,12 @@ pub struct State {
     /// A map asked for by a button in the panel, made in the next frame in which the
     /// picture shows the map itself (the panel has no map to work it out from).
     pub asked: Option<Asked>,
-    /// The rank of the map last drawn (for what the panel's buttons say).
+    /// The rank of the map last drawn (for what the panel's buttons say), and whether it
+    /// was symmetric.
     pub rank: usize,
+    pub symmetric: bool,
+    /// Whether every entry of the map last drawn was positive.
+    pub positive: bool,
 }
 
 /// A map a button asks for, worked out from the map as it stands.
@@ -148,6 +171,11 @@ pub struct State {
 pub enum Asked {
     /// The nearest map of this rank.
     Rank(usize),
+    /// The symmetric part, (A + Aᵀ)/2: the nearest symmetric map.
+    Symmetric,
+    /// Every entry below [`RAISED`] raised to it: the nearest map with every entry at
+    /// least that.
+    Positive,
 }
 
 impl Asked {
@@ -155,6 +183,8 @@ impl Asked {
     fn of(self, facts: &Facts3) -> DMat3 {
         match self {
             Asked::Rank(r) => nearest_of_rank(facts, r),
+            Asked::Symmetric => (facts.m + facts.m.transpose()) * 0.5,
+            Asked::Positive => DMat3::from_cols_array(&facts.m.to_cols_array().map(|e| e.max(RAISED))),
         }
     }
 }
@@ -163,7 +193,7 @@ impl Default for State {
     fn default() -> Self {
         // (b is where the opening map sends (−0.4, 0.8, 0.5); the third column, which the
         // opening map leaves nearly upright over the other two, is the one replaced)
-        State { which: None, discs: 0, b: Vec3::new(-0.70, 0.78, 0.94), column: 2, asked: None, rank: 3 }
+        State { which: None, discs: 0, b: Vec3::new(-0.70, 0.78, 0.94), column: 2, asked: None, rank: 3, symmetric: false, positive: false }
     }
 }
 
@@ -204,13 +234,19 @@ pub fn controls(state: &mut State, ui: &mut egui::Ui) {
         Which::Cramer => {
             bench::choice(ui, &CRAMER, &mut state.column);
         }
-        Which::Rank if (2..=3).contains(&state.rank) => {
-            let to = state.rank - 1;
-            if ui::buttons(ui, &[RANK_BUTTONS[to - 1]]).is_some() {
-                state.asked = Some(Asked::Rank(to));
-            }
-        }
         _ => {}
+    }
+    // a button that goes to a map the theorem does speak of (or has more to show of)
+    let offer = match which {
+        Which::Spectral if !state.symmetric => Some((SYMMETRIC_BUTTON, Asked::Symmetric)),
+        Which::Perron if !state.positive => Some((POSITIVE_BUTTON, Asked::Positive)),
+        Which::Rank if (2..=3).contains(&state.rank) => Some((RANK_BUTTONS[state.rank - 2], Asked::Rank(state.rank - 1))),
+        _ => None,
+    };
+    if let Some((label, asked)) = offer {
+        if ui::buttons(ui, &[label]).is_some() {
+            state.asked = Some(asked);
+        }
     }
     ui::note(ui, theorem.look);
 }
@@ -219,6 +255,8 @@ pub fn about(ui: &mut egui::Ui) {
     ui::term(ui, "Theorems:", "the list holds theorems that can be seen on the picture, one at a time. Choose one and it draws what it says, with the numbers of the map as it stands; change the map, and watch it go on holding. The buttons under the list step through it, and \"none\" takes the theorem off the picture.");
     bench::about(ui, &DISCS);
     bench::about(ui, &CRAMER);
+    ui::term(ui, "Raise every entry:", r"for Perron and Frobenius's theorem, a button that raises every entry of the matrix below $0.05$ to $0.05$: the nearest map with every entry at least $0.05$, of which the theorem speaks.");
+    ui::term(ui, "Its symmetric part:", r"for the spectral theorem, a button that takes a map that is not symmetric to $(A + A^\top)/2$, the nearest symmetric map.");
     ui::term(ui, "The nearest map of rank 2 (or 1):", r"for the theorem of the four spaces, a button that takes the map to the nearest map that squashes space onto a plane (or, from there, onto a line): its least singular value (or two least) set to $0$, the rest of it as it was.");
 }
 
@@ -247,6 +285,15 @@ pub fn key(state: &State) -> Vec<(Color, String)> {
         Which::Cramer => vec![
             (THEOREM, r"the orchid dot $b$, to drag, and the input $x$ that lands on it; the path from $0$ along the columns by $x_1$, $x_2$, $x_3$ that ends on $b$ (the leg along the column replaced, brighter)".to_string()),
             (THEOREM, r"orchid: the solid on the columns with the one chosen replaced by $b$, of volume $\det A_k$; teal edges: the solid on the columns, of volume $\det A$. Dashed: how high $b$ and the column replaced stand above the face the two share".to_string()),
+        ],
+        Which::Perron => vec![
+            (THEOREM, r"faint orchid: the octant of arrows with every number positive, as the triangle where it meets the plane through $2e_1$, $2e_2$, $2e_3$; orchid, inside it, where $A$, $A^2$, ... send it, cut by the same plane, each inside the last".to_string()),
+            (THEOREM, r"the orchid line: the eigenvector of the largest eigenvalue, $\lambda_1$, on which the triangles close in".to_string()),
+            (bench::THEOREM_OTHER, "teal, when an entry is not positive: where the map sends the octant's triangle, once".to_string()),
+        ],
+        Which::Spectral => vec![
+            (THEOREM, r"orchid: the eigenvector lines (dashed: lines chosen in a plane of eigenvectors, the orchid sheet); the white squares mark right angles, and the arcs the angles between lines that are not at right angles, each with its size".to_string()),
+            (bench::THEOREM_OTHER, "teal sheet: the plane a complex pair of eigenvalues keeps, which holds no eigenvector line; the arc marks the angle the eigenvector line makes with it".to_string()),
         ],
         Which::Rank => vec![
             (THEOREM, r"orchid: in space before the map, the rows $r_1$, $r_2$, $r_3$ and what they span; in space after it, what the map reaches, which the columns span".to_string()),
@@ -374,6 +421,36 @@ pub fn numbers(state: &State, ui: &mut egui::Ui, facts: &Facts3, v: DVec3) {
                 None => ui::note(ui, &cramer_case(facts, b)),
             }
         }
+        Which::Perron => {
+            let s = Spectrum::of3(facts);
+            ui::readout(ui, "the eigenvalues", s.eigen.iter().map(|z| complex(*z)).collect::<Vec<_>>().join(", "));
+            ui::readout(ui, "their sizes", s.eigen.iter().map(|z| format!("${}$", num(z.0.hypot(z.1), 3))).collect::<Vec<_>>().join(", "));
+            match Perron::of(facts, TIMES) {
+                Some(p) => {
+                    ui::readout(ui, r"the eigenvector of $\lambda_1$, its numbers adding up to 1", point(p.vector, 3));
+                    ui::readout(ui, "how wide each triangle is", p.triangles.iter().map(|t| format!("${}$", num(width(t), 3))).collect::<Vec<_>>().join(", "));
+                    ui::note(ui, "Each triangle lies inside the one before, and they close in on the eigenvector: the faster, the smaller the other eigenvalues are beside the largest.");
+                }
+                None => ui::note(ui, &perron_case(facts)),
+            }
+        }
+        Which::Spectral => {
+            let lines = Lines::of(facts);
+            let s = Spectrum::of3(facts);
+            ui::readout(ui, "the eigenvalues", s.eigen.iter().map(|z| complex(*z)).collect::<Vec<_>>().join(", "));
+            let skew = Kind3::Symmetric.off(m);
+            ui::readout(ui, "symmetric", if lines.symmetric { r"yes: $A = A^\top$".to_string() } else { format!(r"no: $(A + A^\top)/2$ is ${}$ away", num(skew, 3)) });
+            let marks = lines.angles();
+            if !marks.is_empty() {
+                ui::readout(ui, "the angles marked", marks.iter().map(|m| format!("{:.1}°", m.2)).collect::<Vec<_>>().join(", "));
+            }
+            if lines.symmetric {
+                let arrows: Vec<DVec3> = lines.lines.iter().map(|l| l.0).collect();
+                let most = (0..arrows.len()).flat_map(|i| (0..i).map(move |j| (i, j))).map(|(i, j)| arrows[i].dot(arrows[j]).abs()).fold(0.0f64, f64::max);
+                ui::readout(ui, r"largest $|e_i \cdot e_j|$ of arrows along the lines", format!("${}$", num(most, 6)));
+            }
+            ui::note(ui, &spectral_case(&lines));
+        }
         Which::Rank => {
             let r = facts.rank;
             ui::readout(ui, "rank, and nullity (what is lost)", format!("${r}$, ${}$", 3 - r));
@@ -436,6 +513,8 @@ pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
     // (the rank of the map itself, not of one on the way to it)
     if cx.settled {
         state.rank = cx.facts.rank;
+        state.symmetric = cx.facts.is(Kind3::Symmetric);
+        state.positive = not_positive(cx.facts.m).is_empty();
     }
     let Some(which) = state.which else { return };
     // (the batches of this file's own, made in every frame a theorem is on, used or not)
@@ -461,6 +540,8 @@ pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
         Which::Transpose => draw_transpose(f, cx),
         Which::Cramer => draw_cramer(state, f, cx),
         Which::Rank => draw_rank(f, cx),
+        Which::Spectral => draw_spectral(f, cx),
+        Which::Perron => draw_perron(f, cx),
     }
 }
 
@@ -1214,6 +1295,365 @@ fn draw_rank(f: &mut Frame, cx: &mut Cx) {
     cx.plaque(f, ("Rank and nullity", THEOREM), &lines);
 }
 
+// ----- the spectral theorem ---------------------------------------------------------------------
+
+/// The eigenvector lines and planes of a map, as the spectral theorem's picture draws
+/// them. For a symmetric map they come from the arithmetic of symmetric matrices, which
+/// gives three arrows at right angles exactly; for any other, from the map's own facts.
+#[derive(Clone, Debug)]
+struct Lines {
+    symmetric: bool,
+    /// The eigenvector lines, each with its eigenvalue, and whether it is chosen in a
+    /// plane of eigenvectors (any line of which would do) rather than settled by the map.
+    lines: Vec<(DVec3, f64, bool)>,
+    /// The planes of eigenvectors (two arrows of length 1 at right angles in each), each
+    /// with its eigenvalue.
+    planes: Vec<([DVec3; 2], f64)>,
+    /// Every arrow is an eigenvector, with this eigenvalue.
+    every: Option<f64>,
+    /// A complex pair: its real and imaginary part, and the plane it keeps.
+    pair: Option<maps3::Pair3>,
+    /// A root repeated more times than it has directions of eigenvectors.
+    defective: bool,
+}
+
+impl Lines {
+    fn of(facts: &Facts3) -> Lines {
+        let m = facts.m;
+        let mut out = Lines { symmetric: facts.is(Kind3::Symmetric), lines: Vec::new(), planes: Vec::new(), every: None, pair: None, defective: false };
+        if out.symmetric {
+            let (l, e) = maps3::eig_sym((m + m.transpose()) * 0.5);
+            // (eigenvalues as good as equal are one, as the facts have them)
+            let same = |a: f64, b: f64| (a - b).abs() <= 3.0 * crate::math::maps::TOL * maps3::size(m).max(1.0);
+            if same(l[0], l[2]) {
+                out.every = Some((l[0] + l[1] + l[2]) / 3.0);
+            } else if same(l[0], l[1]) || same(l[1], l[2]) {
+                let (two, one) = if same(l[0], l[1]) { ([0, 1], 2) } else { ([1, 2], 0) };
+                let value = (l[two[0]] + l[two[1]]) * 0.5;
+                out.planes.push(([e[two[0]], e[two[1]]], value));
+                out.lines.push((e[one], l[one], false));
+                out.lines.extend(two.map(|k| (e[k], value, true)));
+            } else {
+                out.lines.extend((0..3).map(|k| (e[k], l[k], false)));
+            }
+            return out;
+        }
+        for r in &facts.eigen.real {
+            match r.along.as_slice() {
+                [d] => out.lines.push((*d, r.l, false)),
+                [a, b] => {
+                    out.planes.push(([*a, *b], r.l));
+                    out.lines.extend([(*a, r.l, true), (*b, r.l, true)]);
+                }
+                _ => out.every = Some(r.l),
+            }
+            out.defective |= r.along.len() < r.times;
+        }
+        out.pair = facts.eigen.pair;
+        out
+    }
+
+    /// The angles the picture marks: between every two lines the map settles; between
+    /// the two lines chosen in a plane of eigenvectors; and between each line the map
+    /// settles and a plane (of eigenvectors, or of a complex pair). Each as the two arrows
+    /// of length 1 it is marked between (the second turned, if need be, to make the angle
+    /// at most a right angle; for a plane, the line's shadow in it) and the angle in
+    /// degrees.
+    fn angles(&self) -> Vec<(DVec3, DVec3, f64)> {
+        let mut out = Vec::new();
+        let settled: Vec<DVec3> = self.lines.iter().filter(|l| !l.2).map(|l| l.0).collect();
+        for (j, a) in settled.iter().enumerate() {
+            for b in &settled[..j] {
+                let b = if a.dot(*b) < 0.0 { -*b } else { *b };
+                out.push((b, *a, line_angle(*a, b)));
+            }
+        }
+        let planes = self.planes.iter().map(|p| (p.0, true)).chain(self.pair.map(|p| (p.plane, false)));
+        for (plane, chosen) in planes {
+            let normal = plane[0].cross(plane[1]).normalize_or_zero();
+            if chosen {
+                out.push((plane[0], plane[1], line_angle(plane[0], plane[1])));
+            }
+            for a in &settled {
+                // (a line at right angles to the plane, or all but, has no shadow in it to
+                // speak of: any arrow of the plane will do)
+                let part = *a - normal * normal.dot(*a);
+                let shadow = if part.length() > 1e-6 { part.normalize() } else { plane[0] };
+                out.push((*a, shadow, line_plane_angle(*a, normal)));
+            }
+        }
+        out
+    }
+}
+
+/// An angle between two lines through 0, in degrees, from 0 to 90.
+fn line_angle(a: DVec3, b: DVec3) -> f64 {
+    (a.dot(b) / (a.length() * b.length())).abs().min(1.0).acos().to_degrees()
+}
+
+/// The angle between a line and a plane through 0 (the plane given by an arrow at right
+/// angles to it), in degrees, from 0 to 90.
+fn line_plane_angle(a: DVec3, normal: DVec3) -> f64 {
+    90.0 - line_angle(a, normal)
+}
+
+/// An angle that is a right angle, to the tenth of a degree the picture writes.
+fn right(angle: f64) -> bool {
+    (angle - 90.0).abs() < 0.05
+}
+
+/// What the button that goes to the symmetric part says.
+const SYMMETRIC_BUTTON: &str = r"go to its symmetric part, $(A + A^\top)/2$";
+
+/// The radius of the marks of the angles (world units), and how far the lines are drawn
+/// either way from 0.
+const MARK: f32 = 0.65;
+const LONG: f32 = 1.7;
+
+/// What the plaque says of the map's eigenvector lines.
+fn spectral_case(lines: &Lines) -> String {
+    let marks = lines.angles();
+    let listed = marks.iter().map(|m| format!("{:.1}°", m.2)).collect::<Vec<_>>();
+    let listed = match listed.as_slice() {
+        [a] => a.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, c] => format!("{a}, {b} and {c}"),
+        _ => listed.join(", "),
+    };
+    if lines.symmetric {
+        return match (lines.every, lines.planes.first()) {
+            (Some(l), _) => format!(r"Here $A = A^\top = {}\,I$: every arrow is an eigenvector, and any three lines at right angles will do.", amount(l)),
+            (None, Some((_, l))) => format!(r"Here $A = A^\top$, and $\lambda = {}$ twice: a whole plane of eigenvectors, at right angles to the third line, in which two lines at right angles are chosen (dashed).", amount(*l)),
+            _ => format!(r"Here $A = A^\top$: its three eigenvector lines meet at {listed}."),
+        };
+    }
+    let what = if let Some(p) = lines.pair {
+        format!(r"Two of its eigenvalues are a complex pair, ${} \pm {}\,i$: there is one eigenvector line, at {listed} to the plane the pair keeps (teal).", amount(p.re), amount(p.im))
+    } else if lines.defective {
+        "A root is repeated with too few directions of eigenvectors for it: no three eigenvector lines can be had that do not lie in one plane.".to_string()
+    } else if let Some(l) = lines.every {
+        format!(r"Every arrow is an eigenvector, with $\lambda = {}$.", amount(l))
+    } else if !lines.planes.is_empty() {
+        format!("Its eigenvector line meets its plane of eigenvectors at {listed}.")
+    } else {
+        format!("Its eigenvector lines meet at {listed}.")
+    };
+    format!("Here $A$ is not symmetric, and the theorem says nothing of it. {what}")
+}
+
+/// The spectral theorem in space after the map (in both spaces, side by side: a line kept
+/// is the same line in each): the eigenvector lines, the planes of eigenvectors and of a
+/// complex pair, and the angles between them, marked and measured.
+fn draw_spectral(f: &mut Frame, cx: &mut Cx) {
+    let now = cx.now;
+    let facts = cx.facts.clone();
+    let lines = Lines::of(&facts);
+    let both: Vec<Space> = if cx.split { vec![cx.was, now] } else { vec![now] };
+    for (d, _, chosen) in &lines.lines {
+        let d = d.as_vec3() * LONG;
+        for space in &both {
+            if *chosen {
+                space.dashed(f, -d, d, 1.8, THEOREM);
+            } else {
+                space.line(f, -d, d, 2.2, THEOREM);
+            }
+        }
+        cx.busy(f, now, -d, d);
+    }
+    for (plane, _) in &lines.planes {
+        let [a, b] = maps3::plane_frame(plane[0], plane[1]).map(|e| e.as_vec3());
+        for space in &both {
+            space.plane(f, Vec3::ZERO, a, b, LONG * 0.8, THEOREM);
+        }
+    }
+    if let Some(p) = lines.pair {
+        let [a, b] = p.plane.map(|e| e.as_vec3());
+        for space in &both {
+            space.plane(f, Vec3::ZERO, a, b, LONG * 0.8, bench::THEOREM_OTHER);
+        }
+    }
+    // the angles: a square for a right angle, an arc for any other, each with its size
+    let light = THEOREM.mix(pal::WHITE, 0.45);
+    for (k, (a, b, degrees)) in lines.angles().into_iter().take(4).enumerate() {
+        let (a, b) = (a.as_vec3(), b.as_vec3());
+        let (points, spot) = if right(degrees) {
+            (vec![a * MARK, (a + b) * MARK, b * MARK], (a + b) * (MARK * 1.15))
+        } else {
+            ((0..=20).map(|i| a.lerp(b, i as f32 / 20.0).normalize_or(a) * MARK).collect(), (a + b).normalize_or(a) * MARK * 1.25)
+        };
+        eigen::own_path(f, OWN + 2 + k as u8, now, &points, 1.6, if right(degrees) { pal::WHITE.a(0.9) } else { light });
+        cx.name(("spectral angle", k), now, spot, format!("{degrees:.1}°"), 12.5, light);
+    }
+    if let Some(l) = lines.every {
+        cx.name("spectral every", now, Vec3::new(1.0, -1.0, 1.0).normalize() * LONG, format!(r"every arrow: $\lambda = {}$", amount(l)), 12.5, light);
+    }
+    let lines_said = [
+        (r"A symmetric matrix ($A = A^\top$) has three real eigenvalues, and eigenvector lines at right angles to one another.".to_string(), pal::TEXT),
+        (spectral_case(&lines), pal::TEXT),
+    ];
+    let said: Vec<(&str, Color)> = lines_said.iter().map(|(t, c)| (t.as_str(), *c)).collect();
+    cx.plaque(f, ("The spectral theorem", THEOREM), &said);
+}
+
+// ----- Perron–Frobenius ---------------------------------------------------------------------------
+
+/// How many times the picture applies the map to the octant.
+const TIMES: usize = 8;
+
+/// How far out along the axes the plane that cuts the octant (and where the map sends
+/// it) is drawn: through these multiples of e₁, e₂, e₃. (Through e₁, e₂, e₃ themselves
+/// its triangles are small, and lie among the columns and the unit cube.)
+const CUT: f32 = 2.0;
+
+/// What the panel's button raises every entry below it to, to make every entry positive.
+const RAISED: f64 = 0.05;
+
+/// What the button that makes every entry positive says.
+const POSITIVE_BUTTON: &str = r"raise every entry to at least $0.05$";
+
+/// The entries of `m` that are not above 0, as (row, column, value), from 0.
+fn not_positive(m: DMat3) -> Vec<(usize, usize, f64)> {
+    (0..3).flat_map(|i| (0..3).map(move |j| (i, j, m.col(j)[i]))).filter(|e| e.2.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)).collect()
+}
+
+/// An arrow of the octant scaled to lie on the plane through e₁, e₂ and e₃ (its numbers
+/// adding up to 1).
+fn cut(p: DVec3) -> DVec3 {
+    p / (p.x + p.y + p.z)
+}
+
+/// Perron–Frobenius for a map with every entry positive: where Aᵏ sends the octant, cut
+/// by the plane through e₁, e₂, e₃ (the triangle of the columns of Aᵏ, each scaled to
+/// lie on it), for k from 0 to `times`; and the largest eigenvalue, with its eigenvector
+/// scaled the same way.
+#[derive(Clone, Debug)]
+struct Perron {
+    triangles: Vec<[DVec3; 3]>,
+    value: f64,
+    vector: DVec3,
+}
+
+impl Perron {
+    fn of(facts: &Facts3, times: usize) -> Option<Perron> {
+        let m = facts.m;
+        if !not_positive(m).is_empty() {
+            return None;
+        }
+        let mut power = DMat3::IDENTITY;
+        let mut triangles = Vec::with_capacity(times + 1);
+        for _ in 0..=times {
+            triangles.push([cut(power.x_axis), cut(power.y_axis), cut(power.z_axis)]);
+            // (scaled as it goes, so that the powers of a large map stay numbers)
+            power = m * power;
+            power = power * (1.0 / maps3::size(power).max(1e-300));
+        }
+        let top = facts.eigen.real.first()?;
+        let vector = cut(*top.along.first()?);
+        (vector.is_finite() && triangles.iter().flatten().all(|p| p.is_finite())).then_some(Perron { triangles, value: top.l, vector })
+    }
+}
+
+/// How wide a triangle is: its longest side.
+fn width(t: &[DVec3; 3]) -> f64 {
+    (t[0] - t[1]).length().max((t[1] - t[2]).length()).max((t[2] - t[0]).length())
+}
+
+/// An entry of the matrix, as the plaque writes it.
+fn entry_named((i, j, v): (usize, usize, f64)) -> String {
+    format!("$a_{{{}{}}} = {}$", i + 1, j + 1, amount(v))
+}
+
+/// Things listed: "a", "a and b", "a, b and c".
+fn listed(things: &[String]) -> String {
+    match things {
+        [] => String::new(),
+        [a] => a.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// What the plaque says of the map's entries and of what the theorem says of it.
+fn perron_case(facts: &Facts3) -> String {
+    let m = facts.m;
+    let bad = not_positive(m);
+    if bad.is_empty() {
+        let s = Spectrum::of3(facts);
+        let mut sizes: Vec<f64> = s.eigen.iter().map(|z| z.0.hypot(z.1)).collect();
+        sizes.sort_by(|a, b| b.total_cmp(a));
+        let vector = Perron::of(facts, 0).map_or(DVec3::ZERO, |p| p.vector);
+        return format!(
+            r"Here every entry is positive: $\lambda_1 = {}$, and the other two are ${}$ and ${}$ in size. Its eigenvector, its numbers adding up to 1, is ${}$.",
+            amount(facts.eigen.real.first().map_or(0.0, |r| r.l)),
+            amount(sizes[1]),
+            amount(sizes[2]),
+            tuple(&[vector.x, vector.y, vector.z], 2)
+        );
+    }
+    let shown: Vec<String> = bad.iter().take(4).map(|e| entry_named(*e)).collect();
+    let more = if bad.len() > 4 { format!(" (and {} more)", bad.len() - 4) } else { String::new() };
+    let verb = if bad.len() == 1 { "is" } else { "are" };
+    let does = if bad.iter().any(|e| e.2 < 0.0) {
+        "It sends part of the octant out of it: the teal triangle is where the octant's triangle goes."
+    } else {
+        "It sends the octant into itself, but a column with a $0$ in it lands on the octant's edge."
+    };
+    format!("Here {}{more} {verb} not positive, and the theorem says nothing of this map. {does} The panel's button raises every entry below $0.05$ to $0.05$.", listed(&shown))
+}
+
+/// Perron and Frobenius in space after the map: the octant's triangle, the triangles of
+/// where the map sends it again and again, and the eigenvector line they close in on;
+/// or, for a map with an entry not positive, where it sends the triangle once.
+fn draw_perron(f: &mut Frame, cx: &mut Cx) {
+    let (was, now) = (cx.was, cx.now);
+    let facts = cx.facts.clone();
+    let light = THEOREM.mix(pal::WHITE, 0.4);
+    // the octant, as the triangle where it meets the plane through 2e₁, 2e₂, 2e₃
+    let corners = [Vec3::X * CUT, Vec3::Y * CUT, Vec3::Z * CUT];
+    was.path(f, [corners[0], corners[1], corners[2], corners[0]], 1.4, light.a(0.7));
+    f.dl.tris_alpha.tri(was.at(corners[0]), was.at(corners[1]), was.at(corners[2]), THEOREM.a(0.06));
+    for c in corners {
+        was.dashed(f, Vec3::ZERO, c, 1.0, light.a(0.45));
+    }
+    cx.name("perron octant", was, corners[2], r"the octant, cut by the plane through $2e_1$, $2e_2$, $2e_3$", 12.0, light);
+    match Perron::of(&facts, TIMES) {
+        Some(p) => {
+            let batch = eigen::own(f, OWN + 2);
+            for (k, t) in p.triangles.iter().enumerate().skip(1) {
+                let ink = 0.35 + 0.6 * k as f32 / TIMES as f32;
+                batch.brk();
+                for q in [t[0], t[1], t[2], t[0]] {
+                    batch.push(now.at(q.as_vec3() * CUT), 1.8, THEOREM.a(ink));
+                }
+            }
+            batch.brk();
+            let first = p.triangles[1].map(|q| q.as_vec3() * CUT);
+            f.dl.tris_alpha.tri(now.at(first[0]), now.at(first[1]), now.at(first[2]), THEOREM.a(0.08));
+            let e = p.vector.as_vec3() * CUT;
+            let along = e.normalize_or(Vec3::ONE.normalize());
+            now.line(f, -along * 0.6, along * 3.2, 2.2, THEOREM);
+            cx.busy(f, now, -along * 0.6, along * 3.2);
+            now.dot(f, e, 7.0, THEOREM);
+            cx.name("perron again", now, first[0], r"where $A$, $A^2$, $A^3$, ... send it", 12.0, THEOREM);
+            cx.name("perron line", now, along * 3.2, format!(r"$\lambda_1 = {}$: the line they close in on", amount(p.value)), 12.5, THEOREM);
+        }
+        None => {
+            let m = facts.m;
+            let image = [m.x_axis, m.y_axis, m.z_axis].map(|c| c.as_vec3() * CUT);
+            if image.iter().all(|p| p.is_finite()) {
+                eigen::own_path(f, OWN + 3, now, &[image[0], image[1], image[2], image[0]], 1.8, bench::THEOREM_OTHER);
+                f.dl.tris_alpha.tri(now.at(image[0]), now.at(image[1]), now.at(image[2]), bench::THEOREM_OTHER.a(0.08));
+                cx.name("perron once", now, (image[0] + image[1] + image[2]) / 3.0, "where the map sends the triangle", 12.0, bench::THEOREM_OTHER);
+            }
+        }
+    }
+    let lines = [
+        (r"If every entry of $A$ is positive, its eigenvalue of largest size, $\lambda_1$, is positive and not repeated, its eigenvector can be taken with every number positive, and applying $A$ again and again turns every arrow of the octant towards it.".to_string(), pal::TEXT),
+        (perron_case(&facts), pal::TEXT),
+    ];
+    let said: Vec<(&str, Color)> = lines.iter().map(|(t, c)| (t.as_str(), *c)).collect();
+    cx.plaque(f, ("Perron and Frobenius", THEOREM), &said);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1545,6 +1985,162 @@ mod tests {
         for text in RANK_BUTTONS {
             assert!(crate::headless::mathlint::lint("linmap3", text).is_empty());
         }
+    }
+
+    /// The spectral theorem: a symmetric map (with distinct eigenvalues, a repeated one,
+    /// or every arrow an eigenvector) has no complex pair, is never short of eigenvector
+    /// lines, and the lines drawn are eigenvector lines at right angles; maps that are
+    /// not symmetric have the angles the picture measures, and (A + Aᵀ)/2 is the
+    /// nearest symmetric map, as far away as the panel says.
+    #[test]
+    fn a_symmetric_map_has_eigenvector_lines_at_right_angles() {
+        let mut rng = Rng::new(311);
+        let mut symmetric: Vec<DMat3> = matrices(312, 400).into_iter().map(|m| (m + m.transpose()) * 0.5).collect();
+        for _ in 0..60 {
+            let q = Kind3::Rotation.nearest(random(&mut rng, 1.0));
+            let (a, b) = (rng.normal() as f64 * 2.0, rng.normal() as f64 * 2.0);
+            symmetric.push(q * DMat3::from_diagonal(DVec3::new(a, a, b)) * q.transpose());
+            symmetric.push(q * DMat3::from_diagonal(DVec3::new(b, a, a)) * q.transpose());
+        }
+        let (mut planes, mut every) = (0, 0);
+        for m in symmetric {
+            let facts = Facts3::of(m);
+            let scale = maps3::size(m).max(1.0);
+            assert!(facts.eigen.pair.is_none() && facts.eigen.real.iter().all(|r| r.along.len() == r.times), "{m}: {:?}", facts.eigen);
+            let lines = Lines::of(&facts);
+            assert!(lines.symmetric && !lines.defective);
+            for (d, l, _) in &lines.lines {
+                assert!((m * *d - *d * *l).length() <= 1e-6 * scale, "{m}");
+            }
+            for (a, b, degrees) in lines.angles() {
+                assert!(right(degrees) && right(line_angle(a, b)), "{m}: {degrees}");
+            }
+            planes += lines.planes.len();
+            every += lines.every.is_some() as usize;
+            if let Some(l) = lines.every {
+                assert!(maps3::apart(m, DMat3::IDENTITY * l) <= 1e-3 * scale);
+            }
+            let said = spectral_case(&lines);
+            assert!(crate::typeset::inspect(&said).error.is_none() && said.starts_with("Here $A = A^\\top"), "{said}");
+        }
+        assert!(planes >= 100 && every > 0, "{planes} {every}");
+        // maps that are not symmetric: the angles are the angles between their own
+        // eigenvector lines, and are often far from right angles
+        let (mut leaning, mut defective) = (0, 0);
+        for m in matrices(313, 600) {
+            let facts = Facts3::of(m);
+            if facts.is(Kind3::Symmetric) {
+                continue;
+            }
+            let lines = Lines::of(&facts);
+            for (a, b, degrees) in lines.angles() {
+                assert!((0.0..=90.0 + 1e-9).contains(&degrees) && (line_angle(a, b) - degrees).abs() < 1e-5, "{m}");
+            }
+            if lines.pair.is_none() && lines.lines.len() == 3 && lines.angles().iter().any(|a| a.2 < 80.0) {
+                leaning += 1;
+            }
+            // too few directions of eigenvectors: they span no more than a plane
+            if lines.defective {
+                defective += 1;
+                assert!(facts.eigen.real.iter().map(|r| r.along.len()).sum::<usize>() < 3 && spectral_case(&lines).contains("too few"), "{m}");
+            }
+            if let Some(p) = lines.pair {
+                let normal = p.plane[0].cross(p.plane[1]);
+                for (a, shadow, degrees) in lines.angles() {
+                    assert!(shadow.dot(normal).abs() < 1e-9 && (degrees - line_plane_angle(a, normal)).abs() < 1e-5, "{m}: {a} {shadow} {degrees} {normal}");
+                }
+            }
+            // the nearest symmetric map, and how far it is
+            let half = (m + m.transpose()) * 0.5;
+            assert_eq!(Asked::Symmetric.of(&facts), half);
+            assert!((maps3::apart(m, half) - Kind3::Symmetric.off(m)).abs() < 1e-12);
+            for _ in 0..10 {
+                let other = random(&mut rng, 1.0);
+                let other = half + (other + other.transpose()) * 0.1;
+                assert!(maps3::apart(m, other) >= maps3::apart(m, half) - 1e-12);
+            }
+            let said = spectral_case(&lines);
+            assert!(crate::typeset::inspect(&said).error.is_none() && said.contains("not symmetric"), "{said}");
+        }
+        assert!(leaning > 100 && defective >= 2, "{leaning} {defective}");
+        assert!(crate::typeset::inspect(SYMMETRIC_BUTTON).error.is_none() && crate::headless::mathlint::lint("linmap3", SYMMETRIC_BUTTON).is_empty());
+    }
+
+    /// Perron and Frobenius: for maps with every entry positive (large, small, near the
+    /// identity, of rank 1), the largest eigenvalue is positive, not repeated and larger
+    /// in size than the others; its eigenvector has every number positive and lies in
+    /// every triangle drawn; each triangle lies inside the one before, none wider; and
+    /// they close in on it. The entries said not to be positive are those, and the
+    /// button's map is the nearest with every entry at least 0.05.
+    #[test]
+    fn a_positive_map_closes_the_octant_on_its_eigenvector() {
+        let mut rng = Rng::new(315);
+        let mut maps: Vec<DMat3> = (0..400).map(|i| DMat3::from_cols_array(&std::array::from_fn(|_| (rng.normal() as f64).abs() * [0.3, 1.0, 5.0, 40.0][i % 4] + 1e-3))).collect();
+        maps.extend([DMat3::from_cols_array(&[1.0; 9]), DMat3::from_cols_array(&[100.0; 9]), DMat3::IDENTITY + DMat3::from_cols_array(&[0.01; 9]), maps3::rows([[1.2, 0.4, 0.3], [0.2, 0.9, 0.5], [0.3, 0.6, 1.1]])]);
+        // (a point of the plane x + y + z = 1 inside a triangle of it, or on its edge)
+        let inside = |q: DVec3, t: &[DVec3; 3]| {
+            let n = DVec3::ONE;
+            let side = |a: DVec3, b: DVec3| (b - a).cross(q - a).dot(n);
+            let whole = (t[1] - t[0]).cross(t[2] - t[0]).dot(n);
+            let slack = 1e-9 * width(t).max(1e-9);
+            if whole.abs() < 1e-12 {
+                // (a triangle squashed to a point or a stretch: q is on it)
+                t.iter().any(|c| (q - *c).length() <= width(t) + 1e-9)
+            } else {
+                [side(t[0], t[1]), side(t[1], t[2]), side(t[2], t[0])].iter().all(|s| s * whole.signum() >= -slack)
+            }
+        };
+        let mut closed = 0;
+        for m in maps {
+            let facts = Facts3::of(m);
+            let scale = maps3::size(m);
+            let p = Perron::of(&facts, 80).unwrap_or_else(|| panic!("{m}"));
+            let top = &facts.eigen.real[0];
+            assert!(p.value > 0.0 && top.times == 1 && p.value == top.l, "{m}");
+            let others: Vec<f64> = facts.eigen.real.iter().skip(1).flat_map(|r| std::iter::repeat_n(r.l.abs(), r.times)).chain(facts.eigen.pair.map(|q| q.re.hypot(q.im))).collect();
+            assert!(others.iter().all(|l| *l < p.value * (1.0 - 1e-9)), "{m}: {} {others:?}", p.value);
+            assert!(p.vector.min_element() > 0.0 && (p.vector.element_sum() - 1.0).abs() < 1e-9 && (m * p.vector - p.vector * p.value).length() <= 1e-6 * scale, "{m}");
+            for k in 1..p.triangles.len() {
+                let (before, now) = (&p.triangles[k - 1], &p.triangles[k]);
+                assert!(now.iter().all(|q| inside(*q, before)) && width(now) <= width(before) * (1.0 + 1e-9) + 1e-12, "{m} at {k}");
+                assert!(inside(p.vector, now), "{m} at {k}");
+            }
+            let second = others.iter().copied().fold(0.0, f64::max) / p.value;
+            if second < 0.8 {
+                closed += 1;
+                assert!(width(&p.triangles[80]) < 1e-3, "{m}");
+            }
+            assert!(crate::typeset::inspect(&perron_case(&facts)).error.is_none() && perron_case(&facts).contains("every entry is positive"));
+        }
+        assert!(closed > 300, "{closed}");
+        // not positive: which entries, and the nearest map with every entry at least 0.05
+        for m in matrices(316, 200) {
+            let facts = Facts3::of(m);
+            let bad = not_positive(m);
+            for i in 0..3 {
+                for j in 0..3 {
+                    assert_eq!(bad.iter().any(|e| e.0 == i && e.1 == j), m.col(j)[i] <= 0.0);
+                }
+            }
+            assert_eq!(Perron::of(&facts, TIMES).is_none(), !bad.is_empty());
+            if !bad.is_empty() {
+                let said = perron_case(&facts);
+                assert!(said.contains("says nothing") && crate::typeset::inspect(&said).error.is_none(), "{said}");
+                // a negative entry: some arrow of the octant (a basis arrow) is sent out of it
+                if bad.iter().any(|e| e.2 < 0.0) {
+                    assert!((0..3).any(|j| m.col(j).min_element() < 0.0));
+                }
+            }
+            let raised = Asked::Positive.of(&facts);
+            assert!(raised.to_cols_array().iter().all(|e| *e >= RAISED) && not_positive(raised).is_empty());
+            for _ in 0..10 {
+                let other = DMat3::from_cols_array(&std::array::from_fn(|_| RAISED + (rng.normal() as f64).abs()));
+                assert!(maps3::apart(m, other) >= maps3::apart(m, raised) - 1e-12);
+            }
+        }
+        assert_eq!(listed(&["a".to_string(), "b".to_string(), "c".to_string()]), "a, b and c");
+        assert_eq!(entry_named((0, 1, -0.4)), "$a_{12} = −0.40$");
+        assert!(crate::headless::mathlint::lint("linmap3", POSITIVE_BUTTON).is_empty());
     }
 
     /// Every theorem of the list has its words set as they should be, and no two have

@@ -64,8 +64,9 @@ If $\det A = 0$, a whole line of inputs lands on $0$, and no input lands on a po
 - The pink and green arrows are $A\hat\imath$ and $A\hat\jmath$: drag their tips, or type the numbers.
 - The blue grid is the square grid after the map. The yellow shape carries its area, and turns red when the plane is turned over.
 - The white dot is $v$, the arrow $Av$.
-- The line over the picture says what the map does; the tags under it, what it keeps, the kinds it is of and the kinds nearest to it. Click one to go there.
-- The buttons marked "show" turn layers on: stretch (purple: the circle, the ellipse, $\sigma_1$, $\sigma_2$), eigenvectors (orange dashed lines) and undo (cyan: the input that lands on a target $b$).
+- The line over the picture says what the map does; the tags under it, what it keeps and the kinds it is of or near. Click one to go.
+- "Show" turns layers on: stretch (purple), eigenvectors (orange), undo (cyan).
+- In the panel: take the map apart a factor at a time ($LU$, $QR$, eigenvectors), take a multiple of $I$ off, or watch a theorem hold.
 
 > Try first pressing "the identity" and dragging the green tip towards $(1, 1)$: it snaps onto a shear. The square leans but keeps its area, and only the $x$ axis stays on itself.
 

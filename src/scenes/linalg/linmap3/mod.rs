@@ -1021,7 +1021,15 @@ impl LinearMap3 {
         let (base, b) = (base.as_dmat3(), b.as_dmat3());
         let det = |x: f64| (base - b * x).determinant();
         let flat = shift::roots(&det, -shift::RANGE as f64, shift::RANGE as f64);
-        shift::chart(f, rect, &det, c as f64, &flat, self.shift.b == 0);
+        // (the dot can be dragged while the picture shows the map itself)
+        let handle = (cx.settled && self.shift.to.is_none()).then_some(63);
+        if let Some(to) = shift::chart(f, rect, &det, c as f64, &flat, self.shift.b == 0, handle) {
+            let to = to as f32;
+            let wish = self.m - self.special() * (to - c);
+            if wish.is_finite() && wish.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
+                (self.shift.c, cx.wish) = (to, Some(wish));
+            }
+        }
     }
 
     /// The solid before the map and after it, and the volume it has then.

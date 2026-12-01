@@ -351,3 +351,19 @@ pub fn fold(ui: &mut egui::Ui, title: &str) -> bool {
     }
     open
 }
+
+/// A dot at a place on the screen that can be dragged, whatever the view is (the
+/// plane's, or space turned any way): where the pointer has taken it, in logical
+/// pixels, while it is being dragged. `id` tells this handle from the scene's others.
+pub fn knob(f: &mut Frame, id: u32, at: Vec2, color: Color) -> Option<Vec2> {
+    if !at.is_finite() {
+        return None;
+    }
+    // (a point of the sheet just in front of the viewer, moved within that sheet)
+    let mut p = f.hud_at(2, at);
+    if f.drag3(id, &mut p, None, color) {
+        on_screen(f, p)
+    } else {
+        None
+    }
+}
