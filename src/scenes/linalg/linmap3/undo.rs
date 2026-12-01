@@ -75,21 +75,33 @@ fn error_shown(condition: f64) -> f32 {
 
 const ROWS: [&str; 3] = ["$r_1$", "$r_2$", "$r_3$"];
 
+/// The layer's own options: what each says, and what it does.
+const OPT_TARGET: bench::Control = ("a target $b$, and what lands on it", "A point $b$ of space after the map, to drag, and the input $x$ that lands on it: the answer to $Ax = b$.");
+const OPT_ERROR: bench::Control = (
+    "how far an error in $b$ moves $x$",
+    r"A small ball round $b$, and the inputs that land inside it: how far a small error in $b$ can move $x$. Drawn as the map comes near to squashing space: it fades in as $\sigma_1 / \sigma_3$ goes from 1.5 to 2.5.",
+);
+const OPT_ROWS: bench::Control = (
+    "the rows as measurements",
+    "The three rows of $A$ as arrows. Each coordinate of $Av$ is its row's dot product with $v$, so the inputs that land with that coordinate 1 are a plane at right angles to the row: drawn for the row chosen.",
+);
+
 pub fn controls(state: &mut State, ui: &mut egui::Ui) {
     ui.indent("undo", |ui| {
-        ui::checkbox(ui, &mut state.target, "a target $b$, and the input $x$ that lands on it");
+        bench::option(ui, &mut state.target, OPT_TARGET);
         if state.target {
-            ui::checkbox(ui, &mut state.error, "how far a small error in $b$ moves $x$");
-            if state.error {
-                ui::note(ui, r"Drawn as the map comes near to squashing space: it fades in as $\sigma_1 / \sigma_3$ goes from 1.5 to 2.5.");
-            }
+            bench::option(ui, &mut state.error, OPT_ERROR);
         }
-        ui::checkbox(ui, &mut state.rows, "the rows as measurements");
+        bench::option(ui, &mut state.rows, OPT_ROWS);
         if state.rows {
-            ui::note(ui, "The plane of inputs that land with this coordinate 1:");
-            ui::choice(ui, &["the first", "the second", "the third"], &mut state.row);
+            ui::choice(ui, &["row 1", "row 2", "row 3"], &mut state.row);
         }
     });
+}
+
+/// What the layer's options do, written out (for the foot of the panel).
+pub fn about(ui: &mut egui::Ui) {
+    bench::about(ui, &[OPT_TARGET, OPT_ERROR, OPT_ROWS]);
 }
 
 pub fn key(state: &State) -> Vec<(Color, String)> {

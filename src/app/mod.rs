@@ -1093,7 +1093,11 @@ impl App {
         self.dl.finish();
         let t1 = now();
         if !self.dry {
-            self.gfx.render(&mut self.dl, &self.cam, &self.settings, size, px);
+            // (the look in force, with the grid as strong as the scene wants it just now)
+            let mut look = self.settings;
+            let grid = self.scene.grid_strength().max(0.0).min(1.0);
+            (look.grid_alpha, look.axis_alpha) = (look.grid_alpha * grid, look.axis_alpha * grid);
+            self.gfx.render(&mut self.dl, &self.cam, &look, size, px);
         }
         self.last = [t1 - t0, now() - t1];
         self.scene_cpu += self.last[0];

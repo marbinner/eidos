@@ -63,17 +63,30 @@ const DASH: LineStyle = LineStyle { width_scale: 1.0, intensity: 1.0, depth_bias
 const FIRST_ROW: Color = UNDO;
 const SECOND_ROW: Color = Color::hex(0xA6E6FA);
 
+/// The layer's own options: what each says, and what it does.
+const OPT_TARGET: bench::Control = ("a target $b$, and what lands on it", "A point $b$ of the plane after the map, to drag, and the input $x$ that lands on it: the answer to $Ax = b$.");
+const OPT_ERROR: bench::Control = (
+    "how far an error in $b$ moves $x$",
+    r"A small circle round $b$, and the inputs that land inside it: how far a small error in $b$ can move $x$. Drawn as the map comes near to squashing the plane: it fades in as $\sigma_1 / \sigma_2$ goes from 1.5 to 2.5.",
+);
+const OPT_ROWS: bench::Control = (
+    "the rows as measurements",
+    "The two rows of $A$ as arrows, and the lines of inputs that land on each grid line of the plane after the map. The first coordinate of $Av$ is the first row's dot product with $v$, the second coordinate the second row's.",
+);
+
 pub fn controls(state: &mut State, ui: &mut egui::Ui) {
     ui.indent("undo", |ui| {
-        ui::checkbox(ui, &mut state.target, "a target $b$, and the input $x$ that lands on it");
+        bench::option(ui, &mut state.target, OPT_TARGET);
         if state.target {
-            ui::checkbox(ui, &mut state.error, "how far a small error in $b$ moves $x$");
-            if state.error {
-                ui::note(ui, r"Drawn as the map comes near to squashing the plane: it fades in as $\sigma_1 / \sigma_2$ goes from 1.5 to 2.5.");
-            }
+            bench::option(ui, &mut state.error, OPT_ERROR);
         }
-        ui::checkbox(ui, &mut state.rows, "the rows as measurements: the inputs that land on each grid line");
+        bench::option(ui, &mut state.rows, OPT_ROWS);
     });
+}
+
+/// What the layer's options do, written out (for the foot of the panel).
+pub fn about(ui: &mut egui::Ui) {
+    bench::about(ui, &[OPT_TARGET, OPT_ERROR, OPT_ROWS]);
 }
 
 pub fn key(state: &State) -> Vec<(Color, String)> {

@@ -377,7 +377,9 @@ helpers in `scenes/kit.rs`. For a line or point style the built-in batches do no
 offer, ask for one: `f.dl.lines_with(LineKind::Blend, LineStyle { dash: 4.0, ..Default::default() })`.
 
 Return `false` from `animated()` if the scene only changes in response to input: it is
-then redrawn on demand rather than every display refresh.
+then redrawn on demand rather than every display refresh. A scene with a control of its
+own for the renderer's grid (the floor of a view of space) says how strong the grid is
+to be from `grid_strength()`, asked every frame.
 
 **The panel.** Every scene's panel follows one order, so that a visitor always knows
 where to look: a short paragraph on what this is; *Things to try* (`ui::experiment`: a
@@ -391,7 +393,13 @@ caption says should happen is checked by a test in the scene's file, which sets 
 scene up by the same function the button calls. The scene check holds every scene to
 having things to try, a key and links. (Two scenes have no things to try on purpose:
 `linmap2` and `linmap3` are benches for trying maps of the visitor's own, and are
-listed as `FREE_PLAY` in `src/headless/check.rs`.) `src/scenes/neural/fit1d.rs` is a small scene
+listed as `FREE_PLAY` in `src/headless/check.rs`. They also order their panels in a way
+of their own, having many controls: the controls first, with nothing written between
+them (what each does comes up on hovering over it: `option`, `choice` and `about` in
+`scenes/linalg/bench.rs`), then what the scene has found out about the map, and all
+the reading matter at the foot: what the scene is, what each control does, the key and
+the words. A group "Tidy the picture" fades or takes away the picture's furniture:
+grids, numbers, names, what is written over it.) `src/scenes/neural/fit1d.rs` is a small scene
 to copy the order and tone from.
 
 **The picture.** A first-time visitor should be able to read it without the panel:

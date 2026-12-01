@@ -61,15 +61,29 @@ const APART: f64 = 3.0;
 /// Below this angle between the two lines (degrees), the numbers say they are closing up.
 const CLOSING: f64 = 20.0;
 
+/// The layer's own options: what each says, and what it does.
+const OPT_HANDLES: bench::Control = (
+    "drag the eigenvectors themselves",
+    r"Drag the tip of a landed orange arrow: its direction turns that line, its length sets that $\lambda$. The other line and its $\lambda$ stay, and the matrix follows.",
+);
+const OPT_CHART: bench::Control =
+    ("chart: by trace and determinant", "Where this matrix is by its trace (across) and its determinant (up). Above the curve its eigenvalues are a complex pair; below it they are two real numbers; on it, one number twice.");
+const OPT_SPLIT: bench::Control = (
+    "split $v$ along the eigenvector lines",
+    r"$v$ as a part along each eigenvector line, and $Av$ as each part times its $\lambda$: along its eigenvector lines the map is only a scaling. (When there are two such lines.)",
+);
+
 pub fn controls(state: &mut State, ui: &mut egui::Ui) {
     ui.indent("eigen", |ui| {
-        ui::checkbox(ui, &mut state.handles, "drag the eigenvectors themselves");
-        if state.handles {
-            ui::note(ui, r"Drag the tip of a landed orange arrow: its direction turns that line, its length sets that $\lambda$. The other line and its $\lambda$ stay, and the matrix follows.");
-        }
-        ui::checkbox(ui, &mut state.chart, "chart: by trace and determinant");
-        ui::checkbox(ui, &mut state.split_v, "split $v$ along the eigenvector lines");
+        bench::option(ui, &mut state.handles, OPT_HANDLES);
+        bench::option(ui, &mut state.chart, OPT_CHART);
+        bench::option(ui, &mut state.split_v, OPT_SPLIT);
     });
+}
+
+/// What the layer's options do, written out (for the foot of the panel).
+pub fn about(ui: &mut egui::Ui) {
+    bench::about(ui, &[OPT_HANDLES, OPT_CHART, OPT_SPLIT]);
 }
 
 pub fn key(state: &State) -> Vec<(Color, String)> {

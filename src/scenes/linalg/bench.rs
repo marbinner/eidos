@@ -184,3 +184,48 @@ pub fn kinds_list(ui: &mut egui::Ui, kinds: &[(&str, &str, bool, f64)], keeps: u
     }
     go
 }
+
+// ----- controls that explain themselves out of the way ------------------------------------
+//
+// The benches have many controls, and a panel in which each is followed by a paragraph
+// on what it does is a panel in which the controls are hard to find. Here a control is
+// a pair: what it says, and what it does. What it does comes up on hovering over it,
+// and is written out with the rest at the foot of the panel ([`about`]), for a first
+// reading and for a screen with nothing to hover with.
+
+/// A control: what it says, and what it does.
+pub type Control = (&'static str, &'static str);
+
+/// A checkbox that says what it does on being hovered over.
+pub fn option(ui: &mut egui::Ui, on: &mut bool, (label, does): Control) -> egui::Response {
+    let response = ui::checkbox(ui, on, label);
+    if does.is_empty() {
+        response
+    } else {
+        ui::hover(response, does)
+    }
+}
+
+/// A wrapping row of choices, each saying what it does on being hovered over. True
+/// when the choice changed.
+pub fn choice(ui: &mut egui::Ui, options: &[Control], current: &mut usize) -> bool {
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        for (i, (label, does)) in options.iter().enumerate() {
+            let response = ui.selectable_label(*current == i, ui::label_text(ui, label, 12.5, None, false));
+            let response = if does.is_empty() { response } else { ui::hover(response, does) };
+            if response.clicked() && *current != i {
+                *current = i;
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
+/// Controls written out with what each does: for the notes at the foot of the panel.
+pub fn about(ui: &mut egui::Ui, controls: &[Control]) {
+    for (label, does) in controls.iter().filter(|c| !c.1.is_empty()) {
+        ui::term(ui, &format!("{label}:"), does);
+    }
+}

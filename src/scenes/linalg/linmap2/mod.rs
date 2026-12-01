@@ -282,6 +282,78 @@ impl Route {
             Route::TurnStretchTurn => 3,
         }
     }
+
+    /// What it shows, for whoever hovers over it or reads the foot of the panel.
+    fn note(self) -> &'static str {
+        match self {
+            Route::Straight => "Every point goes straight to where it lands.",
+            Route::StretchTurn => r"Any map is a stretch along two lines at right angles, with no turning, followed by a turn (or by a mirror, if the map turns the plane over): $A = QS$.",
+            Route::TurnStretchTurn => r"Any map is a turn, then a stretch along the two axes, then another turn: $A = U \Sigma V^\top$, the singular value decomposition.",
+        }
+    }
+}
+
+// ----- the controls: what each says, and what it does -------------------------------------
+//
+// (What a control does is not written under it: it comes up on hovering, and is
+// written out with the rest at the foot of the panel. See `bench::Control`.)
+
+const DRAGS: [bench::Control; 2] = [
+    (r"where $\hat\imath$ and $\hat\jmath$ land", r"Drag the tips of $A\hat\imath$ and $A\hat\jmath$: they are the columns of the matrix."),
+    (
+        "where $v$ and $w$ land",
+        "A linear map is settled by where any two arrows land, as long as they do not lie along one line. Drag the tips of $Av$ and $Aw$ to say where $v$ and $w$ land, or drag $v$ and $w$ themselves, their landing places staying put: the matrix follows.",
+    ),
+];
+const OPT_SNAP: bench::Control = (
+    "snap to special places",
+    "A tip dragged close to a place where the map becomes of a kind it was not (a rotation, symmetric, a shear, one that keeps areas, ...) goes to that place, and the tag of that kind lights up.",
+);
+const OPT_INPUT: bench::Control = ("an input $v$, and where it lands", "The white dot $v$ is an arrow to try the map on: drag it. The white arrow is $Av$, where the map sends it.");
+const OPT_SECOND: bench::Control =
+    ("a second input $w$, and the sum $v + w$", "A second arrow to try the map on, with the sum of the two and where the sum lands: at the sum of where the two land, as for every linear map.");
+const OPT_REPEAT: bench::Control = ("repeat: $Av$, $A^2v$, $A^3v$, ...", "The map applied to $v$ again and again: each dot is where the map sends the one before it.");
+const OPT_AREA: bench::Control = ("a shape and its area", r"A shape before the map (dashed) and after it, with the area it lands with: the area it had, times $\det A$.");
+const OPT_SPLIT: bench::Control = (
+    "before and after side by side",
+    "The plane as it was on the left and where the map sends it on the right (one above the other in an upright window), instead of both on top of each other.",
+);
+const OPT_STRETCH: bench::Control =
+    ("stretch: singular values", "How much the map lengthens each direction: the arrows of length 1 and the ellipse they land on, with its longest and its shortest half-axis.");
+const OPT_EIGEN: bench::Control = (
+    "eigenvectors: lines that stay put",
+    "The lines through $0$ that the map sends onto themselves, and the factor it scales each by. A map with no such line turns every direction: the ellipse it carries round is drawn instead.",
+);
+const OPT_UNDO: bench::Control = (
+    "undo: the inverse, and what is lost",
+    r"Which inputs land where: the arrows that land on $\hat\imath$ and $\hat\jmath$, the input that lands on a target and, when the map squashes the plane, the inputs it can no longer tell apart.",
+);
+const OPT_PARTS: bench::Control = ("parts: the map as simpler maps", "Among the numbers further down: the map as a sum of a symmetric and a skew-symmetric part, and as a stretch followed by a turn.");
+const OPT_NUMBERS: bench::Control = ("numbers along the axes", "");
+const OPT_NAMES: bench::Control = ("names of the arrows and points", "");
+const OPT_BEFORE: bench::Control =
+    ("faint marks of what was there before", r"With both planes on top of each other: the arrows $\hat\imath$ and $\hat\jmath$ and the shape as they were before the map, faint.");
+const OPT_TAGS: bench::Control = ("the sentence and tags over the picture", "");
+
+/// How much of the picture's furniture is drawn: for a visitor who wants a barer picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    /// How strong the square grid after the map is, and the squared paper under
+    /// everything: from 0 (not drawn) to 1.
+    grid: f32,
+    paper: f32,
+    /// The numbers along the axes; the names of the arrows and points; the faint marks
+    /// of what was there before the map; the sentence and the tags over the picture.
+    numbers: bool,
+    names: bool,
+    before: bool,
+    tags: bool,
+}
+
+impl Look {
+    const FULL: Look = Look { grid: 1.0, paper: 1.0, numbers: true, names: true, before: true, tags: true };
+    /// The map's own marks and little else.
+    const BARE: Look = Look { grid: 0.35, paper: 0.0, numbers: false, names: false, before: false, tags: false };
 }
 
 /// An angle brought to between −π and π.
@@ -380,6 +452,8 @@ pub(super) struct Cx<'a> {
     /// and the boxes they lie in.
     charts: f32,
     chart_boxes: Vec<(Vec2, Vec2)>,
+    /// Names are written at all (the visitor may have asked for none).
+    names: bool,
 }
 
 impl Cx<'_> {
@@ -433,6 +507,9 @@ impl Cx<'_> {
 
     /// Write the names asked for.
     fn write(&mut self, f: &mut Frame) {
+        if !self.names {
+            self.asks.clear();
+        }
         for ask in std::mem::take(&mut self.asks) {
             let pane = self.pane(ask.plane);
             // (the side asked for is a direction of the plane, where y runs upwards)
@@ -473,6 +550,9 @@ pub struct LinearMap2 {
     show_repeat: bool,
     /// The map taken apart, in the panel's numbers.
     show_parts: bool,
+    /// The input v and where it lands are drawn.
+    show_v: bool,
+    look: Look,
     /// A tip dragged close to a place that makes the map of some kind goes to it.
     snap: bool,
     /// The plane's units to a logical pixel in the last frame (for how close is close).
@@ -522,6 +602,8 @@ impl LinearMap2 {
             show_undo: false,
             show_repeat: false,
             show_parts: false,
+            show_v: true,
+            look: Look::FULL,
             snap: true,
             wpp: 0.0085,
             stretch: Default::default(),
@@ -691,8 +773,12 @@ impl LinearMap2 {
     }
 }
 
-/// The image of the integer grid under `m`, as much of it as the plane shows.
-fn warped_grid(f: &mut Frame, pane: &Pane, m: Mat2, color: Color) {
+/// The image of the integer grid under `m`, as much of it as the plane shows, at
+/// `strength` (1 its usual self, 0 not at all).
+fn warped_grid(f: &mut Frame, pane: &Pane, m: Mat2, color: Color, strength: f32) {
+    if strength <= 0.0 {
+        return;
+    }
     // how far out the grid must go to cover what is in sight: the corners of the
     // plane, taken back through the map (9 lines either way at least, 40 at most)
     let far = if m.determinant().abs() > 1e-4 {
@@ -707,8 +793,8 @@ fn warped_grid(f: &mut Frame, pane: &Pane, m: Mat2, color: Color) {
     for k in -n..=n {
         let kf = k as f32;
         let (w, a) = if k == 0 { (2.0, 0.95) } else { (1.1, 0.42) };
-        pane.line(f, m * Vec2::new(kf, -l), m * Vec2::new(kf, l), w, color.a(a));
-        pane.line(f, m * Vec2::new(-l, kf), m * Vec2::new(l, kf), w, color.a(a));
+        pane.line(f, m * Vec2::new(kf, -l), m * Vec2::new(kf, l), w, color.a(a * strength));
+        pane.line(f, m * Vec2::new(-l, kf), m * Vec2::new(l, kf), w, color.a(a * strength));
     }
 }
 
@@ -760,7 +846,9 @@ impl LinearMap2 {
         let color = if det >= 0.0 { SHAPE } else { TURNED_OVER };
         if self.shape == Shape::Cloud {
             for p in cloud() {
-                inp.dot(f, p, 3.5, pal::DIM.a(0.7));
+                if cx.lay.split || self.look.before {
+                    inp.dot(f, p, 3.5, pal::DIM.a(0.7));
+                }
                 out.dot(f, a * p, 5.0, color);
             }
             return;
@@ -785,7 +873,11 @@ impl LinearMap2 {
             let landed: Vec<Vec2> = piece.iter().map(|p| a * *p).collect();
             out.fill(f, &landed, color.a(0.22));
         }
-        inp.dashed_path(f, &before.iter().copied().chain(before.first().copied()).collect::<Vec<_>>(), 1.2, SHAPE.a(0.55));
+        // (the shape as it was: all there is of it on a plane of its own, a faint mark
+        // on a shared one, and there the visitor's triangle is known by its corners)
+        if cx.lay.split || self.look.before || self.shape == Shape::Triangle {
+            inp.dashed_path(f, &before.iter().copied().chain(before.first().copied()).collect::<Vec<_>>(), 1.2, SHAPE.a(0.55));
+        }
         out.path(f, &after, 1.5, color.a(0.8), true);
         for i in 0..after.len() {
             cx.busy(f, Plane::Out, after[i], after[(i + 1) % after.len()]);
@@ -802,10 +894,10 @@ impl LinearMap2 {
     /// The inputs and where they land; their sum; the map applied again and again.
     fn draw_inputs(&mut self, f: &mut Frame, cx: &mut Cx) {
         let (inp, out, a, split) = (cx.lay.inp, cx.lay.out, cx.a, cx.lay.split);
-        let inputs: Vec<(usize, Vec2, Color, &str, &str)> =
-            [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$")].into_iter().take(if self.second { 2 } else { 1 }).collect();
+        let shown = [self.show_v || self.by_inputs, self.second];
+        let inputs: Vec<(usize, Vec2, Color, &str, &str)> = [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$")].into_iter().filter(|i| shown[i.0]).collect();
         // the sum, under the arrows it is the sum of
-        if self.second {
+        if shown[0] && shown[1] {
             let (v, w) = (self.v, self.w);
             for (from, to) in [(v, v + w), (w, v + w)] {
                 inp.dashed(f, from, to, 1.1, pal::DIM.a(0.7));
@@ -816,7 +908,7 @@ impl LinearMap2 {
             cx.name(Plane::In, "sum", v + w, "$v + w$", 13.0, pal::DIM, v + w);
             cx.name(Plane::Out, "sum landed", a * (v + w), "$A(v + w) = Av + Aw$", 13.0, pal::DIM, a * (v + w));
         }
-        if self.show_repeat {
+        if self.show_repeat && shown[0] {
             // A v, A² v, A³ v, ... for as long as they stay in sight and apart
             let mut p = a * self.v;
             for k in 2u32..=24 {
@@ -871,7 +963,7 @@ impl LinearMap2 {
                 inp.arrow(f, Vec2::ZERO, e, 2.6, color);
                 cx.busy(f, Plane::In, Vec2::ZERO, e);
                 cx.name(Plane::In, ("basis", if e == Vec2::X { 0u32 } else { 1 }), e, name, 16.0, color, e);
-            } else {
+            } else if self.look.before {
                 inp.arrow(f, Vec2::ZERO, e, 1.4, color.a(0.45));
             }
         }
@@ -910,17 +1002,15 @@ impl Scene for LinearMap2 {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
-        ui::note(ui, r"A $2 \times 2$ matrix $A$ moves every point of the plane, and its two columns say where: the first is where the arrow $\textcolor{pink}{\hat\imath} = (1, 0)$ lands, the second where $\textcolor{green}{\hat\jmath} = (0, 1)$ lands. Every other point follows, since $(x, y) = x\hat\imath + y\hat\jmath$:");
-        ui::equation(ui, r"A \begin{bmatrix} x \\ y \end{bmatrix} = x \, \textcolor{pink}{A\hat\imath} + y \, \textcolor{green}{A\hat\jmath}");
-        ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds it nearly is. Click such a tag to go to the nearest map of that kind.");
-
+        // The controls first, each saying what it does on being hovered over; then what
+        // the scene has found out about the map; and at the foot, everything there is
+        // to read: what this is, what the controls do, the key and the words.
         ui::section(ui, "Matrix");
         let mut m = self.m;
         mat2_edit(ui, &mut m);
         if m != self.m {
             (self.m, self.glide) = (m, None);
         }
-        ui::note(ui, r"First column: where $\hat\imath$ lands. Second column: where $\hat\jmath$ lands. Drag a number sideways, or click it and type.");
         match ui::buttons(ui, &["the identity", "a random matrix", "its inverse", "its transpose"]) {
             Some(0) => self.go_to(Mat2::IDENTITY),
             Some(1) => {
@@ -937,19 +1027,17 @@ impl Scene for LinearMap2 {
             _ => {}
         }
 
-        ui::section(ui, "What you drag");
+        ui::section(ui, "You drag");
         let mut by = self.by_inputs as usize;
-        if ui::choice(ui, &[r"where $\hat\imath$ and $\hat\jmath$ land", "where $v$ and $w$ land"], &mut by) {
+        if bench::choice(ui, &DRAGS, &mut by) {
             self.by_inputs = by == 1;
             self.second |= self.by_inputs;
         }
-        if self.by_inputs {
-            ui::note(ui, "A linear map is settled by where any two arrows land, as long as they do not lie along one line. Drag the tips of $Av$ and $Aw$ to say where $v$ and $w$ land, or drag $v$ and $w$ themselves, their landing places staying put: the matrix follows.");
-        } else {
-            ui::note(ui, r"Drag the tips of $A\hat\imath$ and $A\hat\jmath$: they are the columns of the matrix. The white dot $v$ is an input to try the map on.");
-            ui::section(ui, "While you drag, keep");
+        let locks = LOCKS.map(|l| (l.name(), l.note()));
+        if !self.by_inputs {
+            ui::section(ui, "While dragging, keep");
             let mut k = LOCKS.iter().position(|l| *l == self.lock).unwrap_or(0);
-            if ui::choice(ui, &LOCKS.map(Lock::name), &mut k) {
+            if bench::choice(ui, &locks, &mut k) {
                 self.lock = LOCKS[k];
                 // (to a map that has what is to be kept: the nearest, or the one with
                 // the first arrow where it is)
@@ -963,17 +1051,20 @@ impl Scene for LinearMap2 {
                 };
                 self.go_to(to);
             }
-            ui::note(ui, self.lock.note());
         }
-        ui::checkbox(ui, &mut self.snap, "snap: a tip dragged close to a special place goes to it");
-        ui::note(ui, "A special place is one where the map becomes of a kind it was not: a rotation, symmetric, a shear, one that keeps areas, ... The tag of that kind lights up as the tip lands there.");
+        bench::option(ui, &mut self.snap, OPT_SNAP);
 
         ui::section(ui, "Inputs");
-        if ui::checkbox(ui, &mut self.second, "a second input, $w$, and the sum $v + w$").changed() && !self.second {
-            self.by_inputs = false;
+        // (while the map is set by where v and w land, both are shown)
+        let mut v = self.show_v || self.by_inputs;
+        bench::option(ui, &mut v, OPT_INPUT);
+        let mut second = self.second;
+        bench::option(ui, &mut second, OPT_SECOND);
+        if !self.by_inputs {
+            (self.show_v, self.second) = (v, second);
         }
-        ui::checkbox(ui, &mut self.show_repeat, "the map again and again: $Av$, $A^2v$, $A^3v$, ...");
-        ui::checkbox(ui, &mut self.show_area, "a shape, and the area it lands with");
+        bench::option(ui, &mut self.show_repeat, OPT_REPEAT);
+        bench::option(ui, &mut self.show_area, OPT_AREA);
         if self.show_area {
             let mut k = SHAPES.iter().position(|s| *s == self.shape).unwrap_or(0);
             if ui::choice(ui, &SHAPES.map(Shape::name), &mut k) {
@@ -983,50 +1074,158 @@ impl Scene for LinearMap2 {
 
         ui::section(ui, "Before and after");
         let mut split = self.split;
-        ui::checkbox(ui, &mut split, "side by side: the plane as it was, and where the map sends it");
+        bench::option(ui, &mut split, OPT_SPLIT);
         self.set_split(split);
         if ui.button("replay").clicked() {
             self.replay();
         }
         ui::slider(ui, "progress", &mut self.morph, 0.0..=1.0);
+        let routes = ROUTES.map(|r| (r.name(), r.note()));
         let mut k = ROUTES.iter().position(|r| *r == self.route).unwrap_or(0);
-        if ui::choice(ui, &ROUTES.map(Route::name), &mut k) {
+        if bench::choice(ui, &routes, &mut k) {
             self.route = ROUTES[k];
             self.replay();
         }
-        ui::note(
-            ui,
-            match self.route {
-                Route::Straight => "From the plane as it was (0) to the plane after the map (1), every point going straight to where it lands. What lands can be dragged at 1.",
-                Route::StretchTurn => r"Any map is a stretch along two lines at right angles, with no turning, followed by a turn (or by a mirror, if the map turns the plane over): $A = QS$.",
-                Route::TurnStretchTurn => r"Any map is a turn, then a stretch along the two axes, then another turn: $A = U \Sigma V^\top$, the singular value decomposition.",
-            },
-        );
 
-        ui::section(ui, "Show");
-        ui::checkbox(ui, &mut self.show_stretch, "stretch: how much each direction is lengthened");
+        ui::section(ui, "Layers");
+        bench::option(ui, &mut self.show_stretch, OPT_STRETCH);
         if self.show_stretch {
             stretch::controls(&mut self.stretch, ui);
         }
-        ui::checkbox(ui, &mut self.show_eigen, "eigenvectors: the lines that stay on themselves");
+        bench::option(ui, &mut self.show_eigen, OPT_EIGEN);
         if self.show_eigen {
             eigen::controls(&mut self.eigen, ui);
         }
-        ui::checkbox(ui, &mut self.show_undo, "undo: what lands where, and what is lost");
+        bench::option(ui, &mut self.show_undo, OPT_UNDO);
         if self.show_undo {
             undo::controls(&mut self.undo, ui);
         }
-        ui::checkbox(ui, &mut self.show_parts, "parts: the map as simpler maps, among the numbers below");
+        bench::option(ui, &mut self.show_parts, OPT_PARTS);
+
+        ui::section(ui, "Tidy the picture");
+        ui::slider(ui, "grid after the map", &mut self.look.grid, 0.0..=1.0);
+        ui::slider(ui, "squared paper", &mut self.look.paper, 0.0..=1.0);
+        bench::option(ui, &mut self.look.numbers, OPT_NUMBERS);
+        bench::option(ui, &mut self.look.names, OPT_NAMES);
+        bench::option(ui, &mut self.look.before, OPT_BEFORE);
+        bench::option(ui, &mut self.look.tags, OPT_TAGS);
+        match ui::buttons(ui, &["everything", "a bare picture"]) {
+            Some(0) => self.look = Look::FULL,
+            Some(1) => self.look = Look::BARE,
+            _ => {}
+        }
 
         let facts = Facts2::of(self.m.as_dmat2());
+        ui::section(ui, "What kind of map it is");
+        ui::note(ui, &words::describe(&facts).text);
+        let offs: Vec<f64> = KINDS2.iter().map(|k| k.off(facts.m)).collect();
+        let rows: Vec<(&str, &str, bool, f64)> = KINDS2.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
+        if let Some(kind) = bench::kinds_list(ui, &rows, 3) {
+            self.go_to(KINDS2[kind].nearest(facts.m).as_mat2());
+        }
+
+        ui::section(ui, "Numbers");
+        ui::readout(ui, r"$\det A$ (area scale)", format!("${}$", num(facts.det, 3)));
+        ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
+        ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
+        ui::readout(
+            ui,
+            "the plane is",
+            match (facts.rank, facts.flip > 0.0) {
+                (2, true) => "its side up",
+                (2, false) => "turned over",
+                (1, _) => "squashed onto a line",
+                _ => "squashed onto a point",
+            },
+        );
+        let (v, w) = (self.v.as_dvec2(), self.w.as_dvec2());
+        let shown = [self.show_v || self.by_inputs, self.second];
+        let landing = |ui: &mut egui::Ui, name: &str, p: DVec2| {
+            let q = facts.m * p;
+            ui::readout(ui, &format!("${name}$, $A{name}$"), format!("${}, {}$", tuple(&[p.x, p.y], 2), tuple(&[q.x, q.y], 2)));
+            if p.length() > 1e-9 {
+                ui::readout(ui, &format!("$|A{name}| / |{name}|$ (stretch)"), format!("${}$", num(q.length() / p.length(), 3)));
+                if q.length() > 1e-9 {
+                    ui::readout(ui, &format!("${name}$ is turned by"), format!("{:.1}°", p.perp_dot(q).atan2(p.dot(q)).to_degrees()));
+                }
+            }
+        };
+        if shown[0] {
+            landing(ui, "v", v);
+        }
+        if shown[1] {
+            landing(ui, "w", w);
+        }
+        if shown[0] && shown[1] {
+            let (av, aw) = (facts.m * v, facts.m * w);
+            let between = |p: DVec2, q: DVec2| if p.length() * q.length() > 1e-12 { format!("{:.1}°", p.perp_dot(q).atan2(p.dot(q)).to_degrees()) } else { "none".to_string() };
+            ui::readout(ui, "angle from $v$ to $w$: before, after", format!("{}, {}", between(v, w), between(av, aw)));
+            ui::readout(ui, r"$v \cdot w$, $Av \cdot Aw$", format!("${}, {}$", num(v.dot(w), 3), num(av.dot(aw), 3)));
+            ui::readout(ui, "area on $v$, $w$: before, after", format!("${}, {}$", num(v.perp_dot(w), 3), num(av.perp_dot(aw), 3)));
+            let basis = DMat2::from_cols(v, w);
+            if basis.determinant().abs() > 1e-6 {
+                let b = basis.inverse() * facts.m * basis;
+                ui::note(ui, "With $v$ and $w$ as the basis (every arrow written as so much of $v$ plus so much of $w$), the same map has the matrix");
+                ui::equation(ui, &format!(r"\begin{{bmatrix}} v & w \end{{bmatrix}}^{{-1}} A \begin{{bmatrix}} v & w \end{{bmatrix}} = {}", bmatrix(&[[b.x_axis.x, b.y_axis.x], [b.x_axis.y, b.y_axis.y]], 2)));
+                ui::note(ui, "Its entries are others, and so are its singular values and whether it is symmetric. Its determinant, trace, eigenvalues and rank are the same: those belong to the map, not to the basis it is written in.");
+            }
+        }
+        if self.show_area {
+            if let Some(area) = self.area() {
+                ui::readout(ui, "the shape's area: before, after", format!("${}, {}$", num(area as f64, 3), num(area as f64 * facts.det, 3)));
+            }
+        }
+        if self.show_stretch {
+            stretch::numbers(&self.stretch, ui, &facts);
+        }
+        if self.show_eigen {
+            eigen::numbers(&self.eigen, ui, &facts, v);
+        }
+        if self.show_undo {
+            undo::numbers(&self.undo, ui, &facts);
+        }
+        if self.show_parts {
+            parts::numbers(ui, &facts);
+        }
+
+        // ----- from here on, reading matter -----
+        ui::section(ui, "About this scene");
+        ui::note(ui, r"A $2 \times 2$ matrix $A$ moves every point of the plane, and its two columns say where: the first is where the arrow $\textcolor{pink}{\hat\imath} = (1, 0)$ lands, the second where $\textcolor{green}{\hat\jmath} = (0, 1)$ lands. Every other point follows, since $(x, y) = x\hat\imath + y\hat\jmath$:");
+        ui::equation(ui, r"A \begin{bmatrix} x \\ y \end{bmatrix} = x \, \textcolor{pink}{A\hat\imath} + y \, \textcolor{green}{A\hat\jmath}");
+        ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds nearest to it. Click such a tag to go to the nearest map of that kind.");
+        ui::note(ui, "In the list of kinds, \"away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the four differences. \"go\" takes it there.");
+
+        ui::section(ui, "What the controls do");
+        ui::note(ui, "Each control also says what it does when the pointer rests on it.");
+        ui::term(ui, "The matrix:", r"its first column is where $\hat\imath$ lands, its second where $\hat\jmath$ lands. Drag a number sideways, or click it and type. The buttons under it take the map to the identity, to a random matrix, to its inverse and to its transpose.");
+        bench::about(ui, &DRAGS);
+        for lock in &locks[1..] {
+            ui::term(ui, &format!("Keep {}:", lock.0), lock.1);
+        }
+        bench::about(ui, &[OPT_SNAP, OPT_INPUT, OPT_SECOND, OPT_REPEAT, OPT_AREA, OPT_SPLIT]);
+        ui::term(ui, "Replay and progress:", "the picture goes from the plane as it was (0) to the plane after the map (1), by one of three routes. What lands can be dragged at 1.");
+        bench::about(ui, &routes);
+        bench::about(ui, &[OPT_STRETCH]);
+        stretch::about(ui);
+        bench::about(ui, &[OPT_EIGEN]);
+        eigen::about(ui);
+        bench::about(ui, &[OPT_UNDO]);
+        undo::about(ui);
+        bench::about(ui, &[OPT_PARTS]);
+        ui::term(ui, "Tidy the picture:", "the two sliders fade the blue grid and the squared paper, down to nothing at 0; the boxes take away the numbers along the axes, the names, the faint marks of what was there before the map, and what is written over the picture.");
+        bench::about(ui, &[OPT_BEFORE]);
+
         ui::section(ui, "Reading the picture");
-        let mut key: Vec<(Color, String)> = vec![
-            (GRID, "blue grid: the square grid, after the map".to_string()),
-            (FIRST, r"$A\hat\imath$: where $\hat\imath = (1, 0)$ lands, the first column of $A$ (the faint arrow is $\hat\imath$ itself)".to_string()),
-            (SECOND, r"$A\hat\jmath$: where $\hat\jmath = (0, 1)$ lands, the second column".to_string()),
-            (INPUT, "the white dot $v$, and the white arrow $Av$: where the map sends it".to_string()),
-        ];
-        if self.second {
+        let mut key: Vec<(Color, String)> = Vec::new();
+        if self.look.grid > 0.0 {
+            key.push((GRID, "blue grid: the square grid, after the map".to_string()));
+        }
+        key.push((FIRST, r"$A\hat\imath$: where $\hat\imath = (1, 0)$ lands, the first column of $A$ (the faint arrow is $\hat\imath$ itself)".to_string()));
+        key.push((SECOND, r"$A\hat\jmath$: where $\hat\jmath = (0, 1)$ lands, the second column".to_string()));
+        if shown[0] {
+            key.push((INPUT, "the white dot $v$, and the white arrow $Av$: where the map sends it".to_string()));
+        }
+        if shown[1] {
             key.push((OTHER, "the grey dot $w$ and the grey arrow $Aw$; dim, the sum $v + w$ and where it lands".to_string()));
         }
         if self.show_area {
@@ -1060,74 +1259,6 @@ impl Scene for LinearMap2 {
         if self.show_undo {
             undo::words(ui);
         }
-
-        ui::section(ui, "What kind of map it is");
-        ui::note(ui, &words::describe(&facts).text);
-        let offs: Vec<f64> = KINDS2.iter().map(|k| k.off(facts.m)).collect();
-        let rows: Vec<(&str, &str, bool, f64)> = KINDS2.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
-        if let Some(kind) = bench::kinds_list(ui, &rows, 3) {
-            self.go_to(KINDS2[kind].nearest(facts.m).as_mat2());
-        }
-        ui::note(ui, "\"Away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the four differences. \"go\" takes it there.");
-
-        ui::section(ui, "Numbers");
-        ui::readout(ui, r"$\det A$ (area scale)", format!("${}$", num(facts.det, 3)));
-        ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
-        ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
-        ui::readout(
-            ui,
-            "the plane is",
-            match (facts.rank, facts.flip > 0.0) {
-                (2, true) => "its side up",
-                (2, false) => "turned over",
-                (1, _) => "squashed onto a line",
-                _ => "squashed onto a point",
-            },
-        );
-        let (v, w) = (self.v.as_dvec2(), self.w.as_dvec2());
-        let landing = |ui: &mut egui::Ui, name: &str, p: DVec2| {
-            let q = facts.m * p;
-            ui::readout(ui, &format!("${name}$, $A{name}$"), format!("${}, {}$", tuple(&[p.x, p.y], 2), tuple(&[q.x, q.y], 2)));
-            if p.length() > 1e-9 {
-                ui::readout(ui, &format!("$|A{name}| / |{name}|$ (stretch)"), format!("${}$", num(q.length() / p.length(), 3)));
-                if q.length() > 1e-9 {
-                    ui::readout(ui, &format!("${name}$ is turned by"), format!("{:.1}°", p.perp_dot(q).atan2(p.dot(q)).to_degrees()));
-                }
-            }
-        };
-        landing(ui, "v", v);
-        if self.second {
-            landing(ui, "w", w);
-            let (av, aw) = (facts.m * v, facts.m * w);
-            let between = |p: DVec2, q: DVec2| if p.length() * q.length() > 1e-12 { format!("{:.1}°", p.perp_dot(q).atan2(p.dot(q)).to_degrees()) } else { "none".to_string() };
-            ui::readout(ui, "angle from $v$ to $w$: before, after", format!("{}, {}", between(v, w), between(av, aw)));
-            ui::readout(ui, r"$v \cdot w$, $Av \cdot Aw$", format!("${}, {}$", num(v.dot(w), 3), num(av.dot(aw), 3)));
-            ui::readout(ui, "area on $v$, $w$: before, after", format!("${}, {}$", num(v.perp_dot(w), 3), num(av.perp_dot(aw), 3)));
-            let basis = DMat2::from_cols(v, w);
-            if basis.determinant().abs() > 1e-6 {
-                let b = basis.inverse() * facts.m * basis;
-                ui::note(ui, "With $v$ and $w$ as the basis (every arrow written as so much of $v$ plus so much of $w$), the same map has the matrix");
-                ui::equation(ui, &format!(r"\begin{{bmatrix}} v & w \end{{bmatrix}}^{{-1}} A \begin{{bmatrix}} v & w \end{{bmatrix}} = {}", bmatrix(&[[b.x_axis.x, b.y_axis.x], [b.x_axis.y, b.y_axis.y]], 2)));
-                ui::note(ui, "Its entries are others, and so are its singular values and whether it is symmetric. Its determinant, trace, eigenvalues and rank are the same: those belong to the map, not to the basis it is written in.");
-            }
-        }
-        if self.show_area {
-            if let Some(area) = self.area() {
-                ui::readout(ui, "the shape's area: before, after", format!("${}, {}$", num(area as f64, 3), num(area as f64 * facts.det, 3)));
-            }
-        }
-        if self.show_stretch {
-            stretch::numbers(&self.stretch, ui, &facts);
-        }
-        if self.show_eigen {
-            eigen::numbers(&self.eigen, ui, &facts, v);
-        }
-        if self.show_undo {
-            undo::numbers(&self.undo, ui, &facts);
-        }
-        if self.show_parts {
-            parts::numbers(ui, &facts);
-        }
         ui::see_also(
             ui,
             &[
@@ -1150,10 +1281,15 @@ impl Scene for LinearMap2 {
         let settled = self.morph >= 1.0 && self.glide.is_none();
         let mut room = Room::new(f);
         // what lies over the picture comes first: a click on a button is the button's
-        let (under, written) = self.overlay(f, &mut room, stage);
+        let (under, written) = if self.look.tags {
+            self.overlay(f, &mut room, stage)
+        } else {
+            let top = f.top_inset + 10.0;
+            (top, (Vec2::new(0.0, top), Vec2::new(0.0, top)))
+        };
         // (the most so far: the planes are laid out under it, and must not hop each
         // time a row of tags comes or goes)
-        self.written = self.written.max(under);
+        self.written = if self.look.tags { self.written.max(under) } else { under };
         if !self.fitted {
             // a narrow picture (a phone) gets the view made for one; a desktop's is the
             // view the scene opened with
@@ -1168,9 +1304,9 @@ impl Scene for LinearMap2 {
             self.wpp = lay.wpp;
         }
 
-        lay.inp.graph_paper(f, lay.wpp);
+        lay.inp.graph_paper(f, lay.wpp, self.look.paper);
         if lay.split {
-            lay.out.graph_paper(f, lay.wpp);
+            lay.out.graph_paper(f, lay.wpp, self.look.paper);
             // the edge between the two planes, and which is which
             let (lo, hi) = f.cam.flat_bounds();
             let mid = (lo + hi) * 0.5;
@@ -1182,9 +1318,9 @@ impl Scene for LinearMap2 {
             f.caption_px(before, "before: the plane as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
             f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
         }
-        warped_grid(f, &lay.out, a, GRID);
+        warped_grid(f, &lay.out, a, GRID, self.look.grid);
 
-        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, chart_boxes: Vec::new() };
+        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, chart_boxes: Vec::new(), names: self.look.names };
         if self.show_area {
             self.draw_shape(f, &mut cx);
         }
@@ -1204,14 +1340,16 @@ impl Scene for LinearMap2 {
         let mut taken = std::mem::take(&mut cx.chart_boxes);
         taken.push(written);
         let lay = cx.lay;
-        lay.inp.graph_numbers(f, lay.wpp, &taken);
-        if lay.split {
-            lay.out.graph_numbers(f, lay.wpp, &taken);
+        if self.look.numbers {
+            lay.inp.graph_numbers(f, lay.wpp, &taken);
+            if lay.split {
+                lay.out.graph_numbers(f, lay.wpp, &taken);
+            }
         }
         if let Some(m) = cx.wish.take() {
             self.set(m);
         }
-        if !cx.lay.split {
+        if !cx.lay.split && self.look.names && self.look.grid > 0.0 {
             bottom_caption(f, &["blue grid: the square grid, after the map"], 12.0);
         }
     }

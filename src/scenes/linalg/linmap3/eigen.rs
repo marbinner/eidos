@@ -75,14 +75,26 @@ const OWN: u8 = 0;
 const RIMS: u8 = 24;
 const DOTS: u8 = 25;
 
+/// The layer's own options: what each says, and what it does.
+const OPT_HANDLES: bench::Control = (
+    "drag the eigenvectors themselves",
+    r"Drag the tip of a landed orange arrow: its direction turns that line, its length sets that $\lambda$, and the matrix follows. The other eigenvectors and eigenvalues stay as they are, and so does what the map does in the plane of a complex pair. (An eigenvalue that is repeated has no such tip.)",
+);
+const OPT_CHART: bench::Control = (
+    "chart: the eigenvalues in the complex plane",
+    r"The three eigenvalues as dots: a real one on the line across, a complex pair above and below it. Inside the circle $|\lambda| = 1$ an eigenvalue shrinks what it scales, outside it stretches it.",
+);
+
 pub fn controls(state: &mut State, ui: &mut egui::Ui) {
     ui.indent("eigen", |ui| {
-        ui::checkbox(ui, &mut state.handles, "drag the eigenvectors themselves");
-        if state.handles {
-            ui::note(ui, r"Drag the tip of a landed orange arrow: its direction turns that line, its length sets that $\lambda$, and the matrix follows. The other eigenvectors and eigenvalues stay as they are, and so does what the map does in the plane of a complex pair. (An eigenvalue that is repeated has no such tip.)");
-        }
-        ui::checkbox(ui, &mut state.chart, "chart: the eigenvalues in the complex plane");
+        bench::option(ui, &mut state.handles, OPT_HANDLES);
+        bench::option(ui, &mut state.chart, OPT_CHART);
     });
+}
+
+/// What the layer's options do, written out (for the foot of the panel).
+pub fn about(ui: &mut egui::Ui) {
+    bench::about(ui, &[OPT_HANDLES, OPT_CHART]);
 }
 
 pub fn key(state: &State) -> Vec<(Color, String)> {

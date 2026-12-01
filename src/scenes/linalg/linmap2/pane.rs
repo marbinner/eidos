@@ -268,9 +268,10 @@ impl Pane {
 
     /// The square grid, faint, with the two axes a little stronger: what the renderer
     /// draws for other flat scenes, drawn here because a plane may be only half the
-    /// picture. (Its numbers are [`Pane::graph_numbers`], written last.)
-    pub fn graph_paper(&self, f: &mut Frame, wpp: f32) {
-        if !(wpp.is_finite() && wpp > 0.0) {
+    /// picture, at `strength` (1 its usual self, 0 not at all). (Its numbers are
+    /// [`Pane::graph_numbers`], written last.)
+    pub fn graph_paper(&self, f: &mut Frame, wpp: f32, strength: f32) {
+        if !(wpp.is_finite() && wpp > 0.0 && strength > 0.0) {
             return;
         }
         let ink = Color::hex(0xA9B8D8);
@@ -283,11 +284,11 @@ impl Pane {
         };
         for x in lines(self.min.x, self.max.x) {
             let (w, a) = if x == 0.0 { (1.3, 0.42) } else { (1.0, 0.16) };
-            self.line(f, Vec2::new(x, self.min.y), Vec2::new(x, self.max.y), w, ink.a(a));
+            self.line(f, Vec2::new(x, self.min.y), Vec2::new(x, self.max.y), w, ink.a(a * strength));
         }
         for y in lines(self.min.y, self.max.y) {
             let (w, a) = if y == 0.0 { (1.3, 0.42) } else { (1.0, 0.16) };
-            self.line(f, Vec2::new(self.min.x, y), Vec2::new(self.max.x, y), w, ink.a(a));
+            self.line(f, Vec2::new(self.min.x, y), Vec2::new(self.max.x, y), w, ink.a(a * strength));
         }
     }
 

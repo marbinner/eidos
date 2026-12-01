@@ -284,6 +284,76 @@ impl Route {
             Route::TurnStretchTurn => 3,
         }
     }
+
+    /// What it shows, for whoever hovers over it or reads the foot of the panel.
+    fn note(self) -> &'static str {
+        match self {
+            Route::Straight => "Every point goes straight to where it lands.",
+            Route::StretchTurn => r"Any map is a stretch along three lines at right angles, with no turning, followed by a map that keeps lengths (a turn; with a mirror, if the map turns space inside out): $A = QS$.",
+            Route::TurnStretchTurn => r"Any map is a turn, then a stretch along the three axes, then another turn: $A = U \Sigma V^\top$, the singular value decomposition.",
+        }
+    }
+}
+
+// ----- the controls: what each says, and what it does -------------------------------------
+//
+// (What a control does is not written under it: it comes up on hovering, and is
+// written out with the rest at the foot of the panel. See `bench::Control`.)
+
+const DRAGS: [bench::Control; 2] = [
+    ("where $e_1$, $e_2$, $e_3$ land", "Drag the tips of $Ae_1$, $Ae_2$ and $Ae_3$: they are the columns of the matrix. A tip moves within the plane that faces you: turn the view to reach every place."),
+    (
+        "where $u$, $v$, $w$ land",
+        "A linear map of space is settled by where any three arrows land, as long as they do not lie in one plane. Drag the tips of $Au$, $Av$ and $Aw$ to say where $u$, $v$ and $w$ land, or drag $u$, $v$ and $w$ themselves, their landing places staying put: the matrix follows.",
+    ),
+];
+const OPT_SNAP: bench::Control = (
+    "snap to special places",
+    "A tip dragged close to a place where the map becomes of a kind it was not (a rotation, symmetric, one that keeps volumes, one that squashes space flat, ...) goes to that place, and the tag of that kind lights up.",
+);
+const OPT_INPUT: bench::Control = ("an input $v$, and where it lands", "The white dot $v$ is an arrow to try the map on: drag it. The white arrow is $Av$, where the map sends it.");
+const OPT_SECOND: bench::Control =
+    ("a second input $w$, and the sum $v + w$", "A second arrow to try the map on, and where the sum of the two lands: at the sum of where the two land, as for every linear map.");
+const OPT_REPEAT: bench::Control = ("repeat: $Av$, $A^2v$, $A^3v$, ...", "The map applied to $v$ again and again: each dot is where the map sends the one before it.");
+const OPT_VOLUME: bench::Control = ("a solid and its volume", r"A solid before the map (the faint wire) and after it, with the volume it lands with: the volume it had, times $\det A$.");
+const OPT_SPLIT: bench::Control = (
+    "before and after side by side",
+    "Space as it was on the left and where the map sends it on the right (one above the other in an upright window), instead of both in one place.",
+);
+const OPT_STRETCH: bench::Control =
+    ("stretch: singular values", "How much the map lengthens each direction: the ball of arrows of length 1 and the stretched ball it lands on, with its three half-axes.");
+const OPT_EIGEN: bench::Control = (
+    "eigenvectors: what stays put",
+    "The lines through $0$ that the map sends onto themselves, with the factor it scales each by, and the planes it sends onto themselves.",
+);
+const OPT_UNDO: bench::Control = (
+    "undo: the inverse, and what is lost",
+    "Which inputs land where: the arrows that land on $e_1$, $e_2$ and $e_3$, the input that lands on a target and, when the map squashes space, the inputs it can no longer tell apart.",
+);
+const OPT_PARTS: bench::Control = ("parts: the map as simpler maps", "Among the numbers further down: the map as a sum of a symmetric and a skew-symmetric part, and as a stretch followed by a map that keeps lengths.");
+const OPT_NAMES: bench::Control = ("names of the arrows and points", "");
+const OPT_BEFORE: bench::Control =
+    ("faint marks of what was there before", "With both spaces in one place: the arrows $e_1$, $e_2$, $e_3$ and the solid as they were before the map, faint.");
+const OPT_TAGS: bench::Control = ("the sentence and tags over the picture", "");
+
+/// How much of the picture's furniture is drawn: for a visitor who wants a barer picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    /// How strong the grid on the floor is, and how solid the solid: from 0 (the grid
+    /// not drawn; the solid a wire frame) to 1.
+    floor: f32,
+    solid: f32,
+    /// The names of the arrows and points; the faint marks of what was there before
+    /// the map; the sentence and the tags over the picture.
+    names: bool,
+    before: bool,
+    tags: bool,
+}
+
+impl Look {
+    const FULL: Look = Look { floor: 1.0, solid: 1.0, names: true, before: true, tags: true };
+    /// The map's own marks and little else.
+    const BARE: Look = Look { floor: 0.0, solid: 0.5, names: false, before: false, tags: false };
 }
 
 /// The map at `t` of the way (0 to 1) along a route from the identity to `m`, and
@@ -452,6 +522,8 @@ pub(super) struct Cx<'a> {
     asks: Vec<Ask>,
     /// How much of the picture's right edge, from the bottom up, charts have taken.
     charts: f32,
+    /// Names are written at all (the visitor may have asked for none).
+    names: bool,
 }
 
 impl Cx<'_> {
@@ -494,6 +566,9 @@ impl Cx<'_> {
     }
 
     fn write(&mut self, f: &mut Frame) {
+        if !self.names {
+            self.asks.clear();
+        }
         for ask in std::mem::take(&mut self.asks) {
             if !ask.at.is_finite() {
                 continue;
@@ -525,8 +600,12 @@ const CUBE_EDGES: [([f32; 3], [f32; 3]); 12] = [
 
 /// The solid spanned by `a`, `b`, `c` from `origin`. Each pair of opposite faces has
 /// its own tone, as if lit from above and to one side, so that the shape reads as a
-/// solid; the faces are drawn back to front because they are translucent.
-fn shaded_solid(f: &mut Frame, origin: Vec3, a: Vec3, b: Vec3, c: Vec3, body: Color) {
+/// solid; the faces are drawn back to front because they are translucent (`fill` says
+/// how much they hide: 1 their usual self, 0 nothing at all, leaving the wire frame).
+fn shaded_solid(f: &mut Frame, origin: Vec3, a: Vec3, b: Vec3, c: Vec3, body: Color, fill: f32) {
+    if fill <= 0.0 {
+        return;
+    }
     let light = Vec3::new(0.55, -0.25, 0.8).normalize();
     let eye = f.cam.eye;
     let mut faces = [(origin, a, b), (origin + c, a, b), (origin, a, c), (origin + b, a, c), (origin, b, c), (origin + a, b, c)];
@@ -534,7 +613,7 @@ fn shaded_solid(f: &mut Frame, origin: Vec3, a: Vec3, b: Vec3, c: Vec3, body: Co
     faces.sort_by(|p, q| far(q).total_cmp(&far(p)));
     for (o, u, v) in faces {
         let tone = 0.3 + u.cross(v).normalize_or_zero().dot(light).abs().powf(1.5);
-        f.dl.tris_alpha.quad(o, o + u, o + u + v, o + v, Color::from_linear(body.to_linear() * tone).a(0.5));
+        f.dl.tris_alpha.quad(o, o + u, o + u + v, o + v, Color::from_linear(body.to_linear() * tone).a(0.5 * fill));
     }
 }
 
@@ -579,6 +658,9 @@ pub struct LinearMap3 {
     show_repeat: bool,
     /// The map taken apart, in the panel's numbers.
     show_parts: bool,
+    /// The input v and where it lands are drawn.
+    show_v: bool,
+    look: Look,
     /// Space as it was and space after the map side by side, not on top of each other.
     split: bool,
     /// A new view to glide to: asked for when the two are set side by side or brought
@@ -620,6 +702,8 @@ impl LinearMap3 {
             show_undo: false,
             show_repeat: false,
             show_parts: false,
+            show_v: true,
+            look: Look::FULL,
             split: false,
             wanted: None,
             stretch: Default::default(),
@@ -791,8 +875,10 @@ impl LinearMap3 {
         };
         match self.shape {
             Shape::Cube => {
-                cube(f, was, Mat3::IDENTITY, 1.0, pal::DIM.a(if cx.split { 0.8 } else { 0.5 }));
-                shaded_solid(f, now.at(Vec3::ZERO), a.x_axis, a.y_axis, a.z_axis, body);
+                if cx.split || self.look.before {
+                    cube(f, was, Mat3::IDENTITY, 1.0, pal::DIM.a(if cx.split { 0.8 } else { 0.5 }));
+                }
+                shaded_solid(f, now.at(Vec3::ZERO), a.x_axis, a.y_axis, a.z_axis, body, self.look.solid);
                 cube(f, now, a, 1.6, pal::WHITE.a(0.85));
                 for (p, q) in CUBE_EDGES {
                     cx.busy(f, now, a * Vec3::from(p), a * Vec3::from(q));
@@ -801,7 +887,9 @@ impl LinearMap3 {
             Shape::Ball => {
                 // the ball of radius 1 as three circles, and the stretched ball they land on
                 for (p, q) in [(Vec3::X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::Z, Vec3::X)] {
-                    was.path(f, ring(p, q), 1.0, pal::DIM.a(if cx.split { 0.8 } else { 0.5 }));
+                    if cx.split || self.look.before {
+                        was.path(f, ring(p, q), 1.0, pal::DIM.a(if cx.split { 0.8 } else { 0.5 }));
+                    }
                     now.path(f, ring(p, q).into_iter().map(|x| a * x), 1.8, body);
                 }
             }
@@ -831,7 +919,7 @@ impl LinearMap3 {
             if cx.split {
                 cx.arrow(f, was, e, 2.6, COLUMNS[k]);
                 cx.name(("basis", k), was, e, format!("$e_{}$", k + 1), 15.0, COLUMNS[k]);
-            } else {
+            } else if self.look.before {
                 was.arrow(f, Vec3::ZERO, e, 1.3, COLUMNS[k].a(0.45));
             }
             cx.arrow(f, now, cols[k], 3.4, COLUMNS[k]);
@@ -850,7 +938,9 @@ impl LinearMap3 {
     /// The inputs and where they land; their sum; the map applied again and again.
     fn draw_inputs(&mut self, f: &mut Frame, cx: &mut Cx) {
         let (a, was, now) = (cx.a, cx.was, cx.now);
-        if self.second {
+        // (while the map is set by where u, v and w land, all three are shown)
+        let shown = [self.show_v || self.by_inputs, self.second || self.by_inputs, self.by_inputs];
+        if self.second && shown[0] {
             let (v, w) = (self.v, self.w);
             for (from, to) in [(v, v + w), (w, v + w)] {
                 was.dashed(f, from, to, 1.0, pal::DIM.a(0.6));
@@ -859,7 +949,7 @@ impl LinearMap3 {
             cx.arrow(f, now, a * (v + w), 2.0, pal::DIM);
             cx.name("sum landed", now, a * (v + w), "$A(v + w) = Av + Aw$", 13.0, pal::DIM);
         }
-        if self.show_repeat {
+        if self.show_repeat && shown[0] {
             let mut p = a * self.v;
             for k in 2u32..=24 {
                 let next = a * p;
@@ -875,14 +965,7 @@ impl LinearMap3 {
                 p = next;
             }
         }
-        let shown = if self.by_inputs {
-            3
-        } else if self.second {
-            2
-        } else {
-            1
-        };
-        let inputs: Vec<(usize, Vec3, Color, &str, &str)> = [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$"), (2, self.u, THIRD, "$u$", "$Au$")].into_iter().take(shown).collect();
+        let inputs: Vec<(usize, Vec3, Color, &str, &str)> = [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$"), (2, self.u, THIRD, "$u$", "$Au$")].into_iter().filter(|i| shown[i.0]).collect();
         for (k, p, color, name, landed) in inputs {
             if cx.split {
                 was.arrow(f, Vec3::ZERO, p, 2.2, color);
@@ -948,12 +1031,14 @@ impl Scene for LinearMap3 {
         s.grid_alpha = 0.10;
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
-        let [e1, e2, e3] = [0, 1, 2].map(|k| tint(pal::AXIS[k], &format!("e_{}", k + 1)));
-        ui::note(ui, &format!(r"A $3 \times 3$ matrix $A$ moves every point of space. Its three columns say where: they are where the arrows ${e1}, {e2}, {e3}$ (one step along each axis) land, and every other point follows, since $(x, y, z) = x e_1 + y e_2 + z e_3$:"));
-        ui::equation(ui, &format!(r"A \begin{{bmatrix}} x \\ y \\ z \end{{bmatrix}} = x \, A{e1} + y \, A{e2} + z \, A{e3}"));
-        ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds nearest to it. Click such a tag to go to the nearest map of that kind. Drag the background to turn the view.");
+    fn grid_strength(&self) -> f32 {
+        self.look.floor
+    }
 
+    fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
+        // The controls first, each saying what it does on being hovered over; then what
+        // the scene has found out about the map; and at the foot, everything there is
+        // to read: what this is, what the controls do, the key and the words.
         ui::section(ui, "Matrix");
         let mut a = self.m.transpose().to_cols_array_2d();
         let mut changed = false;
@@ -968,7 +1053,6 @@ impl Scene for LinearMap3 {
         if changed {
             (self.m, self.glide) = (Mat3::from_cols_array_2d(&a).transpose(), None);
         }
-        ui::note(ui, "Each column is where one arrow lands: the first is $e_1$, the second $e_2$, the third $e_3$. Drag a number sideways, or click it and type.");
         match ui::buttons(ui, &["the identity", "a random matrix", "its inverse", "its transpose"]) {
             Some(0) => self.go_to(Mat3::IDENTITY),
             Some(1) => {
@@ -980,30 +1064,33 @@ impl Scene for LinearMap3 {
             _ => {}
         }
 
-        ui::section(ui, "What you drag");
+        ui::section(ui, "You drag");
         let mut by = self.by_inputs as usize;
-        if ui::choice(ui, &["where $e_1$, $e_2$, $e_3$ land", "where $u$, $v$, $w$ land"], &mut by) {
+        if bench::choice(ui, &DRAGS, &mut by) {
             self.by_inputs = by == 1;
         }
-        if self.by_inputs {
-            ui::note(ui, "A linear map of space is settled by where any three arrows land, as long as they do not lie in one plane. Drag the tips of $Au$, $Av$ and $Aw$ to say where $u$, $v$ and $w$ land, or drag $u$, $v$ and $w$ themselves, their landing places staying put: the matrix follows.");
-        } else {
-            ui::note(ui, "Drag the tips of $Ae_1$, $Ae_2$ and $Ae_3$: they are the columns of the matrix. The white dot $v$ is an input to try the map on.");
-            ui::section(ui, "While you drag, keep");
+        let locks = LOCKS.map(|l| (l.name(), l.note()));
+        if !self.by_inputs {
+            ui::section(ui, "While dragging, keep");
             let mut k = LOCKS.iter().position(|l| *l == self.lock).unwrap_or(0);
-            if ui::choice(ui, &LOCKS.map(Lock::name), &mut k) {
+            if bench::choice(ui, &locks, &mut k) {
                 self.lock = LOCKS[k];
                 self.go_to(fit_for(self.lock, self.m));
             }
-            ui::note(ui, self.lock.note());
-            ui::checkbox(ui, &mut self.snap, "snap: a tip dragged close to a special place goes to it");
-            ui::note(ui, "A special place is one where the map becomes of a kind it was not: a rotation, symmetric, one that keeps volumes, one that squashes space flat, ... The tag of that kind lights up as the tip lands there.");
+            bench::option(ui, &mut self.snap, OPT_SNAP);
         }
 
         ui::section(ui, "Inputs");
-        ui::checkbox(ui, &mut self.second, "a second input $w$, and the sum $v + w$");
-        ui::checkbox(ui, &mut self.show_repeat, "the map again and again: $Av$, $A^2v$, $A^3v$, ...");
-        ui::checkbox(ui, &mut self.show_volume, "a solid, and the volume it lands with");
+        // (while the map is set by where u, v and w land, all three are shown)
+        let shown = [self.show_v || self.by_inputs, self.second || self.by_inputs, self.by_inputs];
+        let (mut v, mut second) = (shown[0], shown[1]);
+        bench::option(ui, &mut v, OPT_INPUT);
+        bench::option(ui, &mut second, OPT_SECOND);
+        if !self.by_inputs {
+            (self.show_v, self.second) = (v, second);
+        }
+        bench::option(ui, &mut self.show_repeat, OPT_REPEAT);
+        bench::option(ui, &mut self.show_volume, OPT_VOLUME);
         if self.show_volume {
             let mut k = SHAPES.iter().position(|s| *s == self.shape).unwrap_or(0);
             if ui::choice(ui, &SHAPES.map(Shape::name), &mut k) {
@@ -1013,83 +1100,47 @@ impl Scene for LinearMap3 {
 
         ui::section(ui, "Before and after");
         let mut split = self.split;
-        ui::checkbox(ui, &mut split, "side by side: space as it was, and where the map sends it");
+        bench::option(ui, &mut split, OPT_SPLIT);
         self.set_split(split);
         if ui.button("replay").clicked() {
             self.replay();
         }
         ui::slider(ui, "progress", &mut self.morph, 0.0..=1.0);
+        let routes = ROUTES.map(|r| (r.name(), r.note()));
         let mut k = ROUTES.iter().position(|r| *r == self.route).unwrap_or(0);
-        if ui::choice(ui, &ROUTES.map(Route::name), &mut k) {
+        if bench::choice(ui, &routes, &mut k) {
             self.route = ROUTES[k];
             self.replay();
         }
-        ui::note(
-            ui,
-            match self.route {
-                Route::Straight => "From space as it was (0) to space after the map (1), every point going straight to where it lands. The arrow tips can be dragged at 1.",
-                Route::StretchTurn => r"Any map is a stretch along three lines at right angles, with no turning, followed by a map that keeps lengths (a turn; with a mirror, if the map turns space inside out): $A = QS$.",
-                Route::TurnStretchTurn => r"Any map is a turn, then a stretch along the three axes, then another turn: $A = U \Sigma V^\top$, the singular value decomposition.",
-            },
-        );
 
-        ui::section(ui, "Show");
-        ui::checkbox(ui, &mut self.show_stretch, "stretch: how much each direction is lengthened");
+        ui::section(ui, "Layers");
+        bench::option(ui, &mut self.show_stretch, OPT_STRETCH);
         if self.show_stretch {
             stretch::controls(&mut self.stretch, ui);
         }
-        ui::checkbox(ui, &mut self.show_eigen, "eigenvectors: the lines and planes that stay on themselves");
+        bench::option(ui, &mut self.show_eigen, OPT_EIGEN);
         if self.show_eigen {
             eigen::controls(&mut self.eigen, ui);
         }
-        ui::checkbox(ui, &mut self.show_undo, "undo: what lands where, and what is lost");
+        bench::option(ui, &mut self.show_undo, OPT_UNDO);
         if self.show_undo {
             undo::controls(&mut self.undo, ui);
         }
-        ui::checkbox(ui, &mut self.show_parts, "parts: the map as simpler maps, among the numbers below");
+        bench::option(ui, &mut self.show_parts, OPT_PARTS);
+
+        ui::section(ui, "Tidy the picture");
+        ui::slider(ui, "grid on the floor", &mut self.look.floor, 0.0..=1.0);
+        ui::slider(ui, "how solid the solid is", &mut self.look.solid, 0.0..=1.0);
+        bench::option(ui, &mut self.look.names, OPT_NAMES);
+        bench::option(ui, &mut self.look.before, OPT_BEFORE);
+        bench::option(ui, &mut self.look.tags, OPT_TAGS);
+        match ui::buttons(ui, &["everything", "a bare picture"]) {
+            Some(0) => self.look = Look::FULL,
+            Some(1) => self.look = Look::BARE,
+            _ => {}
+        }
 
         let facts = Facts3::of(self.m.as_dmat3());
-        ui::section(ui, "Reading the picture");
-        let mut key: Vec<(Color, String)> = vec![
-            (pal::AXIS[0], format!("$A{e1}, A{e2}, A{e3}$ (red, green, blue arrows): where one step along each axis lands, the columns of $A$; the faint arrows are $e_1$, $e_2$, $e_3$ themselves")),
-            (INPUT, "the white dot $v$, and the white arrow $Av$: where the map sends it".to_string()),
-        ];
-        if self.second || self.by_inputs {
-            key.push((OTHER, "the grey dot $w$ and the grey arrow $Aw$; dim, where the sum $v + w$ lands".to_string()));
-        }
-        if self.by_inputs {
-            key.push((THIRD, "the sand-coloured dot $u$ and the arrow $Au$: a third input".to_string()));
-        }
-        if self.show_volume {
-            key.push((SOLID, "blue: the solid after the map (faint wire: before), with its volume".to_string()));
-            key.push((INSIDE_OUT, "pink instead: the map has turned space inside out, and the determinant is negative".to_string()));
-        }
-        if self.show_stretch {
-            key.extend(stretch::key(&self.stretch));
-        }
-        if self.show_eigen {
-            key.extend(eigen::key(&self.eigen));
-        }
-        if self.show_undo {
-            key.extend(undo::key(&self.undo));
-        }
-        let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
-        ui::key(ui, &entries);
-
-        ui::section(ui, "Words");
-        ui::term(ui, "Determinant:", "the volume the unit cube lands with, counted negative if space is turned inside out (as a mirror does: a right hand comes out a left hand). Every volume is scaled by it.");
-        ui::term(ui, "Rank:", "how many dimensions space keeps: 3, or 2 if it is squashed onto a plane, 1 if onto a line, 0 if onto a single point.");
-        ui::term(ui, "A direction $(a, b, c)$:", "the arrow from $0$ to that point, here always of length 1; \"the line along\" it is the line through $0$ and that point.");
-        if self.show_stretch {
-            stretch::words(ui);
-        }
-        if self.show_eigen {
-            eigen::words(ui);
-        }
-        if self.show_undo {
-            undo::words(ui);
-        }
-
         ui::section(ui, "What kind of map it is");
         ui::note(ui, &words::describe(&facts).text);
         let offs: Vec<f64> = KINDS3.iter().map(|k| k.off(facts.m)).collect();
@@ -1097,7 +1148,6 @@ impl Scene for LinearMap3 {
         if let Some(kind) = bench::kinds_list(ui, &rows, 3) {
             self.go_to(KINDS3[kind].nearest(facts.m).as_mat3());
         }
-        ui::note(ui, "\"Away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the nine differences. \"go\" takes it there.");
 
         ui::section(ui, "Numbers");
         ui::readout(ui, r"$\det A$ (volume scale)", format!("${}$", num(facts.det, 3)));
@@ -1125,9 +1175,13 @@ impl Scene for LinearMap3 {
                 }
             }
         };
-        landing(ui, "v", self.v.as_dvec3());
-        if self.second {
+        if shown[0] {
+            landing(ui, "v", self.v.as_dvec3());
+        }
+        if shown[1] {
             landing(ui, "w", self.w.as_dvec3());
+        }
+        if shown[0] && shown[1] {
             let (v, w) = (self.v.as_dvec3(), self.w.as_dvec3());
             let (av, aw) = (facts.m * v, facts.m * w);
             let between = |p: DVec3, q: DVec3| if p.length() * q.length() > 1e-12 { format!("{:.1}°", p.angle_between(q).to_degrees()) } else { "none".to_string() };
@@ -1168,6 +1222,76 @@ impl Scene for LinearMap3 {
             ui::equation(ui, &format!("S = {}", matrix(s)));
             ui::equation(ui, &format!("Q = {}", matrix(q)));
         }
+
+        // ----- from here on, reading matter -----
+        let [e1, e2, e3] = [0, 1, 2].map(|k| tint(pal::AXIS[k], &format!("e_{}", k + 1)));
+        ui::section(ui, "About this scene");
+        ui::note(ui, &format!(r"A $3 \times 3$ matrix $A$ moves every point of space. Its three columns say where: they are where the arrows ${e1}, {e2}, {e3}$ (one step along each axis) land, and every other point follows, since $(x, y, z) = x e_1 + y e_2 + z e_3$:"));
+        ui::equation(ui, &format!(r"A \begin{{bmatrix}} x \\ y \\ z \end{{bmatrix}} = x \, A{e1} + y \, A{e2} + z \, A{e3}"));
+        ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds nearest to it. Click such a tag to go to the nearest map of that kind. Drag the background to turn the view.");
+        ui::note(ui, "In the list of kinds, \"away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the nine differences. \"go\" takes it there.");
+
+        ui::section(ui, "What the controls do");
+        ui::note(ui, "Each control also says what it does when the pointer rests on it.");
+        ui::term(ui, "The matrix:", "each column is where one arrow lands: the first is $e_1$, the second $e_2$, the third $e_3$. Drag a number sideways, or click it and type. The buttons under it take the map to the identity, to a random matrix, to its inverse and to its transpose.");
+        bench::about(ui, &DRAGS);
+        for lock in &locks[1..] {
+            ui::term(ui, &format!("Keep {}:", lock.0), lock.1);
+        }
+        bench::about(ui, &[OPT_SNAP, OPT_INPUT, OPT_SECOND, OPT_REPEAT, OPT_VOLUME, OPT_SPLIT]);
+        ui::term(ui, "Replay and progress:", "the picture goes from space as it was (0) to space after the map (1), by one of three routes. The arrow tips can be dragged at 1.");
+        bench::about(ui, &routes);
+        bench::about(ui, &[OPT_STRETCH]);
+        stretch::about(ui);
+        bench::about(ui, &[OPT_EIGEN]);
+        eigen::about(ui);
+        bench::about(ui, &[OPT_UNDO]);
+        undo::about(ui);
+        bench::about(ui, &[OPT_PARTS]);
+        ui::term(ui, "Tidy the picture:", "the two sliders fade the grid on the floor, down to nothing at 0, and the faces of the solid, down to a wire frame; the boxes take away the names, the faint marks of what was there before the map, and what is written over the picture.");
+        bench::about(ui, &[OPT_BEFORE]);
+
+        ui::section(ui, "Reading the picture");
+        let mut key: Vec<(Color, String)> =
+            vec![(pal::AXIS[0], format!("$A{e1}, A{e2}, A{e3}$ (red, green, blue arrows): where one step along each axis lands, the columns of $A$; the faint arrows are $e_1$, $e_2$, $e_3$ themselves"))];
+        if shown[0] {
+            key.push((INPUT, "the white dot $v$, and the white arrow $Av$: where the map sends it".to_string()));
+        }
+        if shown[1] {
+            key.push((OTHER, "the grey dot $w$ and the grey arrow $Aw$; dim, where the sum $v + w$ lands".to_string()));
+        }
+        if shown[2] {
+            key.push((THIRD, "the sand-coloured dot $u$ and the arrow $Au$: a third input".to_string()));
+        }
+        if self.show_volume {
+            key.push((SOLID, "blue: the solid after the map (faint wire: before), with its volume".to_string()));
+            key.push((INSIDE_OUT, "pink instead: the map has turned space inside out, and the determinant is negative".to_string()));
+        }
+        if self.show_stretch {
+            key.extend(stretch::key(&self.stretch));
+        }
+        if self.show_eigen {
+            key.extend(eigen::key(&self.eigen));
+        }
+        if self.show_undo {
+            key.extend(undo::key(&self.undo));
+        }
+        let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
+        ui::key(ui, &entries);
+
+        ui::section(ui, "Words");
+        ui::term(ui, "Determinant:", "the volume the unit cube lands with, counted negative if space is turned inside out (as a mirror does: a right hand comes out a left hand). Every volume is scaled by it.");
+        ui::term(ui, "Rank:", "how many dimensions space keeps: 3, or 2 if it is squashed onto a plane, 1 if onto a line, 0 if onto a single point.");
+        ui::term(ui, "A direction $(a, b, c)$:", "the arrow from $0$ to that point, here always of length 1; \"the line along\" it is the line through $0$ and that point.");
+        if self.show_stretch {
+            stretch::words(ui);
+        }
+        if self.show_eigen {
+            eigen::words(ui);
+        }
+        if self.show_undo {
+            undo::words(ui);
+        }
         ui::see_also(
             ui,
             &[
@@ -1186,7 +1310,7 @@ impl Scene for LinearMap3 {
         let settled = self.morph >= 1.0 && self.glide.is_none();
         let mut room = Room::new(f);
         // what lies over the picture comes first: a click on a button is the button's
-        let under = self.overlay(f, &mut room, stage);
+        let under = if self.look.tags { self.overlay(f, &mut room, stage) } else { f.top_inset + 10.0 };
         let wpp = f.cam.world_per_px(Vec3::ZERO) * f.px;
         if wpp.is_finite() && wpp > 0.0 {
             self.wpp = wpp;
@@ -1200,7 +1324,7 @@ impl Scene for LinearMap3 {
             f.caption_px(before, "before: space as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
             f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
         }
-        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0 };
+        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, names: self.look.names };
         if self.show_volume {
             self.draw_shape(f, &mut cx);
         }
@@ -1219,7 +1343,11 @@ impl Scene for LinearMap3 {
         if let Some(m) = cx.wish.take() {
             self.set(m);
         }
-        bottom_caption(f, &["faint wire cube: the unit cube before the map", "drag the background to turn the view"], 12.0);
+        if self.look.names {
+            let wire = self.show_volume && self.shape == Shape::Cube && (self.split || self.look.before);
+            let said: &[&str] = if wire { &["faint wire cube: the unit cube before the map", "drag the background to turn the view"] } else { &["drag the background to turn the view"] };
+            bottom_caption(f, said, 12.0);
+        }
     }
 }
 

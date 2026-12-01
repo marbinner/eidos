@@ -72,14 +72,26 @@ const OWN: u8 = 4;
 /// How many points each curve of the ball is drawn with.
 const ROUND: usize = 72;
 
+/// The layer's own options: what each says, and what it does.
+const OPT_HANDLES: bench::Control = (
+    "drag the half-axes of the stretched ball",
+    r"Drag the tip of a purple half-axis: its length sets that $\sigma$, and its direction turns the three directions $Av_1$, $Av_2$, $Av_3$ land along as one rigid frame. $v_1$, $v_2$ and $v_3$ stay as they are, and the matrix follows.",
+);
+const OPT_CHART: bench::Control = (
+    "chart: the stretch round a great circle",
+    r"How long the arrows of length 1 land, going round the circle through $v_1$ and $v_3$: every stretch the map has, from $\sigma_3$ up to $\sigma_1$, is met on the way.",
+);
+
 pub fn controls(state: &mut State, ui: &mut egui::Ui) {
     ui.indent("stretch", |ui| {
-        ui::checkbox(ui, &mut state.handles, "drag the half-axes of the stretched ball");
-        if state.handles {
-            ui::note(ui, r"Drag the tip of a purple half-axis: its length sets that $\sigma$, and its direction turns the three directions $Av_1$, $Av_2$, $Av_3$ land along as one rigid frame. $v_1$, $v_2$ and $v_3$ stay as they are, and the matrix follows.");
-        }
-        ui::checkbox(ui, &mut state.chart, "chart: the stretch round the circle through $v_1$ and $v_3$");
+        bench::option(ui, &mut state.handles, OPT_HANDLES);
+        bench::option(ui, &mut state.chart, OPT_CHART);
     });
+}
+
+/// What the layer's options do, written out (for the foot of the panel).
+pub fn about(ui: &mut egui::Ui) {
+    bench::about(ui, &[OPT_HANDLES, OPT_CHART]);
 }
 
 pub fn key(state: &State) -> Vec<(Color, String)> {

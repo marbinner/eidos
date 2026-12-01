@@ -56,18 +56,28 @@ const OWN: u8 = 4;
 /// How many points the circle, and each curve of a chart, is drawn with.
 const POINTS: usize = 120;
 
+/// The layer's own options: what each says, and what it does.
+const OPT_HANDLES: bench::Control = (
+    "drag the half-axes of the ellipse",
+    r"Drag the tip of a half-axis: its length sets that $\sigma$, its direction turns both half-axes together, still at right angles. $v_1$ and $v_2$ stay, and the matrix follows.",
+);
+const OPT_CHART: bench::Control = ("chart: the stretch of every direction", r"For the arrow of length 1 at each angle, how long it lands. The curve's highest point is $\sigma_1$ and its lowest $\sigma_2$.");
+const OPT_TURN: bench::Control = (
+    "chart: the turn of every direction",
+    "For the arrow of length 1 at each angle, how far round the map turns it. Where the curve is at 0 the arrow stays on its own line: an eigenvector (and where it is at 180°, an eigenvector turned round). On a narrow screen there is room for one chart: the first.",
+);
+
 pub fn controls(state: &mut State, ui: &mut egui::Ui) {
     ui.indent("stretch", |ui| {
-        ui::checkbox(ui, &mut state.handles, "drag the half-axes of the ellipse");
-        if state.handles {
-            ui::note(ui, r"Drag the tip of a half-axis: its length sets that $\sigma$, its direction turns both half-axes together, still at right angles. $v_1$ and $v_2$ stay, and the matrix follows.");
-        }
-        ui::checkbox(ui, &mut state.chart, "chart: the stretch of every direction");
-        ui::checkbox(ui, &mut state.turn, "chart: the turn of every direction");
-        if state.chart && state.turn {
-            ui::note(ui, "(On a narrow screen there is room for one chart: the first.)");
-        }
+        bench::option(ui, &mut state.handles, OPT_HANDLES);
+        bench::option(ui, &mut state.chart, OPT_CHART);
+        bench::option(ui, &mut state.turn, OPT_TURN);
     });
+}
+
+/// What the layer's options do, written out (for the foot of the panel).
+pub fn about(ui: &mut egui::Ui) {
+    bench::about(ui, &[OPT_HANDLES, OPT_CHART, OPT_TURN]);
 }
 
 pub fn key(state: &State) -> Vec<(Color, String)> {

@@ -55,8 +55,8 @@ as does every multiple of it: space is squashed onto the plane of the first two 
 - The blue box is where the unit cube (the faint wire) lands, with its volume; pink when $\det A$ is negative.
 - The white dot is $v$, the arrow $Av$.
 - The line over the picture says what the map does; the tags under it, what it keeps, the kinds it is of and the kinds nearest to it. Click one to go there.
-- The buttons show layers: stretch (purple), eigenvectors (orange: dashed lines, and a sheet for a plane the map keeps) and undo (cyan: the input that lands on a target $b$).
+- The buttons marked "show" turn layers on: stretch (purple), eigenvectors (orange: dashed lines, and a sheet for a plane the map keeps) and undo (cyan: the input that lands on a target $b$).
 
-> Try first pressing "the identity", choosing "lengths" under "While you drag, keep", and dragging an arrow tip: every map you make is a rotation, the dashed orange line its axis.
+> Try first pressing "the identity", choosing "lengths" under "While dragging, keep", and dragging an arrow tip: every map you make is a rotation, the dashed orange line its axis.
 
 see: linmap2, det, rotations, subspaces

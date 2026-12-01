@@ -58,6 +58,14 @@ pub trait Scene {
     fn take_view(&mut self) -> Option<View> {
         None
     }
+
+    /// How strongly the renderer's own grid (the floor of a view of space, the squared
+    /// paper of a flat one) is drawn just now, as a share of the look in force: for a
+    /// scene with a control of its own for it. Asked every frame; 1 leaves the look as
+    /// it is, 0 hides the grid.
+    fn grid_strength(&self) -> f32 {
+        1.0
+    }
 }
 
 /// A scene's entry in the catalogue. Scenes are constructed only when first shown.
