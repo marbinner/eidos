@@ -315,7 +315,8 @@ const OPT_INPUT: bench::Control = ("an input $v$, and where it lands", "The whit
 const OPT_SECOND: bench::Control =
     ("a second input $w$, and the sum $v + w$", "A second arrow to try the map on, and where the sum of the two lands: at the sum of where the two land, as for every linear map.");
 const OPT_REPEAT: bench::Control = ("repeat: $Av$, $A^2v$, $A^3v$, ...", "The map applied to $v$ again and again: each dot is where the map sends the one before it.");
-const OPT_VOLUME: bench::Control = ("a solid and its volume", r"A solid before the map (the faint wire) and after it, with the volume it lands with: the volume it had, times $\det A$.");
+const OPT_VOLUME: bench::Control =
+    ("a solid and its volume", r"A solid before the map (the faint wire) and after it, with the volume it lands with: the volume it had, times $\det A$. The slider beside it makes its faces more see-through, down to a wire frame.");
 const OPT_SPLIT: bench::Control = (
     "before and after side by side",
     "Space as it was on the left and where the map sends it on the right (one above the other in an upright window), instead of both in one place.",
@@ -331,6 +332,7 @@ const OPT_UNDO: bench::Control = (
     "Which inputs land where: the arrows that land on $e_1$, $e_2$ and $e_3$, the input that lands on a target and, when the map squashes space, the inputs it can no longer tell apart.",
 );
 const OPT_PARTS: bench::Control = ("parts: the map as simpler maps", "Among the numbers further down: the map as a sum of a symmetric and a skew-symmetric part, and as a stretch followed by a map that keeps lengths.");
+const OPT_FLOOR: bench::Control = ("grid on the floor", "The squared floor under everything. The slider beside it makes it fainter.");
 const OPT_NAMES: bench::Control = ("names of the arrows and points", "");
 const OPT_BEFORE: bench::Control =
     ("faint marks of what was there before", "With both spaces in one place: the arrows $e_1$, $e_2$, $e_3$ and the solid as they were before the map, faint.");
@@ -339,9 +341,10 @@ const OPT_TAGS: bench::Control = ("the sentence and tags over the picture", "");
 /// How much of the picture's furniture is drawn: for a visitor who wants a barer picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Look {
-    /// How strong the grid on the floor is, and how solid the solid: from 0 (the grid
-    /// not drawn; the solid a wire frame) to 1.
+    /// The grid on the floor: whether it is drawn, and how strongly, from faint to 1.
+    floor_on: bool,
     floor: f32,
+    /// How solid the solid is: from a wire frame (0) to 1.
     solid: f32,
     /// The names of the arrows and points; the faint marks of what was there before
     /// the map; the sentence and the tags over the picture.
@@ -351,9 +354,9 @@ struct Look {
 }
 
 impl Look {
-    const FULL: Look = Look { floor: 1.0, solid: 1.0, names: true, before: true, tags: true };
-    /// The map's own marks and little else.
-    const BARE: Look = Look { floor: 0.0, solid: 0.5, names: false, before: false, tags: false };
+    const FULL: Look = Look { floor_on: true, floor: 1.0, solid: 1.0, names: true, before: true, tags: true };
+    /// The map's own marks and nothing else.
+    const BARE: Look = Look { floor_on: false, floor: 1.0, solid: 1.0, names: false, before: false, tags: false };
 }
 
 /// The map at `t` of the way (0 to 1) along a route from the identity to `m`, and
@@ -846,18 +849,27 @@ impl LinearMap3 {
         let mut near: Vec<(Kind3, f64)> = KINDS3.iter().filter(|k| !facts.is(**k)).map(|k| (*k, k.off(facts.m))).collect();
         near.sort_by(|p, q| p.1.total_cmp(&q.1));
         let nearest: Vec<Chip> = near.iter().take(3).map(|(k, off)| Chip { kind: Some(k.index()), text: format!("{} ${}$", words::name(*k), bench::away(*off)), lit: false }).collect();
-        let show = [("volume", self.show_volume), ("stretch", self.show_stretch), ("eigenvectors", self.show_eigen), ("undo", self.show_undo), ("repeat", self.show_repeat), ("side by side", self.split)];
+        let show = [
+            ("floor grid", self.look.floor_on),
+            ("volume", self.show_volume),
+            ("stretch", self.show_stretch),
+            ("eigenvectors", self.show_eigen),
+            ("undo", self.show_undo),
+            ("repeat", self.show_repeat),
+            ("side by side", self.split),
+        ];
         let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show });
         if let Some(kind) = clicked.go {
             self.go_to(KINDS3[kind].nearest(facts.m).as_mat3());
         }
         match clicked.show {
-            Some(0) => self.show_volume ^= true,
-            Some(1) => self.show_stretch ^= true,
-            Some(2) => self.show_eigen ^= true,
-            Some(3) => self.show_undo ^= true,
-            Some(4) => self.show_repeat ^= true,
-            Some(5) => self.set_split(!self.split),
+            Some(0) => self.look.floor_on ^= true,
+            Some(1) => self.show_volume ^= true,
+            Some(2) => self.show_stretch ^= true,
+            Some(3) => self.show_eigen ^= true,
+            Some(4) => self.show_undo ^= true,
+            Some(5) => self.show_repeat ^= true,
+            Some(6) => self.set_split(!self.split),
             _ => {}
         }
         clicked.bottom
@@ -1032,7 +1044,11 @@ impl Scene for LinearMap3 {
     }
 
     fn grid_strength(&self) -> f32 {
-        self.look.floor
+        if self.look.floor_on {
+            self.look.floor
+        } else {
+            0.0
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
@@ -1080,7 +1096,19 @@ impl Scene for LinearMap3 {
             bench::option(ui, &mut self.snap, OPT_SNAP);
         }
 
-        ui::section(ui, "Inputs");
+        // every thing on the picture, each with a switch of its own
+        ui::section(ui, "On the picture");
+        bench::fade(ui, &mut self.look.floor_on, &mut self.look.floor, OPT_FLOOR);
+        bench::fade(ui, &mut self.show_volume, &mut self.look.solid, OPT_VOLUME);
+        if self.show_volume {
+            let mut k = SHAPES.iter().position(|s| *s == self.shape).unwrap_or(0);
+            if ui::choice(ui, &SHAPES.map(Shape::name), &mut k) {
+                self.shape = SHAPES[k];
+            }
+        }
+        bench::option(ui, &mut self.look.names, OPT_NAMES);
+        bench::option(ui, &mut self.look.before, OPT_BEFORE);
+        bench::option(ui, &mut self.look.tags, OPT_TAGS);
         // (while the map is set by where u, v and w land, all three are shown)
         let shown = [self.show_v || self.by_inputs, self.second || self.by_inputs, self.by_inputs];
         let (mut v, mut second) = (shown[0], shown[1]);
@@ -1090,27 +1118,17 @@ impl Scene for LinearMap3 {
             (self.show_v, self.second) = (v, second);
         }
         bench::option(ui, &mut self.show_repeat, OPT_REPEAT);
-        bench::option(ui, &mut self.show_volume, OPT_VOLUME);
-        if self.show_volume {
-            let mut k = SHAPES.iter().position(|s| *s == self.shape).unwrap_or(0);
-            if ui::choice(ui, &SHAPES.map(Shape::name), &mut k) {
-                self.shape = SHAPES[k];
+        match ui::buttons(ui, &["everything", "a bare picture"]) {
+            Some(0) => {
+                self.look = Look::FULL;
+                self.show_v = true;
             }
-        }
-
-        ui::section(ui, "Before and after");
-        let mut split = self.split;
-        bench::option(ui, &mut split, OPT_SPLIT);
-        self.set_split(split);
-        if ui.button("replay").clicked() {
-            self.replay();
-        }
-        ui::slider(ui, "progress", &mut self.morph, 0.0..=1.0);
-        let routes = ROUTES.map(|r| (r.name(), r.note()));
-        let mut k = ROUTES.iter().position(|r| *r == self.route).unwrap_or(0);
-        if bench::choice(ui, &routes, &mut k) {
-            self.route = ROUTES[k];
-            self.replay();
+            Some(1) => {
+                // (the map's own arrows and nothing else: v goes too, unless it is a handle)
+                self.look = Look::BARE;
+                (self.show_v, self.second, self.show_repeat, self.show_volume) = (false, false, false, false);
+            }
+            _ => {}
         }
 
         ui::section(ui, "Layers");
@@ -1128,16 +1146,19 @@ impl Scene for LinearMap3 {
         }
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
-        ui::section(ui, "Tidy the picture");
-        ui::slider(ui, "grid on the floor", &mut self.look.floor, 0.0..=1.0);
-        ui::slider(ui, "how solid the solid is", &mut self.look.solid, 0.0..=1.0);
-        bench::option(ui, &mut self.look.names, OPT_NAMES);
-        bench::option(ui, &mut self.look.before, OPT_BEFORE);
-        bench::option(ui, &mut self.look.tags, OPT_TAGS);
-        match ui::buttons(ui, &["everything", "a bare picture"]) {
-            Some(0) => self.look = Look::FULL,
-            Some(1) => self.look = Look::BARE,
-            _ => {}
+        ui::section(ui, "Before and after");
+        let mut split = self.split;
+        bench::option(ui, &mut split, OPT_SPLIT);
+        self.set_split(split);
+        if ui.button("replay").clicked() {
+            self.replay();
+        }
+        ui::slider(ui, "progress", &mut self.morph, 0.0..=1.0);
+        let routes = ROUTES.map(|r| (r.name(), r.note()));
+        let mut k = ROUTES.iter().position(|r| *r == self.route).unwrap_or(0);
+        if bench::choice(ui, &routes, &mut k) {
+            self.route = ROUTES[k];
+            self.replay();
         }
 
         let facts = Facts3::of(self.m.as_dmat3());
@@ -1248,8 +1269,8 @@ impl Scene for LinearMap3 {
         bench::about(ui, &[OPT_UNDO]);
         undo::about(ui);
         bench::about(ui, &[OPT_PARTS]);
-        ui::term(ui, "Tidy the picture:", "the two sliders fade the grid on the floor, down to nothing at 0, and the faces of the solid, down to a wire frame; the boxes take away the names, the faint marks of what was there before the map, and what is written over the picture.");
-        bench::about(ui, &[OPT_BEFORE]);
+        ui::term(ui, "On the picture:", "every thing drawn has a switch of its own; the grid on the floor and the solid have a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
+        bench::about(ui, &[OPT_FLOOR, OPT_BEFORE]);
 
         ui::section(ui, "Reading the picture");
         let mut key: Vec<(Color, String)> =

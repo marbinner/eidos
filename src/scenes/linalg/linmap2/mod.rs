@@ -329,7 +329,9 @@ const OPT_UNDO: bench::Control = (
     r"Which inputs land where: the arrows that land on $\hat\imath$ and $\hat\jmath$, the input that lands on a target and, when the map squashes the plane, the inputs it can no longer tell apart.",
 );
 const OPT_PARTS: bench::Control = ("parts: the map as simpler maps", "Among the numbers further down: the map as a sum of a symmetric and a skew-symmetric part, and as a stretch followed by a turn.");
-const OPT_NUMBERS: bench::Control = ("numbers along the axes", "");
+const OPT_PAPER: bench::Control = ("grid before the map", "The squared paper: the plane's own square grid, as it was before the map. The slider beside it makes it fainter.");
+const OPT_GRID: bench::Control = ("grid after the map", "The blue grid: where the map sends the square grid. The slider beside it makes it fainter.");
+const OPT_NUMBERS: bench::Control = ("the two axes and their numbers", "");
 const OPT_NAMES: bench::Control = ("names of the arrows and points", "");
 const OPT_BEFORE: bench::Control =
     ("faint marks of what was there before", r"With both planes on top of each other: the arrows $\hat\imath$ and $\hat\jmath$ and the shape as they were before the map, faint.");
@@ -338,12 +340,16 @@ const OPT_TAGS: bench::Control = ("the sentence and tags over the picture", "");
 /// How much of the picture's furniture is drawn: for a visitor who wants a barer picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Look {
-    /// How strong the square grid after the map is, and the squared paper under
-    /// everything: from 0 (not drawn) to 1.
+    /// The square grid after the map, and the squared paper under everything (the
+    /// grid as it was before the map): whether each is drawn, and how strongly, from
+    /// faint to 1.
+    grid_on: bool,
     grid: f32,
+    paper_on: bool,
     paper: f32,
-    /// The numbers along the axes; the names of the arrows and points; the faint marks
-    /// of what was there before the map; the sentence and the tags over the picture.
+    /// The two axes with the numbers along them; the names of the arrows and points;
+    /// the faint marks of what was there before the map; the sentence and the tags
+    /// over the picture.
     numbers: bool,
     names: bool,
     before: bool,
@@ -351,9 +357,26 @@ struct Look {
 }
 
 impl Look {
-    const FULL: Look = Look { grid: 1.0, paper: 1.0, numbers: true, names: true, before: true, tags: true };
-    /// The map's own marks and little else.
-    const BARE: Look = Look { grid: 0.35, paper: 0.0, numbers: false, names: false, before: false, tags: false };
+    const FULL: Look = Look { grid_on: true, grid: 1.0, paper_on: true, paper: 1.0, numbers: true, names: true, before: true, tags: true };
+    /// The map's own marks and nothing else.
+    const BARE: Look = Look { grid_on: false, grid: 1.0, paper_on: false, paper: 1.0, numbers: false, names: false, before: false, tags: false };
+
+    /// How strongly the grid after the map is drawn (0: not at all), and the squared paper.
+    fn grid_strength(&self) -> f32 {
+        if self.grid_on {
+            self.grid
+        } else {
+            0.0
+        }
+    }
+
+    fn paper_strength(&self) -> f32 {
+        if self.paper_on {
+            self.paper
+        } else {
+            0.0
+        }
+    }
 }
 
 /// An angle brought to between −π and π.
@@ -822,18 +845,29 @@ impl LinearMap2 {
         let mut near: Vec<(Kind2, f64)> = KINDS2.iter().filter(|k| !facts.is(**k)).map(|k| (*k, k.off(facts.m))).collect();
         near.sort_by(|p, q| p.1.total_cmp(&q.1));
         let nearest: Vec<Chip> = near.iter().take(3).map(|(k, off)| Chip { kind: Some(k.index()), text: format!("{} ${}$", words::name(*k), bench::away(*off)), lit: false }).collect();
-        let show = [("area", self.show_area), ("stretch", self.show_stretch), ("eigenvectors", self.show_eigen), ("undo", self.show_undo), ("repeat", self.show_repeat), ("side by side", self.split)];
+        let show = [
+            ("grid before", self.look.paper_on),
+            ("grid after", self.look.grid_on),
+            ("area", self.show_area),
+            ("stretch", self.show_stretch),
+            ("eigenvectors", self.show_eigen),
+            ("undo", self.show_undo),
+            ("repeat", self.show_repeat),
+            ("side by side", self.split),
+        ];
         let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show });
         if let Some(kind) = clicked.go {
             self.go_to(KINDS2[kind].nearest(facts.m).as_mat2());
         }
         match clicked.show {
-            Some(0) => self.show_area ^= true,
-            Some(1) => self.show_stretch ^= true,
-            Some(2) => self.show_eigen ^= true,
-            Some(3) => self.show_undo ^= true,
-            Some(4) => self.show_repeat ^= true,
-            Some(5) => self.set_split(!self.split),
+            Some(0) => self.look.paper_on ^= true,
+            Some(1) => self.look.grid_on ^= true,
+            Some(2) => self.show_area ^= true,
+            Some(3) => self.show_stretch ^= true,
+            Some(4) => self.show_eigen ^= true,
+            Some(5) => self.show_undo ^= true,
+            Some(6) => self.show_repeat ^= true,
+            Some(7) => self.set_split(!self.split),
             _ => {}
         }
         (clicked.bottom, clicked.taken)
@@ -1054,7 +1088,14 @@ impl Scene for LinearMap2 {
         }
         bench::option(ui, &mut self.snap, OPT_SNAP);
 
-        ui::section(ui, "Inputs");
+        // every thing on the picture, each with a switch of its own
+        ui::section(ui, "On the picture");
+        bench::fade(ui, &mut self.look.paper_on, &mut self.look.paper, OPT_PAPER);
+        bench::fade(ui, &mut self.look.grid_on, &mut self.look.grid, OPT_GRID);
+        bench::option(ui, &mut self.look.numbers, OPT_NUMBERS);
+        bench::option(ui, &mut self.look.names, OPT_NAMES);
+        bench::option(ui, &mut self.look.before, OPT_BEFORE);
+        bench::option(ui, &mut self.look.tags, OPT_TAGS);
         // (while the map is set by where v and w land, both are shown)
         let mut v = self.show_v || self.by_inputs;
         bench::option(ui, &mut v, OPT_INPUT);
@@ -1071,20 +1112,17 @@ impl Scene for LinearMap2 {
                 self.shape = SHAPES[k];
             }
         }
-
-        ui::section(ui, "Before and after");
-        let mut split = self.split;
-        bench::option(ui, &mut split, OPT_SPLIT);
-        self.set_split(split);
-        if ui.button("replay").clicked() {
-            self.replay();
-        }
-        ui::slider(ui, "progress", &mut self.morph, 0.0..=1.0);
-        let routes = ROUTES.map(|r| (r.name(), r.note()));
-        let mut k = ROUTES.iter().position(|r| *r == self.route).unwrap_or(0);
-        if bench::choice(ui, &routes, &mut k) {
-            self.route = ROUTES[k];
-            self.replay();
+        match ui::buttons(ui, &["everything", "a bare picture"]) {
+            Some(0) => {
+                self.look = Look::FULL;
+                self.show_v = true;
+            }
+            Some(1) => {
+                // (the map's own arrows and nothing else: v goes too, unless it is a handle)
+                self.look = Look::BARE;
+                (self.show_v, self.second, self.show_repeat, self.show_area) = (false, self.by_inputs, false, false);
+            }
+            _ => {}
         }
 
         ui::section(ui, "Layers");
@@ -1102,17 +1140,19 @@ impl Scene for LinearMap2 {
         }
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
-        ui::section(ui, "Tidy the picture");
-        ui::slider(ui, "grid after the map", &mut self.look.grid, 0.0..=1.0);
-        ui::slider(ui, "squared paper", &mut self.look.paper, 0.0..=1.0);
-        bench::option(ui, &mut self.look.numbers, OPT_NUMBERS);
-        bench::option(ui, &mut self.look.names, OPT_NAMES);
-        bench::option(ui, &mut self.look.before, OPT_BEFORE);
-        bench::option(ui, &mut self.look.tags, OPT_TAGS);
-        match ui::buttons(ui, &["everything", "a bare picture"]) {
-            Some(0) => self.look = Look::FULL,
-            Some(1) => self.look = Look::BARE,
-            _ => {}
+        ui::section(ui, "Before and after");
+        let mut split = self.split;
+        bench::option(ui, &mut split, OPT_SPLIT);
+        self.set_split(split);
+        if ui.button("replay").clicked() {
+            self.replay();
+        }
+        ui::slider(ui, "progress", &mut self.morph, 0.0..=1.0);
+        let routes = ROUTES.map(|r| (r.name(), r.note()));
+        let mut k = ROUTES.iter().position(|r| *r == self.route).unwrap_or(0);
+        if bench::choice(ui, &routes, &mut k) {
+            self.route = ROUTES[k];
+            self.replay();
         }
 
         let facts = Facts2::of(self.m.as_dmat2());
@@ -1212,12 +1252,12 @@ impl Scene for LinearMap2 {
         bench::about(ui, &[OPT_UNDO]);
         undo::about(ui);
         bench::about(ui, &[OPT_PARTS]);
-        ui::term(ui, "Tidy the picture:", "the two sliders fade the blue grid and the squared paper, down to nothing at 0; the boxes take away the numbers along the axes, the names, the faint marks of what was there before the map, and what is written over the picture.");
-        bench::about(ui, &[OPT_BEFORE]);
+        ui::term(ui, "On the picture:", "every thing drawn has a switch of its own, and the two grids a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
+        bench::about(ui, &[OPT_PAPER, OPT_GRID, OPT_BEFORE]);
 
         ui::section(ui, "Reading the picture");
         let mut key: Vec<(Color, String)> = Vec::new();
-        if self.look.grid > 0.0 {
+        if self.look.grid_on {
             key.push((GRID, "blue grid: the square grid, after the map".to_string()));
         }
         key.push((FIRST, r"$A\hat\imath$: where $\hat\imath = (1, 0)$ lands, the first column of $A$ (the faint arrow is $\hat\imath$ itself)".to_string()));
@@ -1304,9 +1344,9 @@ impl Scene for LinearMap2 {
             self.wpp = lay.wpp;
         }
 
-        lay.inp.graph_paper(f, lay.wpp, self.look.paper);
+        lay.inp.graph_paper(f, lay.wpp, self.look.paper_strength(), self.look.numbers);
         if lay.split {
-            lay.out.graph_paper(f, lay.wpp, self.look.paper);
+            lay.out.graph_paper(f, lay.wpp, self.look.paper_strength(), self.look.numbers);
             // the edge between the two planes, and which is which
             let (lo, hi) = f.cam.flat_bounds();
             let mid = (lo + hi) * 0.5;
@@ -1318,7 +1358,7 @@ impl Scene for LinearMap2 {
             f.caption_px(before, "before: the plane as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
             f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
         }
-        warped_grid(f, &lay.out, a, GRID, self.look.grid);
+        warped_grid(f, &lay.out, a, GRID, self.look.grid_strength());
 
         let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, chart_boxes: Vec::new(), names: self.look.names };
         if self.show_area {
@@ -1349,7 +1389,7 @@ impl Scene for LinearMap2 {
         if let Some(m) = cx.wish.take() {
             self.set(m);
         }
-        if !cx.lay.split && self.look.names && self.look.grid > 0.0 {
+        if !cx.lay.split && self.look.names && self.look.grid_on {
             bottom_caption(f, &["blue grid: the square grid, after the map"], 12.0);
         }
     }

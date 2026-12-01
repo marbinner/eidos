@@ -229,3 +229,15 @@ pub fn about(ui: &mut egui::Ui, controls: &[Control]) {
         ui::term(ui, &format!("{label}:"), does);
     }
 }
+
+/// A switch for something on the picture that can also be made fainter: its checkbox,
+/// and beside it, while it is on, a short slider from faint to full strength.
+pub fn fade(ui: &mut egui::Ui, on: &mut bool, strength: &mut f32, control: Control) {
+    ui.horizontal(|ui| {
+        option(ui, on, control);
+        if *on {
+            ui.spacing_mut().slider_width = 64.0;
+            ui.add(egui::Slider::new(strength, 0.15..=1.0).show_value(false));
+        }
+    });
+}

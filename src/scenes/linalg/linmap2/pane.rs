@@ -268,10 +268,11 @@ impl Pane {
 
     /// The square grid, faint, with the two axes a little stronger: what the renderer
     /// draws for other flat scenes, drawn here because a plane may be only half the
-    /// picture, at `strength` (1 its usual self, 0 not at all). (Its numbers are
-    /// [`Pane::graph_numbers`], written last.)
-    pub fn graph_paper(&self, f: &mut Frame, wpp: f32, strength: f32) {
-        if !(wpp.is_finite() && wpp > 0.0 && strength > 0.0) {
+    /// picture. The grid is drawn at `strength` (1 its usual self, 0 not at all), and
+    /// the two axes with it, or at their full strength if `axes` asks for them whatever
+    /// the grid. (The numbers along them are [`Pane::graph_numbers`], written last.)
+    pub fn graph_paper(&self, f: &mut Frame, wpp: f32, strength: f32, axes: bool) {
+        if !(wpp.is_finite() && wpp > 0.0) || !(strength > 0.0 || axes) {
             return;
         }
         let ink = Color::hex(0xA9B8D8);
@@ -282,13 +283,19 @@ impl Pane {
             let last = ((hi / step).floor() as i64).min(first + 400);
             (first..=last).map(move |k| k as f32 * step)
         };
+        // (an axis: wider, and stronger; the other lines only as strong as the grid is)
+        let look = |at: f32| if at == 0.0 { (1.3, 0.42 * if axes { 1.0 } else { strength }) } else { (1.0, 0.16 * strength) };
         for x in lines(self.min.x, self.max.x) {
-            let (w, a) = if x == 0.0 { (1.3, 0.42) } else { (1.0, 0.16) };
-            self.line(f, Vec2::new(x, self.min.y), Vec2::new(x, self.max.y), w, ink.a(a * strength));
+            let (w, a) = look(x);
+            if a > 0.0 {
+                self.line(f, Vec2::new(x, self.min.y), Vec2::new(x, self.max.y), w, ink.a(a));
+            }
         }
         for y in lines(self.min.y, self.max.y) {
-            let (w, a) = if y == 0.0 { (1.3, 0.42) } else { (1.0, 0.16) };
-            self.line(f, Vec2::new(self.min.x, y), Vec2::new(self.max.x, y), w, ink.a(a * strength));
+            let (w, a) = look(y);
+            if a > 0.0 {
+                self.line(f, Vec2::new(self.min.x, y), Vec2::new(self.max.x, y), w, ink.a(a));
+            }
         }
     }
 
