@@ -324,3 +324,30 @@ pub fn plaque_rows(f: &mut Frame, room: &mut Room, corner: Vec2, width: f32, hea
     }
     height
 }
+
+/// The heading of a part of the panel that can be folded away: a click on it hides
+/// what is under it, and another brings it back (open to begin with, and remembered
+/// while the app runs). Says whether the part is open: the panel lays it out only then.
+pub fn fold(ui: &mut egui::Ui, title: &str) -> bool {
+    ui.add_space(8.0);
+    crate::typeset::seen(title);
+    let id = ui.scope_id().with(("a folding part of the bench's panel", title));
+    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(true);
+    // (room on the left for the mark that says which way it is)
+    let text = egui::RichText::new(format!("     {}", title.to_uppercase())).size(10.5).strong().color(pal::MUTED.egui());
+    let response = ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let middle = egui::pos2(response.rect.left() + 5.5, response.rect.center().y);
+    let reach = 3.6;
+    let corners = if open {
+        vec![middle + egui::vec2(-reach, -0.6 * reach), middle + egui::vec2(reach, -0.6 * reach), middle + egui::vec2(0.0, 0.8 * reach)]
+    } else {
+        vec![middle + egui::vec2(-0.6 * reach, -reach), middle + egui::vec2(0.8 * reach, 0.0), middle + egui::vec2(-0.6 * reach, reach)]
+    };
+    let ink = if response.hovered() { pal::TEXT } else { pal::MUTED };
+    ui.painter().add(egui::Shape::convex_polygon(corners, ink.egui(), egui::Stroke::NONE));
+    if response.clicked() {
+        open = !open;
+        ui.data_mut(|d| d.insert_temp(id, open));
+    }
+    open
+}

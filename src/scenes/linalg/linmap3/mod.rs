@@ -1284,7 +1284,11 @@ impl Scene for LinearMap3 {
             bench::option(ui, &mut self.snap, OPT_SNAP);
         }
 
-        ui::section(ui, "Take a multiple of a matrix off");
+        // (what several parts of the panel below go by)
+        let facts = Facts3::of(self.m.as_dmat3());
+        let shown = [self.show_v || self.by_inputs, self.second || self.by_inputs, self.by_inputs];
+        let [e1, e2, e3] = [0, 1, 2].map(|k| tint(pal::AXIS[k], &format!("e_{}", k + 1)));
+        if bench::fold(ui, "Take a multiple of a matrix off") {
         bench::option(ui, &mut self.shift.on, shift::OPT_SHIFT);
         if self.shift.on {
             let names: Vec<&str> = shift::SPECIAL3.iter().map(|s| s.0).collect();
@@ -1321,7 +1325,8 @@ impl Scene for LinearMap3 {
         }
 
         // every thing on the picture, each with a switch of its own
-        ui::section(ui, "On the picture");
+        }
+        if bench::fold(ui, "On the picture") {
         bench::fade(ui, &mut self.look.floor_on, &mut self.look.floor, OPT_FLOOR);
         bench::fade(ui, &mut self.show_volume, &mut self.look.solid, OPT_VOLUME);
         if self.show_volume {
@@ -1337,7 +1342,6 @@ impl Scene for LinearMap3 {
         bench::option(ui, &mut split, OPT_SPLIT);
         self.set_split(split);
         // (while the map is set by where u, v and w land, all three are shown)
-        let shown = [self.show_v || self.by_inputs, self.second || self.by_inputs, self.by_inputs];
         let (mut v, mut second) = (shown[0], shown[1]);
         bench::option(ui, &mut v, OPT_INPUT);
         bench::option(ui, &mut second, OPT_SECOND);
@@ -1358,7 +1362,8 @@ impl Scene for LinearMap3 {
             _ => {}
         }
 
-        ui::section(ui, "Layers");
+        }
+        if bench::fold(ui, "Layers") {
         bench::option(ui, &mut self.show_stretch, OPT_STRETCH);
         if self.show_stretch {
             stretch::controls(&mut self.stretch, ui);
@@ -1373,11 +1378,13 @@ impl Scene for LinearMap3 {
         }
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
-        ui::section(ui, "Theorems");
+        }
+        if bench::fold(ui, "Theorems") {
         theorems::controls(&mut self.theorems, ui);
 
         // the map taken apart into simpler maps, and put together again a factor at a time
-        ui::section(ui, "Take it apart");
+        }
+        if bench::fold(ui, "Take it apart") {
         let groups: Vec<(&str, Vec<&str>)> = steps::GROUPS.iter().map(|(heading, routes)| (*heading, routes.iter().map(|r| r.name()).collect())).collect();
         if let Some((g, e)) = bench::dropdown(ui, "routes", self.route.name(), &groups) {
             self.route = steps::GROUPS[g].1[e];
@@ -1431,8 +1438,8 @@ impl Scene for LinearMap3 {
             }
         }
 
-        let facts = Facts3::of(self.m.as_dmat3());
-        ui::section(ui, "What kind of map it is");
+        }
+        if bench::fold(ui, "What kind of map it is") {
         ui::note(ui, &words::describe(&facts).text);
         let offs: Vec<f64> = KINDS3.iter().map(|k| k.off(facts.m)).collect();
         let rows: Vec<(&str, &str, bool, f64)> = KINDS3.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
@@ -1440,7 +1447,8 @@ impl Scene for LinearMap3 {
             self.go_to(KINDS3[kind].nearest(facts.m).as_mat3());
         }
 
-        ui::section(ui, "Numbers");
+        }
+        if bench::fold(ui, "Numbers") {
         ui::readout(ui, r"$\det A$ (volume scale)", format!("${}$", num(facts.det, 3)));
         ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
         ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
@@ -1515,16 +1523,17 @@ impl Scene for LinearMap3 {
         }
         theorems::numbers(&self.theorems, ui, &facts, self.v.as_dvec3());
 
+        }
         // ----- from here on, reading matter -----
-        let [e1, e2, e3] = [0, 1, 2].map(|k| tint(pal::AXIS[k], &format!("e_{}", k + 1)));
-        ui::section(ui, "About this scene");
+        if bench::fold(ui, "About this scene") {
         ui::note(ui, &format!(r"A $3 \times 3$ matrix $A$ moves every point of space. Its three columns say where: they are where the arrows ${e1}, {e2}, {e3}$ (one step along each axis) land, and every other point follows, since $(x, y, z) = x e_1 + y e_2 + z e_3$:"));
         ui::equation(ui, &format!(r"A \begin{{bmatrix}} x \\ y \\ z \end{{bmatrix}} = x \, A{e1} + y \, A{e2} + z \, A{e3}"));
         ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds nearest to it. Click such a tag to go to the nearest map of that kind. Drag the background to turn the view.");
         ui::note(ui, "In the list of kinds, \"away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the nine differences. \"go\" takes it there.");
 
-        ui::section(ui, "What the controls do");
-        ui::note(ui, "Each control also says what it does when the pointer rests on it.");
+        }
+        if bench::fold(ui, "What the controls do") {
+        ui::note(ui, "Each control also says what it does when the pointer rests on it. A click on a heading with a small triangle before it folds that part of the panel away, and another brings it back.");
         ui::term(ui, "The matrix:", "each column is where one arrow lands: the first is $e_1$, the second $e_2$, the third $e_3$. Drag a number sideways, or click it and type. The buttons under it take the map to the identity and to a random matrix.");
         ui::term(ui, "The two lists:", "the first holds matrices worth knowing, by name: choose one and the map goes to it. The second holds things to do to the matrix as it stands (its transpose, its inverse, its square, and so on): choose one and the map goes to the result. Where there is no result (no inverse of a map that squashes space), nothing happens.");
         ui::term(ui, "Undo and redo:", "back to the map as it was before the last change, and on again.");
@@ -1555,7 +1564,8 @@ impl Scene for LinearMap3 {
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own; the grid on the floor and the solid have a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
         bench::about(ui, &[OPT_FLOOR, OPT_BEFORE]);
 
-        ui::section(ui, "Reading the picture");
+        }
+        if bench::fold(ui, "Reading the picture") {
         let mut key: Vec<(Color, String)> =
             vec![(pal::AXIS[0], format!("$A{e1}, A{e2}, A{e3}$ (red, green, blue arrows): where one step along each axis lands, the columns of $A$; the faint arrows are $e_1$, $e_2$, $e_3$ themselves"))];
         if shown[0] {
@@ -1587,7 +1597,8 @@ impl Scene for LinearMap3 {
         let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
         ui::key(ui, &entries);
 
-        ui::section(ui, "Words");
+        }
+        if bench::fold(ui, "Words") {
         ui::term(ui, "Determinant:", "the volume the unit cube lands with, counted negative if space is turned inside out (as a mirror does: a right hand comes out a left hand). Every volume is scaled by it.");
         ui::term(ui, "Rank:", "how many dimensions space keeps: 3, or 2 if it is squashed onto a plane, 1 if onto a line, 0 if onto a single point.");
         ui::term(ui, "A direction $(a, b, c)$:", "the arrow from $0$ to that point, here always of length 1; \"the line along\" it is the line through $0$ and that point.");
@@ -1601,6 +1612,7 @@ impl Scene for LinearMap3 {
             undo::words(ui);
         }
         theorems::words(&self.theorems, ui);
+        }
         ui::see_also(
             ui,
             &[

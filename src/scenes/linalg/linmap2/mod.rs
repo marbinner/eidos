@@ -1281,7 +1281,11 @@ impl Scene for LinearMap2 {
         }
         bench::option(ui, &mut self.snap, OPT_SNAP);
 
-        ui::section(ui, "Take a multiple of a matrix off");
+        // (what several parts of the panel below go by)
+        let facts = Facts2::of(self.m.as_dmat2());
+        let (v, w) = (self.v.as_dvec2(), self.w.as_dvec2());
+        let shown = [self.v_shown(), self.second];
+        if bench::fold(ui, "Take a multiple of a matrix off") {
         bench::option(ui, &mut self.shift.on, shift::OPT_SHIFT);
         if self.shift.on {
             let names: Vec<&str> = shift::SPECIAL2.iter().map(|s| s.0).collect();
@@ -1318,7 +1322,8 @@ impl Scene for LinearMap2 {
         }
 
         // every thing on the picture, each with a switch of its own
-        ui::section(ui, "On the picture");
+        }
+        if bench::fold(ui, "On the picture") {
         bench::fade(ui, &mut self.look.paper_on, &mut self.look.paper, OPT_PAPER);
         bench::fade(ui, &mut self.look.grid_on, &mut self.look.grid, OPT_GRID);
         bench::option(ui, &mut self.look.numbers, OPT_NUMBERS);
@@ -1357,7 +1362,8 @@ impl Scene for LinearMap2 {
             _ => {}
         }
 
-        ui::section(ui, "Layers");
+        }
+        if bench::fold(ui, "Layers") {
         bench::option(ui, &mut self.show_stretch, OPT_STRETCH);
         if self.show_stretch {
             stretch::controls(&mut self.stretch, ui);
@@ -1372,11 +1378,13 @@ impl Scene for LinearMap2 {
         }
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
-        ui::section(ui, "Theorems");
+        }
+        if bench::fold(ui, "Theorems") {
         theorems::controls(&mut self.theorems, ui);
 
         // the map taken apart into simpler maps, and put together again a factor at a time
-        ui::section(ui, "Take it apart");
+        }
+        if bench::fold(ui, "Take it apart") {
         let groups: Vec<(&str, Vec<&str>)> = steps::GROUPS.iter().map(|(heading, routes)| (*heading, routes.iter().map(|r| r.name()).collect())).collect();
         if let Some((g, e)) = bench::dropdown(ui, "routes", self.route.name(), &groups) {
             self.route = steps::GROUPS[g].1[e];
@@ -1430,8 +1438,8 @@ impl Scene for LinearMap2 {
             }
         }
 
-        let facts = Facts2::of(self.m.as_dmat2());
-        ui::section(ui, "What kind of map it is");
+        }
+        if bench::fold(ui, "What kind of map it is") {
         ui::note(ui, &words::describe(&facts).text);
         let offs: Vec<f64> = KINDS2.iter().map(|k| k.off(facts.m)).collect();
         let rows: Vec<(&str, &str, bool, f64)> = KINDS2.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
@@ -1439,7 +1447,8 @@ impl Scene for LinearMap2 {
             self.go_to(KINDS2[kind].nearest(facts.m).as_mat2());
         }
 
-        ui::section(ui, "Numbers");
+        }
+        if bench::fold(ui, "Numbers") {
         ui::readout(ui, r"$\det A$ (area scale)", format!("${}$", num(facts.det, 3)));
         ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
         ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
@@ -1453,8 +1462,6 @@ impl Scene for LinearMap2 {
                 _ => "squashed onto a point",
             },
         );
-        let (v, w) = (self.v.as_dvec2(), self.w.as_dvec2());
-        let shown = [self.v_shown(), self.second];
         let landing = |ui: &mut egui::Ui, name: &str, p: DVec2| {
             let q = facts.m * p;
             ui::readout(ui, &format!("${name}$, $A{name}$"), format!("${}, {}$", tuple(&[p.x, p.y], 2), tuple(&[q.x, q.y], 2)));
@@ -1505,14 +1512,16 @@ impl Scene for LinearMap2 {
         theorems::numbers(&self.theorems, ui, &facts, v);
 
         // ----- from here on, reading matter -----
-        ui::section(ui, "About this scene");
+        }
+        if bench::fold(ui, "About this scene") {
         ui::note(ui, r"A $2 \times 2$ matrix $A$ moves every point of the plane, and its two columns say where: the first is where the arrow $\textcolor{pink}{\hat\imath} = (1, 0)$ lands, the second where $\textcolor{green}{\hat\jmath} = (0, 1)$ lands. Every other point follows, since $(x, y) = x\hat\imath + y\hat\jmath$:");
         ui::equation(ui, r"A \begin{bmatrix} x \\ y \end{bmatrix} = x \, \textcolor{pink}{A\hat\imath} + y \, \textcolor{green}{A\hat\jmath}");
         ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds nearest to it. Click such a tag to go to the nearest map of that kind.");
         ui::note(ui, "In the list of kinds, \"away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the four differences. \"go\" takes it there.");
 
-        ui::section(ui, "What the controls do");
-        ui::note(ui, "Each control also says what it does when the pointer rests on it.");
+        }
+        if bench::fold(ui, "What the controls do") {
+        ui::note(ui, "Each control also says what it does when the pointer rests on it. A click on a heading with a small triangle before it folds that part of the panel away, and another brings it back.");
         ui::term(ui, "The matrix:", r"its first column is where $\hat\imath$ lands, its second where $\hat\jmath$ lands. Drag a number sideways, or click it and type. The buttons under it take the map to the identity and to a random matrix.");
         ui::term(ui, "The two lists:", "the first holds matrices worth knowing, by name: choose one and the map goes to it. The second holds things to do to the matrix as it stands (its transpose, its inverse, its square, and so on): choose one and the map goes to the result. Where there is no result (no inverse of a map that squashes the plane), nothing happens.");
         ui::term(ui, "Undo and redo:", "back to the map as it was before the last change, and on again.");
@@ -1543,7 +1552,8 @@ impl Scene for LinearMap2 {
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own, and the two grids a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
         bench::about(ui, &[OPT_PAPER, OPT_GRID, OPT_BEFORE]);
 
-        ui::section(ui, "Reading the picture");
+        }
+        if bench::fold(ui, "Reading the picture") {
         let mut key: Vec<(Color, String)> = Vec::new();
         if self.look.grid_on {
             key.push((GRID, "blue grid: the square grid, after the map".to_string()));
@@ -1576,7 +1586,8 @@ impl Scene for LinearMap2 {
         let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
         ui::key(ui, &entries);
 
-        ui::section(ui, "Words");
+        }
+        if bench::fold(ui, "Words") {
         ui::term(ui, "Linear map:", "a way of moving every point of the plane that keeps $0$ in place and sends a sum of arrows to the sum of where they land, and a multiple of an arrow to the same multiple of where it lands. Grid lines stay straight, parallel and evenly spaced.");
         ui::term(ui, "Determinant:", "the area the unit square lands with, counted negative if the plane is turned over. Every area is scaled by it.");
         ui::term(ui, "Trace:", r"the sum of the diagonal entries; also the sum of the eigenvalues, as the determinant is their product.");
@@ -1592,6 +1603,7 @@ impl Scene for LinearMap2 {
             undo::words(ui);
         }
         theorems::words(&self.theorems, ui);
+        }
         ui::see_also(
             ui,
             &[

@@ -58,7 +58,11 @@ needs its brackets (`sin(x)`, not `sin x`).
   *Vectors and maps*: dot and cross products as a shadow and an area; span and
   independence; linear maps in 2D and 3D, as benches (drag where the basis arrows land, or
   any two arrows and their landing places, and read off what kind of map that makes: what
-  it keeps, what it stretches, which lines stay put, how it is undone); one map after
+  it keeps, what it stretches, which lines stay put, how it is undone; pick a matrix
+  worth knowing from a list, take a multiple of a special matrix off it on a slider,
+  watch it taken apart a factor at a time ($LU$, $QR$, Cholesky, eigenvectors, Schur,
+  columns times rows, ...) and see theorems hold as it is dragged: Gershgorin's circles,
+  Cayley-Hamilton and others); one map after
   another (products, order, inverses); determinants as area and volume; change of basis;
   rotations in 3D.
   *Equations*: elimination step by step, as planes meeting; the four subspaces; Gram–Schmidt
@@ -398,8 +402,14 @@ of their own, having many controls: the controls first, with nothing written bet
 them (what each does comes up on hovering over it: `option`, `choice` and `about` in
 `scenes/linalg/bench.rs`), then what the scene has found out about the map, and all
 the reading matter at the foot: what the scene is, what each control does, the key and
-the words. A group "Tidy the picture" fades or takes away the picture's furniture:
-grids, numbers, names, what is written over it.) `src/scenes/neural/fit1d.rs` is a small scene
+the words. A group "On the picture" fades or takes away the picture's furniture:
+grids, numbers, names, what is written over it; and each part of the panel folds away
+at a click on its heading (`bench::fold`). Each bench is a directory: `mod.rs` the scene,
+`steps.rs` the factorisations it can be taken apart by (on `src/math/factor.rs`),
+`theorems.rs` the theorems it can show, `gallery.rs` its list of named matrices, and
+the layers `stretch.rs`, `eigen.rs`, `undo.rs`; `linalg/spectrum.rs` (the chart of where
+the eigenvalues can be) and `linalg/shift.rs` (the slider for $A - cB$) are shared by
+both.) `src/scenes/neural/fit1d.rs` is a small scene
 to copy the order and tone from.
 
 **The picture.** A first-time visitor should be able to read it without the panel:
