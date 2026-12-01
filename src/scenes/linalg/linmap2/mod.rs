@@ -18,6 +18,7 @@ use crate::scenes::stats::plot;
 use glam::{DMat2, DVec2};
 
 mod eigen;
+mod moves;
 mod pane;
 mod parts;
 mod stretch;
@@ -298,12 +299,13 @@ impl Route {
 // (What a control does is not written under it: it comes up on hovering, and is
 // written out with the rest at the foot of the panel. See `bench::Control`.)
 
-const DRAGS: [bench::Control; 2] = [
+const DRAGS: [bench::Control; 3] = [
     (r"where $\hat\imath$ and $\hat\jmath$ land", r"Drag the tips of $A\hat\imath$ and $A\hat\jmath$: they are the columns of the matrix."),
     (
         "where $v$ and $w$ land",
         "A linear map is settled by where any two arrows land, as long as they do not lie along one line. Drag the tips of $Av$ and $Aw$ to say where $v$ and $w$ land, or drag $v$ and $w$ themselves, their landing places staying put: the matrix follows.",
     ),
+    ("the whole map", "A knob on the picture moves the map as a whole, by one simple move: a turn, a mirror, a scaling, a stretch or a shear. Both columns go together."),
 ];
 const OPT_SNAP: bench::Control = (
     "snap to special places",
@@ -426,6 +428,9 @@ struct Glide {
     from: Mat2,
     to: Mat2,
     t: f32,
+    /// The move it goes by, if it goes by one (a turn turns on the way there; every
+    /// other change goes straight).
+    by: Option<moves::By>,
 }
 
 // ----- what a layer draws with -----------------------------------------------------------
@@ -576,6 +581,13 @@ pub struct LinearMap2 {
     /// The input v and where it lands are drawn.
     show_v: bool,
     look: Look,
+    /// Moving the whole map by a simple move.
+    moves: moves::State,
+    /// The map as last noted, the maps before it (to go back to) and those gone back
+    /// from (to go on to again).
+    recorded: Mat2,
+    done: Vec<Mat2>,
+    undone: Vec<Mat2>,
     /// A tip dragged close to a place that makes the map of some kind goes to it.
     snap: bool,
     /// The plane's units to a logical pixel in the last frame (for how close is close).
@@ -627,6 +639,10 @@ impl LinearMap2 {
             show_parts: false,
             show_v: true,
             look: Look::FULL,
+            moves: Default::default(),
+            recorded: Mat2::from_cols(Vec2::new(1.5, 0.5), Vec2::new(-0.5, 1.2)),
+            done: Vec::new(),
+            undone: Vec::new(),
             snap: true,
             wpp: 0.0085,
             stretch: Default::default(),
@@ -657,8 +673,42 @@ impl LinearMap2 {
                 self.glide = None;
             } else {
                 let s = smoothstep(g.t);
-                self.m = Mat2::from_cols(g.from.x_axis.lerp(g.to.x_axis, s), g.from.y_axis.lerp(g.to.y_axis, s));
+                self.m = match g.by {
+                    Some(by) => moves::moved(by, g.from, s),
+                    None => Mat2::from_cols(g.from.x_axis.lerp(g.to.x_axis, s), g.from.y_axis.lerp(g.to.y_axis, s)),
+                };
             }
+        }
+    }
+
+    /// Note the map as it stands, once it has come to rest somewhere new, so that the
+    /// change can be undone. (`at_rest`: no knob is held and nothing is on its way.)
+    fn record(&mut self, at_rest: bool) {
+        if at_rest && self.glide.is_none() && self.m != self.recorded {
+            self.undone.clear();
+            self.done.push(self.recorded);
+            if self.done.len() > 200 {
+                self.done.remove(0);
+            }
+            self.recorded = self.m;
+        }
+    }
+
+    /// Back to the map before the last change (`back`), or on again to the one after.
+    fn step_history(&mut self, back: bool) {
+        let (from, to) = if back { (&mut self.done, &mut self.undone) } else { (&mut self.undone, &mut self.done) };
+        if let Some(m) = from.pop() {
+            to.push(self.recorded);
+            self.recorded = m;
+            self.glide = Some(Glide { from: self.m, to: m, t: 0.0, by: None });
+        }
+    }
+
+    /// Go by a move, to be watched: a turn turning, a mirror flipping over.
+    fn go_by(&mut self, by: moves::By) {
+        let to = moves::moved(by, self.m, 1.0);
+        if to.is_finite() && to.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
+            self.glide = Some(Glide { from: self.m, to, t: 0.0, by: Some(by) });
         }
     }
 
@@ -671,7 +721,7 @@ impl LinearMap2 {
     /// Glide to another matrix.
     fn go_to(&mut self, to: Mat2) {
         if to.is_finite() && to != self.m {
-            self.glide = Some(Glide { from: self.m, to, t: 0.0 });
+            self.glide = Some(Glide { from: self.m, to, t: 0.0, by: None });
         }
     }
 
@@ -1005,7 +1055,7 @@ impl LinearMap2 {
         for (j, (color, name)) in [(FIRST, r"$A\hat\imath$"), (SECOND, r"$A\hat\jmath$")].into_iter().enumerate() {
             cx.arrow(f, Plane::Out, cols[j], 3.4, color);
             let mut p = cols[j];
-            if cx.settled && !self.by_inputs {
+            if cx.settled && !self.by_inputs && !self.moves.on {
                 if out.drag(f, 1 + j as u32, &mut p, color) {
                     self.drag_column(j, p);
                 }
@@ -1060,15 +1110,43 @@ impl Scene for LinearMap2 {
             Some(3) => self.go_to(self.m.transpose()),
             _ => {}
         }
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!self.done.is_empty(), egui::Button::new(ui::label_text(ui, "undo", 12.5, None, false))).clicked() {
+                self.step_history(true);
+            }
+            if ui.add_enabled(!self.undone.is_empty(), egui::Button::new(ui::label_text(ui, "redo", 12.5, None, false))).clicked() {
+                self.step_history(false);
+            }
+        });
 
         ui::section(ui, "You drag");
-        let mut by = self.by_inputs as usize;
+        let mut by = if self.by_inputs {
+            1
+        } else if self.moves.on {
+            2
+        } else {
+            0
+        };
         if bench::choice(ui, &DRAGS, &mut by) {
-            self.by_inputs = by == 1;
+            (self.by_inputs, self.moves.on) = (by == 1, by == 2);
             self.second |= self.by_inputs;
         }
         let locks = LOCKS.map(|l| (l.name(), l.note()));
-        if !self.by_inputs {
+        let kinds = moves::KINDS.map(moves::Kind::control);
+        if self.moves.on && !self.by_inputs {
+            ui::section(ui, "Move it by");
+            let mut k = moves::KINDS.iter().position(|kind| *kind == self.moves.kind).unwrap_or(0);
+            if bench::choice(ui, &kinds, &mut k) {
+                self.moves.kind = moves::KINDS[k];
+            }
+            let mut side = !self.moves.after as usize;
+            if bench::choice(ui, &moves::SIDES, &mut side) {
+                self.moves.after = side == 0;
+            }
+            if let Some(by) = moves::steps(&self.moves, ui) {
+                self.go_by(by);
+            }
+        } else if !self.by_inputs {
             ui::section(ui, "While dragging, keep");
             let mut k = LOCKS.iter().position(|l| *l == self.lock).unwrap_or(0);
             if bench::choice(ui, &locks, &mut k) {
@@ -1238,7 +1316,11 @@ impl Scene for LinearMap2 {
         ui::section(ui, "What the controls do");
         ui::note(ui, "Each control also says what it does when the pointer rests on it.");
         ui::term(ui, "The matrix:", r"its first column is where $\hat\imath$ lands, its second where $\hat\jmath$ lands. Drag a number sideways, or click it and type. The buttons under it take the map to the identity, to a random matrix, to its inverse and to its transpose.");
+        ui::term(ui, "Undo and redo:", "back to the map as it was before the last change, and on again.");
         bench::about(ui, &DRAGS);
+        bench::about(ui, &kinds);
+        ui::term(ui, "A move's buttons:", "the row of buttons under the kinds of move makes that move by an exact amount, and shows it on its way.");
+        bench::about(ui, &moves::SIDES);
         for lock in &locks[1..] {
             ui::term(ui, &format!("Keep {}:", lock.0), lock.1);
         }
@@ -1375,6 +1457,13 @@ impl Scene for LinearMap2 {
         }
         self.draw_columns(f, &mut cx);
         self.draw_inputs(f, &mut cx);
+        if self.moves.on && !self.by_inputs {
+            match moves::draw(&mut self.moves, f, &mut cx, self.m, self.snap) {
+                Some(moves::Asked::Set(m)) => cx.wish = Some(m),
+                Some(moves::Asked::Go(by)) => self.go_by(by),
+                None => {}
+            }
+        }
         cx.write(f);
         // the numbers along the axes, last: not where a chart or the tags lie over the picture
         let mut taken = std::mem::take(&mut cx.chart_boxes);
@@ -1389,6 +1478,7 @@ impl Scene for LinearMap2 {
         if let Some(m) = cx.wish.take() {
             self.set(m);
         }
+        self.record(!f.ptr.down);
         if !cx.lay.split && self.look.names && self.look.grid_on {
             bottom_caption(f, &["blue grid: the square grid, after the map"], 12.0);
         }
