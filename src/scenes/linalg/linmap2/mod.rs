@@ -12,6 +12,7 @@
 //! and its numbers. The arithmetic is `crate::math::maps`.
 
 use super::bench::{self, Overlay, Tag as Chip};
+use super::shift;
 use super::*;
 use crate::math::maps::{self, Eigen2, Facts2, Kind2, KINDS2};
 use crate::scenes::stats::plot;
@@ -596,6 +597,8 @@ pub struct LinearMap2 {
     eigen: eigen::State,
     undo: undo::State,
     theorems: theorems::State,
+    /// A multiple of a special matrix taken off the map, on a slider.
+    shift: shift::State,
     /// How many random matrices have been asked for (each the next of one sequence).
     rolls: u64,
     /// A new view to glide to: asked for when the planes are set side by side or
@@ -650,6 +653,7 @@ impl LinearMap2 {
             eigen: Default::default(),
             undo: Default::default(),
             theorems: Default::default(),
+            shift: Default::default(),
             rolls: 0,
             wanted: None,
             view_size: Vec2::new(1000.0, 900.0),
@@ -659,8 +663,20 @@ impl LinearMap2 {
         }
     }
 
+    /// The special matrix the slider takes multiples of off the map.
+    fn special(&self) -> Mat2 {
+        let rows = shift::SPECIAL2[self.shift.b.min(shift::SPECIAL2.len() - 1)].1;
+        Mat2::from_cols(Vec2::new(rows[0][0], rows[1][0]), Vec2::new(rows[0][1], rows[1][1]))
+    }
+
     /// Move the animations on by `dt` seconds of scene time.
     fn advance(&mut self, dt: f32) {
+        // (the slider on its way to where a button sent it: that many more taken off)
+        let moved = shift::advance(&mut self.shift, dt);
+        if moved != 0.0 {
+            let to = self.m - self.special() * moved;
+            self.set(to);
+        }
         if self.playing {
             // (a second and a half for each step of the route, and a little to begin with)
             let stages = steps::moving(self.route, self.m.as_dmat2()).len() as f32;
@@ -992,6 +1008,31 @@ impl LinearMap2 {
         }
     }
 
+    /// The slider's chart, and the tracks the arrow tips move along as it is moved.
+    fn draw_shift(&mut self, f: &mut Frame, cx: &mut Cx) {
+        if !self.shift.on {
+            return;
+        }
+        let (b, c) = (self.special(), self.shift.c);
+        let base = self.m + b * c;
+        // the tracks: the tip of column j is the base's tip less c times B's column j
+        if cx.settled {
+            let out = cx.lay.out;
+            for (tip, along) in [(base.x_axis, b.x_axis), (base.y_axis, b.y_axis)] {
+                if along.length_squared() > 0.0 {
+                    out.through(f, tip, along, 1.1, shift::SHIFT.a(0.55), true);
+                    out.dot(f, tip, 5.0, shift::SHIFT.a(0.8));
+                }
+            }
+        }
+        let height = if f.view_size().x < 700.0 { 200.0 } else { 226.0 };
+        let Some(rect) = eigen::chart_room(f, cx, Vec2::new(300.0, height)) else { return };
+        let (base, b) = (base.as_dmat2(), b.as_dmat2());
+        let det = |x: f64| (base - b * x).determinant();
+        let flat = shift::roots(&det, -shift::RANGE as f64, shift::RANGE as f64);
+        shift::chart(f, rect, &det, c as f64, &flat, self.shift.b == 0);
+    }
+
     /// The shape before the map and after it, and the area it has then.
     fn draw_shape(&mut self, f: &mut Frame, cx: &mut Cx) {
         let (inp, out, a) = (cx.lay.inp, cx.lay.out, cx.a);
@@ -1151,7 +1192,7 @@ impl Scene for LinearMap2 {
     }
 
     fn animated(&self) -> bool {
-        self.playing || self.glide.is_some()
+        self.playing || self.glide.is_some() || self.shift.to.is_some()
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
@@ -1239,6 +1280,42 @@ impl Scene for LinearMap2 {
             }
         }
         bench::option(ui, &mut self.snap, OPT_SNAP);
+
+        ui::section(ui, "Take a multiple of a matrix off");
+        bench::option(ui, &mut self.shift.on, shift::OPT_SHIFT);
+        if self.shift.on {
+            let names: Vec<&str> = shift::SPECIAL2.iter().map(|s| s.0).collect();
+            let chosen = shift::SPECIAL2[self.shift.b.min(shift::SPECIAL2.len() - 1)].0;
+            if let Some((_, k)) = bench::dropdown(ui, "special", chosen, &[("the matrix taken off", names)]) {
+                // (from here: the matrix as it stands is the one at c = 0)
+                self.shift = shift::State { on: true, b: k, c: 0.0, to: None };
+            }
+            let b = self.special();
+            let before = self.shift.c;
+            ui::slider(ui, "$c$", &mut self.shift.c, -shift::RANGE..=shift::RANGE);
+            if self.shift.c != before {
+                (self.shift.to, self.glide) = (None, None);
+                let to = self.m - b * (self.shift.c - before);
+                self.set(to);
+            }
+            // A, the matrix at c = 0, and where A − cB is flat
+            let base = (self.m + b * self.shift.c).as_dmat2();
+            ui::equation(ui, &format!("A = {}", bmatrix(&[[base.x_axis.x, base.y_axis.x], [base.x_axis.y, base.y_axis.y]], 2)));
+            let flat = shift::roots(&|x| (base - b.as_dmat2() * x).determinant(), -shift::RANGE as f64, shift::RANGE as f64);
+            let mut labels = vec!["back to $c = 0$".to_string(), "call this $c = 0$".to_string()];
+            labels.extend(flat.iter().take(3).map(|r| format!("flat at $c = {}$", num(*r, 2))));
+            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+            match ui::buttons(ui, &labels) {
+                Some(0) => self.shift.send(0.0),
+                Some(1) => (self.shift.c, self.shift.to) = (0.0, None),
+                Some(k) => {
+                    if let Some(r) = flat.get(k - 2) {
+                        self.shift.send(*r as f32);
+                    }
+                }
+                None => {}
+            }
+        }
 
         // every thing on the picture, each with a switch of its own
         ui::section(ui, "On the picture");
@@ -1459,6 +1536,10 @@ impl Scene for LinearMap2 {
         undo::about(ui);
         bench::about(ui, &[OPT_PARTS]);
         theorems::about(ui);
+        bench::about(ui, &[shift::OPT_SHIFT]);
+        ui::term(ui, "The slider's buttons:", "\"back to $c = 0$\" puts back all that was taken off; \"call this $c = 0$\" keeps the matrix as it stands and starts counting from it; and there is a button for each place where the map goes flat.");
+        ui::term(ui, "Of the identity:", shift::OF_IDENTITY);
+        ui::term(ui, "Of any other matrix:", shift::OF_ANOTHER);
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own, and the two grids a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
         bench::about(ui, &[OPT_PAPER, OPT_GRID, OPT_BEFORE]);
 
@@ -1489,6 +1570,9 @@ impl Scene for LinearMap2 {
             key.extend(undo::key(&self.undo));
         }
         key.extend(theorems::key(&self.theorems));
+        if self.shift.on {
+            key.push((shift::SHIFT, "lime: the determinant of $A - cB$ on the chart, and dashed, the tracks the arrow tips move along as $c$ changes".to_string()));
+        }
         let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
         ui::key(ui, &entries);
 
@@ -1585,6 +1669,7 @@ impl Scene for LinearMap2 {
             undo::draw(&mut self.undo, f, &mut cx);
         }
         theorems::draw(&mut self.theorems, f, &mut cx);
+        self.draw_shift(f, &mut cx);
         self.draw_columns(f, &mut cx);
         self.draw_inputs(f, &mut cx);
         if self.moves.on && !self.by_inputs {
@@ -1608,7 +1693,9 @@ impl Scene for LinearMap2 {
         if let Some(m) = cx.wish.take() {
             self.set(m);
         }
-        self.record(!f.ptr.down);
+        // (noted once the pointer is let go, wherever it was held: on the picture, or
+        // on a slider or a number in the panel)
+        self.record(!f.ptr.down && !f.ctx.input(|i| i.pointer.any_down()));
         if !cx.lay.split && self.look.names && self.look.grid_on {
             bottom_caption(f, &["blue grid: the square grid, after the map"], 12.0);
         }

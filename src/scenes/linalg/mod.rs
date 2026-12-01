@@ -18,6 +18,7 @@ crate::scenes::topic!(
 );
 
 mod bench;
+mod shift;
 mod spectrum;
 
 /// The headings of this topic's three later sections (the scenes of each name it as
