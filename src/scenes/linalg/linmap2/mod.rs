@@ -23,6 +23,7 @@ mod moves;
 mod pane;
 mod parts;
 mod stretch;
+mod theorems;
 mod undo;
 mod words;
 
@@ -504,6 +505,8 @@ pub(super) struct Cx<'a> {
     /// and the boxes they lie in.
     charts: f32,
     chart_boxes: Vec<(Vec2, Vec2)>,
+    /// How much of the picture's left edge, from the bottom up, plaques have taken.
+    feet: f32,
     /// Names are written at all (the visitor may have asked for none).
     names: bool,
 }
@@ -555,6 +558,22 @@ impl Cx<'_> {
         self.room.wall(min - Vec2::splat(8.0), max + Vec2::splat(8.0));
         self.chart_boxes.push((min, max));
         Some((min, max))
+    }
+
+    /// A plaque at the foot of the picture, on the left, above any placed before it: a
+    /// heading and a few lines under it, for a theorem's statement or the factors of a
+    /// factorisation. Left out of a picture too small to spare the room (the panel
+    /// says the same).
+    pub fn plaque(&mut self, f: &mut Frame, heading: (&str, Color), lines: &[(&str, Color)]) {
+        let view = f.view_size();
+        let width = (view.x * 0.45 - 28.0).min(440.0);
+        if width < 230.0 || view.y < 420.0 {
+            return;
+        }
+        let corner = Vec2::new(12.0, view.y - 44.0 - self.feet);
+        let height = bench::plaque(f, self.room, corner, width, heading, lines);
+        self.chart_boxes.push((corner - Vec2::new(0.0, height), corner + Vec2::new(width, 0.0)));
+        self.feet += height + 8.0;
     }
 
     /// Write the names asked for.
@@ -619,6 +638,7 @@ pub struct LinearMap2 {
     stretch: stretch::State,
     eigen: eigen::State,
     undo: undo::State,
+    theorems: theorems::State,
     /// How many random matrices have been asked for (each the next of one sequence).
     rolls: u64,
     /// A new view to glide to: asked for when the planes are set side by side or
@@ -672,6 +692,7 @@ impl LinearMap2 {
             stretch: Default::default(),
             eigen: Default::default(),
             undo: Default::default(),
+            theorems: Default::default(),
             rolls: 0,
             wanted: None,
             view_size: Vec2::new(1000.0, 900.0),
@@ -759,6 +780,12 @@ impl LinearMap2 {
         if m.is_finite() && m.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
             self.m = m;
         }
+    }
+
+    /// The input v is on the picture: asked for, or needed (as a handle of the map, or
+    /// by the theorem being shown).
+    fn v_shown(&self) -> bool {
+        self.show_v || self.by_inputs || theorems::needs_v(&self.theorems)
     }
 
     /// How far (in the plane's units) a dragged tip is pulled to a special place: a
@@ -1002,7 +1029,7 @@ impl LinearMap2 {
     /// The inputs and where they land; their sum; the map applied again and again.
     fn draw_inputs(&mut self, f: &mut Frame, cx: &mut Cx) {
         let (inp, out, a, split) = (cx.lay.inp, cx.lay.out, cx.a, cx.lay.split);
-        let shown = [self.show_v || self.by_inputs, self.second];
+        let shown = [self.v_shown(), self.second];
         let inputs: Vec<(usize, Vec2, Color, &str, &str)> = [(0, self.v, INPUT, "$v$", "$Av$"), (1, self.w, OTHER, "$w$", "$Aw$")].into_iter().filter(|i| shown[i.0]).collect();
         // the sum, under the arrows it is the sum of
         if shown[0] && shown[1] {
@@ -1247,6 +1274,9 @@ impl Scene for LinearMap2 {
         }
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
+        ui::section(ui, "Theorems");
+        theorems::controls(&mut self.theorems, ui);
+
         ui::section(ui, "Before and after");
         let mut split = self.split;
         bench::option(ui, &mut split, OPT_SPLIT);
@@ -1286,7 +1316,7 @@ impl Scene for LinearMap2 {
             },
         );
         let (v, w) = (self.v.as_dvec2(), self.w.as_dvec2());
-        let shown = [self.show_v || self.by_inputs, self.second];
+        let shown = [self.v_shown(), self.second];
         let landing = |ui: &mut egui::Ui, name: &str, p: DVec2| {
             let q = facts.m * p;
             ui::readout(ui, &format!("${name}$, $A{name}$"), format!("${}, {}$", tuple(&[p.x, p.y], 2), tuple(&[q.x, q.y], 2)));
@@ -1334,6 +1364,7 @@ impl Scene for LinearMap2 {
         if self.show_parts {
             parts::numbers(ui, &facts);
         }
+        theorems::numbers(&self.theorems, ui, &facts, v);
 
         // ----- from here on, reading matter -----
         ui::section(ui, "About this scene");
@@ -1364,6 +1395,7 @@ impl Scene for LinearMap2 {
         bench::about(ui, &[OPT_UNDO]);
         undo::about(ui);
         bench::about(ui, &[OPT_PARTS]);
+        theorems::about(ui);
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own, and the two grids a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
         bench::about(ui, &[OPT_PAPER, OPT_GRID, OPT_BEFORE]);
 
@@ -1393,6 +1425,7 @@ impl Scene for LinearMap2 {
         if self.show_undo {
             key.extend(undo::key(&self.undo));
         }
+        key.extend(theorems::key(&self.theorems));
         let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
         ui::key(ui, &entries);
 
@@ -1411,6 +1444,7 @@ impl Scene for LinearMap2 {
         if self.show_undo {
             undo::words(ui);
         }
+        theorems::words(&self.theorems, ui);
         ui::see_also(
             ui,
             &[
@@ -1472,7 +1506,7 @@ impl Scene for LinearMap2 {
         }
         warped_grid(f, &lay.out, a, GRID, self.look.grid_strength());
 
-        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, chart_boxes: Vec::new(), names: self.look.names };
+        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, chart_boxes: Vec::new(), feet: 0.0, names: self.look.names };
         if self.show_area {
             self.draw_shape(f, &mut cx);
         }
@@ -1485,6 +1519,7 @@ impl Scene for LinearMap2 {
         if self.show_undo {
             undo::draw(&mut self.undo, f, &mut cx);
         }
+        theorems::draw(&mut self.theorems, f, &mut cx);
         self.draw_columns(f, &mut cx);
         self.draw_inputs(f, &mut cx);
         if self.moves.on && !self.by_inputs {

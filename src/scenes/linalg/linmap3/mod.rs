@@ -19,6 +19,7 @@ mod eigen;
 mod gallery;
 mod moves;
 mod stretch;
+mod theorems;
 mod undo;
 mod words;
 
@@ -557,6 +558,8 @@ pub(super) struct Cx<'a> {
     asks: Vec<Ask>,
     /// How much of the picture's right edge, from the bottom up, charts have taken.
     charts: f32,
+    /// How much of the picture's left edge, from the bottom up, plaques have taken.
+    feet: f32,
     /// Names are written at all (the visitor may have asked for none).
     names: bool,
 }
@@ -598,6 +601,21 @@ impl Cx<'_> {
         self.charts += size.y + 14.0;
         self.room.wall(min - Vec2::splat(8.0), max + Vec2::splat(8.0));
         Some((min, max))
+    }
+
+    /// A plaque at the foot of the picture, on the left, above any placed before it: a
+    /// heading and a few lines under it, for a theorem's statement or the factors of a
+    /// factorisation. Left out of a picture too small to spare the room (the panel
+    /// says the same).
+    #[allow(dead_code)] // (for the layers)
+    pub fn plaque(&mut self, f: &mut Frame, heading: (&str, Color), lines: &[(&str, Color)]) {
+        let view = f.view_size();
+        let width = (view.x * 0.45 - 28.0).min(440.0);
+        if width < 230.0 || view.y < 420.0 {
+            return;
+        }
+        let corner = Vec2::new(12.0, view.y - 44.0 - self.feet);
+        self.feet += bench::plaque(f, self.room, corner, width, heading, lines) + 8.0;
     }
 
     fn write(&mut self, f: &mut Frame) {
@@ -711,6 +729,7 @@ pub struct LinearMap3 {
     stretch: stretch::State,
     eigen: eigen::State,
     undo: undo::State,
+    theorems: theorems::State,
     rolls: u64,
     /// Space's units to a logical pixel at the origin, in the last frame (for how
     /// close a dragged tip must come to a special place).
@@ -755,6 +774,7 @@ impl LinearMap3 {
             stretch: Default::default(),
             eigen: Default::default(),
             undo: Default::default(),
+            theorems: Default::default(),
             rolls: 0,
             wpp: 0.012,
         }
@@ -1028,7 +1048,7 @@ impl LinearMap3 {
     fn draw_inputs(&mut self, f: &mut Frame, cx: &mut Cx) {
         let (a, was, now) = (cx.a, cx.was, cx.now);
         // (while the map is set by where u, v and w land, all three are shown)
-        let shown = [self.show_v || self.by_inputs, self.second || self.by_inputs, self.by_inputs];
+        let shown = [self.show_v || self.by_inputs || theorems::needs_v(&self.theorems), self.second || self.by_inputs, self.by_inputs];
         if self.second && shown[0] {
             let (v, w) = (self.v, self.w);
             for (from, to) in [(v, v + w), (w, v + w)] {
@@ -1262,6 +1282,9 @@ impl Scene for LinearMap3 {
         }
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
+        ui::section(ui, "Theorems");
+        theorems::controls(&mut self.theorems, ui);
+
         ui::section(ui, "Before and after");
         let mut split = self.split;
         bench::option(ui, &mut split, OPT_SPLIT);
@@ -1359,6 +1382,7 @@ impl Scene for LinearMap3 {
             ui::equation(ui, &format!("S = {}", matrix(s)));
             ui::equation(ui, &format!("Q = {}", matrix(q)));
         }
+        theorems::numbers(&self.theorems, ui, &facts, self.v.as_dvec3());
 
         // ----- from here on, reading matter -----
         let [e1, e2, e3] = [0, 1, 2].map(|k| tint(pal::AXIS[k], &format!("e_{}", k + 1)));
@@ -1390,6 +1414,7 @@ impl Scene for LinearMap3 {
         bench::about(ui, &[OPT_UNDO]);
         undo::about(ui);
         bench::about(ui, &[OPT_PARTS]);
+        theorems::about(ui);
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own; the grid on the floor and the solid have a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
         bench::about(ui, &[OPT_FLOOR, OPT_BEFORE]);
 
@@ -1418,6 +1443,7 @@ impl Scene for LinearMap3 {
         if self.show_undo {
             key.extend(undo::key(&self.undo));
         }
+        key.extend(theorems::key(&self.theorems));
         let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
         ui::key(ui, &entries);
 
@@ -1434,6 +1460,7 @@ impl Scene for LinearMap3 {
         if self.show_undo {
             undo::words(ui);
         }
+        theorems::words(&self.theorems, ui);
         ui::see_also(
             ui,
             &[
@@ -1466,7 +1493,7 @@ impl Scene for LinearMap3 {
             f.caption_px(before, "before: space as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
             f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
         }
-        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, names: self.look.names };
+        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, feet: 0.0, names: self.look.names };
         if self.show_volume {
             self.draw_shape(f, &mut cx);
         }
@@ -1479,6 +1506,7 @@ impl Scene for LinearMap3 {
         if self.show_undo {
             undo::draw(&mut self.undo, f, &mut cx);
         }
+        theorems::draw(&mut self.theorems, f, &mut cx);
         self.draw_columns(f, &mut cx);
         self.draw_inputs(f, &mut cx);
         if self.moves.on && !self.by_inputs {

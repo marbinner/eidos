@@ -5,6 +5,10 @@
 use super::*;
 use crate::scenes::stats::plot;
 
+/// The colour of what a theorem draws on a bench, and a second tone beside it.
+pub const THEOREM: Color = Color::hex(0xE879F9);
+pub const THEOREM_OTHER: Color = Color::hex(0x5EEAD4);
+
 /// A tag: what it says, whether it is lit (the map is of the kind, or keeps the
 /// thing), and the number of the kind a click on it goes to (none: not to be clicked).
 pub struct Tag {
@@ -263,4 +267,27 @@ pub fn dropdown(ui: &mut egui::Ui, id: &str, shown: &str, groups: &[(&str, Vec<&
         },
     );
     chosen
+}
+
+/// A plaque on the picture: a heading and a few lines under it (each wrapped to the
+/// plaque's width), on a dark backing, with its bottom-left corner at `corner` and
+/// `width` pixels wide. For a theorem's statement with the numbers of the map on the
+/// bench. Says how tall it came out; labels placed through `room` keep out of it.
+pub fn plaque(f: &mut Frame, room: &mut Room, corner: Vec2, width: f32, heading: (&str, Color), lines: &[(&str, Color)]) -> f32 {
+    let inner = width - 20.0;
+    let (head, size) = (13.0, 12.0);
+    let heights: Vec<f32> = lines.iter().map(|(text, _)| wrapped_px_height(f, inner, text, size)).collect();
+    let head_height = wrapped_px_height(f, inner, heading.0, head);
+    let height = 8.0 + head_height + heights.iter().map(|h| h + 5.0).sum::<f32>() + 8.0;
+    let (min, max) = (corner - Vec2::new(0.0, height), corner + Vec2::new(width, 0.0));
+    hud_panel(f, min, max);
+    room.wall(min, max);
+    let mut y = min.y + 8.0;
+    wrapped_px(f, Vec2::new(min.x + 10.0, y), inner, heading.0, head, heading.1);
+    y += head_height + 5.0;
+    for ((text, color), h) in lines.iter().zip(&heights) {
+        wrapped_px(f, Vec2::new(min.x + 10.0, y), inner, text, size, *color);
+        y += h + 5.0;
+    }
+    height
 }
