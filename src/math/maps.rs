@@ -159,6 +159,31 @@ fn onto_hyperbola(x0: f64, y0: f64, k: f64) -> (f64, f64) {
     at(0.5 * (lo + hi))
 }
 
+/// The matrix with this trace and this determinant that is nearest to `m` (by the
+/// distance [`apart`]). There are many matrices with a given trace and determinant
+/// (a whole surface of them): this is the one that changes `m` least.
+pub fn nearest_with(m: DMat2, trace: f64, det: f64) -> DMat2 {
+    let a = Parts2::of(m);
+    // The trace settles t. The determinant is t² + r² − ρ², so r² − ρ² is settled
+    // too: a curve in the half-plane of (r, ρ), and the nearest point of it is wanted
+    // (the angle of the mirroring part is best left as it is).
+    let t = 0.5 * trace;
+    let c = det - t * t;
+    let rho = a.rho();
+    let side = if a.r < 0.0 { -1.0 } else { 1.0 };
+    let (r, rho) = if c.abs() < 1e-12 {
+        let level = 0.5 * (rho + a.r.abs());
+        (side * level, level)
+    } else if c > 0.0 {
+        let (x, y) = onto_hyperbola(a.r.abs(), rho, c);
+        (side * x, y.max(0.0))
+    } else {
+        let (x, y) = onto_hyperbola(rho, a.r, -c);
+        (y, x)
+    };
+    Parts2 { t, ..a }.with_rho_r(rho, r).matrix()
+}
+
 // ----- the kinds of map ----------------------------------------------------------------
 
 /// A kind of map that takes an equation to be: a thin set among all matrices, so that
@@ -708,6 +733,35 @@ mod tests {
         // a matrix typed to two decimals is not a rotation, and says how far off it is
         let nearly = rows(0.71, -0.71, 0.71, 0.71);
         assert!(!Kind2::Rotation.is(nearly) && (Kind2::Rotation.off(nearly) - 2.0 * (0.71 * 2.0f64.sqrt() - 1.0).abs() / 2.0f64.sqrt()).abs() < 1e-9);
+    }
+
+    /// The nearest matrix with a given trace and determinant has them, and no matrix
+    /// with them that the test can find is nearer.
+    #[test]
+    fn the_nearest_matrix_with_a_trace_and_a_determinant() {
+        let mut rng = Rng::new(8);
+        for _ in 0..300 {
+            let m = random(&mut rng, 1.3);
+            let (trace, det) = (rng.normal() as f64 * 2.0, rng.normal() as f64 * 2.0);
+            let near = nearest_with(m, trace, det);
+            let scale = size(near).max(1.0);
+            assert!(
+                (near.x_axis.x + near.y_axis.y - trace).abs() < 1e-9 * scale && (near.determinant() - det).abs() < 1e-8 * scale * scale,
+                "{m} to {trace}, {det}: {near}"
+            );
+            // others with that trace and determinant: the nearest such to matrices round about
+            for other in 0..200 {
+                let seed = if other % 4 == 0 { random(&mut rng, 2.0) } else { near + random(&mut rng, 0.02 + 0.3 * (other % 5) as f64) };
+                let b = nearest_with(seed, trace, det);
+                assert!((b.determinant() - det).abs() < 1e-7 * size(b).max(1.0).powi(2));
+                assert!(apart(m, b) >= apart(m, near) - 1e-7, "{b} is nearer to {m} than {near}");
+            }
+            // a matrix that has them already stays where it is
+            assert!(apart(nearest_with(near, trace, det), near) < 1e-7);
+        }
+        // the trace and determinant a matrix has leave it alone
+        let m = rows(1.5, -0.5, 0.5, 1.2);
+        assert!(apart(nearest_with(m, 2.7, 2.05), m) < 1e-9);
     }
 
     #[test]

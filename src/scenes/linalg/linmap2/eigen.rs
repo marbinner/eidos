@@ -29,11 +29,13 @@ pub struct State {
     slots: Option<[DVec2; 2]>,
     /// A tip being dragged.
     held: Option<Held>,
+    /// The chart's dot is being dragged: the map as it was when it was taken hold of.
+    dot_held: Option<Mat2>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { split_v: false, chart: true, handles: true, slots: None, held: None }
+        State { split_v: false, chart: true, handles: true, slots: None, held: None, dot_held: None }
     }
 }
 
@@ -67,7 +69,7 @@ const OPT_HANDLES: bench::Control = (
     r"Drag the tip of a landed orange arrow: its direction turns that line, its length sets that $\lambda$. The other line and its $\lambda$ stay, and the matrix follows.",
 );
 const OPT_CHART: bench::Control =
-    ("chart: by trace and determinant", "Where this matrix is by its trace (across) and its determinant (up). Above the curve its eigenvalues are a complex pair; below it they are two real numbers; on it, one number twice.");
+    ("chart: by trace and determinant", "Where this matrix is by its trace (across) and its determinant (up). Above the curve its eigenvalues are a complex pair; below it they are two real numbers; on it, one number twice. The dot can be dragged: many matrices have a given trace and determinant, and the map goes to the one of them nearest to what it was when you took hold of the dot.");
 const OPT_SPLIT: bench::Control = (
     "split $v$ along the eigenvector lines",
     r"$v$ as a part along each eigenvector line, and $Av$ as each part times its $\lambda$: along its eigenvector lines the map is only a scaling. (When there are two such lines.)",
@@ -361,7 +363,7 @@ pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
     }
 
     if state.chart {
-        draw_chart(f, cx);
+        draw_chart(state, f, cx);
     }
 }
 
@@ -626,20 +628,28 @@ pub(super) fn chart_room(f: &Frame, cx: &mut Cx, want: Vec2) -> Option<plot::Rec
 
 /// The chart: trace across, determinant up, the parabola and the line det = 0, the
 /// areas named, and A on it.
-fn draw_chart(f: &mut Frame, cx: &mut Cx) {
+fn draw_chart(state: &mut State, f: &mut Frame, cx: &mut Cx) {
     let facts = cx.facts;
+    if !f.ptr.down {
+        state.dot_held = None;
+    }
     // (shorter on a phone, where it lies over the plane)
     let height = if f.view_size().x < 700.0 { 214.0 } else { 246.0 };
     let Some((min, max)) = chart_room(f, cx, Vec2::new(300.0, height)) else { return };
     hud_panel(f, min, max);
-    let (x, y) = chart_ranges(facts.trace, facts.det);
+    // (while the dot is held the chart keeps the ranges it had: one that grew as the
+    // dot was dragged outwards would run away from under the pointer)
+    let (x, y) = match state.dot_held {
+        Some(start) => chart_ranges((start.x_axis.x + start.y_axis.y) as f64, start.determinant() as f64),
+        None => chart_ranges(facts.trace, facts.det),
+    };
     let chart = plot::Plot::new((min + Vec2::new(40.0, 62.0), max - Vec2::new(14.0, 34.0)), x, y);
     let here = Region::of(&facts);
     let room = max.x - min.x - 20.0;
     let title = fitting(f, &[r"where $A$ is, by $\tr A$ and $\det A$", r"$A$ by $\tr A$ and $\det A$"], 12.0, room);
     f.text_px(min + Vec2::new(10.0, 8.0), title, 12.0, pal::TEXT, Align2::LEFT_TOP);
-    let says = [format!("$A$, the dot: {}", here.says()), here.says().to_string()];
-    f.text_px(min + Vec2::new(10.0, 25.0), fitting(f, &[&says[0], &says[1]], 11.0, room), 11.0, EIGEN.mix(pal::TEXT, 0.5), Align2::LEFT_TOP);
+    let says = [format!("$A$, the dot (drag it): {}", here.says()), format!("$A$, the dot: {}", here.says()), here.says().to_string()];
+    f.text_px(min + Vec2::new(10.0, 25.0), fitting(f, &[&says[0], &says[1], &says[2]], 11.0, room), 11.0, EIGEN.mix(pal::TEXT, 0.5), Align2::LEFT_TOP);
     chart.y_grid(f);
     chart.x_axis(f, r"$\tr A$", 11.0);
     chart.y_axis(f, r"$\det A$", 11.0);
@@ -672,8 +682,21 @@ fn draw_chart(f: &mut Frame, cx: &mut Cx) {
         let color = if region == here { EIGEN.mix(pal::TEXT, 0.6) } else { pal::DIM };
         f.text_px(centre, region.name(), size, color.a(seen), Align2::CENTER_CENTER);
     }
-    plot::disc(f, dot, 13.0, Color::hex(0x0D111B));
-    plot::disc(f, dot, 9.0, EIGEN.mix(pal::WHITE, 0.45));
+    if cx.settled {
+        // The dot can be dragged: of all the matrices with the trace and the
+        // determinant it is dragged to, the map goes to the one nearest to what it
+        // was when the dot was taken hold of.
+        if let Some((trace, det)) = chart.handle(f, 42, facts.trace, facts.det, EIGEN.mix(pal::WHITE, 0.45)) {
+            let start = *state.dot_held.get_or_insert(cx.a);
+            let to = maps::nearest_with(start.as_dmat2(), trace, det).as_mat2();
+            if to.is_finite() {
+                cx.wish = Some(to);
+            }
+        }
+    } else {
+        plot::disc(f, dot, 13.0, Color::hex(0x0D111B));
+        plot::disc(f, dot, 9.0, EIGEN.mix(pal::WHITE, 0.45));
+    }
 }
 
 // ----- curves in batches of their own -------------------------------------------------------
