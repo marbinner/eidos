@@ -291,3 +291,36 @@ pub fn plaque(f: &mut Frame, room: &mut Room, corner: Vec2, width: f32, heading:
     }
     height
 }
+
+/// A plaque of formulas with words beside them: a heading, and under it rows of a
+/// formula on the left (one line: a factor and its matrix) and what it is on the
+/// right, wrapped to the room that is left. Otherwise as [`plaque`]: its bottom-left
+/// corner at `corner`, `width` pixels wide; says how tall it came out.
+pub fn plaque_rows(f: &mut Frame, room: &mut Room, corner: Vec2, width: f32, heading: (&str, Color), rows: &[(&str, &str, Color)]) -> f32 {
+    let inner = width - 20.0;
+    let (head, size, gap) = (13.0, 12.0, 8.0);
+    let head_height = wrapped_px_height(f, inner, heading.0, head);
+    // each row: the formula's box, and the words' height in what room is left
+    let boxes: Vec<(Vec2, f32, f32)> = rows
+        .iter()
+        .map(|(formula, words, _)| {
+            let formula = f.text_size(formula, size);
+            let beside = (inner - formula.x - gap).max(60.0);
+            (formula, beside, wrapped_px_height(f, beside, words, size))
+        })
+        .collect();
+    let height = 8.0 + head_height + boxes.iter().map(|(formula, _, words)| formula.y.max(*words) + 7.0).sum::<f32>() + 6.0;
+    let (min, max) = (corner - Vec2::new(0.0, height), corner + Vec2::new(width, 0.0));
+    hud_panel(f, min, max);
+    room.wall(min, max);
+    let mut y = min.y + 8.0;
+    wrapped_px(f, Vec2::new(min.x + 10.0, y), inner, heading.0, head, heading.1);
+    y += head_height + 7.0;
+    for ((formula, words, color), (formula_box, beside, words_height)) in rows.iter().zip(&boxes) {
+        let tall = formula_box.y.max(*words_height);
+        f.text_px(Vec2::new(min.x + 10.0, y + 0.5 * tall), *formula, size, *color, Align2::LEFT_CENTER);
+        wrapped_px(f, Vec2::new(min.x + 10.0 + formula_box.x + gap, y + 0.5 * (tall - words_height)), *beside, words, size, *color);
+        y += tall + 7.0;
+    }
+    height
+}

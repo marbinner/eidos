@@ -402,6 +402,23 @@ fn eigenvector(m: DMat2, l: f64) -> DVec2 {
     }
 }
 
+/// A unit eigenvector of `m` for a real eigenvalue, found to full precision: of the
+/// two there are, the one nearer the x axis, pointing right. ([`Facts2`] takes two
+/// eigenvalues within its tolerance of each other for one, which is right for saying
+/// what a map looks like and too coarse for a factorisation.) For a matrix with a
+/// complex pair of eigenvalues there is none: what comes back then belongs to the
+/// pair's real part, and is no eigenvector.
+pub fn real_eigenvector(m: DMat2) -> DVec2 {
+    let (a, b, c, d) = (m.x_axis.x, m.y_axis.x, m.x_axis.y, m.y_axis.y);
+    let (half, root) = (0.5 * (a + d), (0.25 * (a - d) * (a - d) + b * c).max(0.0).sqrt());
+    let (first, second) = (eigenvector(m, half + root), eigenvector(m, half - root));
+    if second.x > first.x {
+        second
+    } else {
+        first
+    }
+}
+
 /// Everything about one map, worked out once.
 #[derive(Clone, Copy, Debug)]
 pub struct Facts2 {
@@ -793,6 +810,32 @@ mod tests {
             assert!(apart(exp(m * 0.5) * exp(m * 0.5), e) < 1e-8 * (1.0 + size(e)) && apart(exp(m) * exp(m * -1.0), DMat2::IDENTITY) < 1e-7 * (1.0 + size(e)));
         }
         assert!(apart(exp(DMat2::ZERO), DMat2::IDENTITY) < 1e-15);
+    }
+
+    /// The eigenvector found to full precision is one, also where the two eigenvalues
+    /// are a hair apart.
+    #[test]
+    fn the_precise_eigenvector_is_an_eigenvector() {
+        let mut rng = Rng::new(21);
+        let mut close = 0;
+        for round in 0..400 {
+            // two eigenvalues, far apart or (every other round) a hair apart, on two lines
+            let (l1, gap) = (rng.normal() as f64, if round % 2 == 0 { rng.normal() as f64 } else { 1e-5 * rng.normal() as f64 });
+            let x = random(&mut rng, 1.0);
+            if x.determinant().abs() < 0.2 {
+                continue;
+            }
+            let m = x * rows(l1, 0.0, 0.0, l1 + gap) * x.inverse();
+            let v = real_eigenvector(m);
+            let l = v.dot(m * v);
+            assert!((v.length() - 1.0).abs() < 1e-12 && v.x >= 0.0);
+            assert!((m * v - v * l).length() < 1e-9 * size(m).max(1.0) / x.determinant().abs(), "{m}: {v}");
+            close += (round % 2 == 1) as usize;
+        }
+        // (the case it is for did come up: eigenvalues a hair apart)
+        assert!(close > 50, "{close}");
+        assert_eq!(real_eigenvector(DMat2::IDENTITY * 2.0), DVec2::X);
+        assert_eq!(real_eigenvector(rows(1.0, 1.0, 0.0, 1.0)), DVec2::X);
     }
 
     #[test]

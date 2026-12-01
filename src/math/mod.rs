@@ -5,6 +5,7 @@ pub mod autograd;
 pub mod causal;
 pub mod complex;
 pub mod expr;
+pub mod factor;
 pub mod hermite;
 pub mod laws;
 pub mod linalg;

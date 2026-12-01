@@ -18,10 +18,13 @@ use glam::{DMat3, DVec3, Quat};
 mod eigen;
 mod gallery;
 mod moves;
+mod steps;
 mod stretch;
 mod theorems;
 mod undo;
 mod words;
+
+use steps::{on_the_way, Route};
 
 pub const DEF: SceneDef = SceneDef {
     id: "linmap3",
@@ -253,51 +256,6 @@ fn magnet(m: Mat3, j: usize, p: Vec3, reach: f32) -> Vec3 {
     (q * 1e5).round() / 1e5
 }
 
-/// How the animation gets from space as it was to space after the map.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Route {
-    Straight,
-    StretchTurn,
-    TurnStretchTurn,
-}
-
-const ROUTES: [Route; 3] = [Route::Straight, Route::StretchTurn, Route::TurnStretchTurn];
-
-impl Route {
-    fn name(self) -> &'static str {
-        match self {
-            Route::Straight => "straight there",
-            Route::StretchTurn => "stretch, then turn",
-            Route::TurnStretchTurn => "turn, stretch, turn",
-        }
-    }
-
-    fn seconds(self) -> f32 {
-        match self {
-            Route::Straight => 2.0,
-            Route::StretchTurn => 3.4,
-            Route::TurnStretchTurn => 4.6,
-        }
-    }
-
-    fn stages(self) -> usize {
-        match self {
-            Route::Straight => 1,
-            Route::StretchTurn => 2,
-            Route::TurnStretchTurn => 3,
-        }
-    }
-
-    /// What it shows, for whoever hovers over it or reads the foot of the panel.
-    fn note(self) -> &'static str {
-        match self {
-            Route::Straight => "Every point goes straight to where it lands.",
-            Route::StretchTurn => r"Any map is a stretch along three lines at right angles, with no turning, followed by a map that keeps lengths (a turn; with a mirror, if the map turns space inside out): $A = QS$.",
-            Route::TurnStretchTurn => r"Any map is a turn, then a stretch along the three axes, then another turn: $A = U \Sigma V^\top$, the singular value decomposition.",
-        }
-    }
-}
-
 // ----- the controls: what each says, and what it does -------------------------------------
 //
 // (What a control does is not written under it: it comes up on hovering, and is
@@ -387,51 +345,6 @@ impl Look {
     const FULL: Look = Look { floor_on: true, floor: 1.0, solid: 1.0, names: true, before: true, tags: true };
     /// The map's own marks and nothing else.
     const BARE: Look = Look { floor_on: false, floor: 1.0, solid: 1.0, names: false, before: false, tags: false };
-}
-
-/// The map at `t` of the way (0 to 1) along a route from the identity to `m`, and
-/// which stage of the route that is (from 0).
-fn on_the_way(route: Route, m: Mat3, t: f32) -> (Mat3, usize) {
-    if t >= 1.0 {
-        return (m, route.stages() - 1);
-    }
-    let t = t.max(0.0) as f64;
-    let f = Facts3::of(m.as_dmat3());
-    let id = DMat3::IDENTITY;
-    let stages = route.stages() as f64;
-    let stage = ((t * stages).floor() as usize).min(route.stages() - 1);
-    let within = smoothstep((t * stages - stage as f64) as f32) as f64;
-    let done = |k: usize| if stage > k { 1.0 } else if stage == k { within } else { 0.0 };
-    let shown = match route {
-        Route::Straight => id + (f.m - id) * within,
-        Route::StretchTurn => {
-            let (q, s) = f.polar();
-            let stretch = id + (s - id) * done(0);
-            let rest = if q.determinant() > 0.0 {
-                let (axis, angle) = maps3::axis_angle(q);
-                maps3::turn(axis, angle * done(1))
-            } else {
-                // a turn and a mirror: the turn turns, and the mirror squashes space
-                // flat on its way through to the other side
-                let (axis, more) = maps3::axis_angle(q * -1.0);
-                let turned = more - std::f64::consts::PI;
-                maps3::turn(axis, turned * done(1)) * (id - maps3::outer(axis, axis) * (2.0 * done(1)))
-            };
-            rest * stretch
-        }
-        Route::TurnStretchTurn => {
-            // m = u Σ vᵀ with u and v made turns (a frame that turns space inside out
-            // has its third arrow reversed, and the third stretch takes the sign)
-            let (du, dv) = (f.u.determinant().signum(), f.v.determinant().signum());
-            let last = |d: f64| DMat3::from_diagonal(DVec3::new(1.0, 1.0, d));
-            let (u, v) = (f.u * last(du), f.v * last(dv));
-            let s = [f.sigma[0], f.sigma[1], f.sigma[2] * du * dv];
-            let ((first, first_angle), (second, second_angle)) = (maps3::axis_angle(v.transpose()), maps3::axis_angle(u));
-            let stretch = DVec3::new(1.0 + (s[0] - 1.0) * done(1), 1.0 + (s[1] - 1.0) * done(1), 1.0 + (s[2] - 1.0) * done(1));
-            maps3::turn(second, second_angle * done(2)) * DMat3::from_diagonal(stretch) * maps3::turn(first, first_angle * done(0))
-        }
-    };
-    (shown.as_mat3(), stage)
 }
 
 /// The matrix on its way to another, after a tag was clicked.
@@ -607,7 +520,6 @@ impl Cx<'_> {
     /// heading and a few lines under it, for a theorem's statement or the factors of a
     /// factorisation. Left out of a picture too small to spare the room (the panel
     /// says the same).
-    #[allow(dead_code)] // (for the layers)
     pub fn plaque(&mut self, f: &mut Frame, heading: (&str, Color), lines: &[(&str, Color)]) {
         let view = f.view_size();
         let width = (view.x * 0.45 - 28.0).min(440.0);
@@ -616,6 +528,41 @@ impl Cx<'_> {
         }
         let corner = Vec2::new(12.0, view.y - 44.0 - self.feet);
         self.feet += bench::plaque(f, self.room, corner, width, heading, lines) + 8.0;
+    }
+
+    /// The same with rows of a formula and, beside it, what it is: for the factors of a
+    /// factorisation.
+    pub fn plaque_rows(&mut self, f: &mut Frame, heading: (&str, Color), rows: &[(&str, &str, Color)]) {
+        let view = f.view_size();
+        let width = (view.x * 0.45 - 28.0).min(440.0);
+        if width < 230.0 || view.y < 420.0 {
+            return;
+        }
+        let corner = Vec2::new(12.0, view.y - 44.0 - self.feet);
+        self.feet += bench::plaque_rows(f, self.room, corner, width, heading, rows) + 8.0;
+    }
+
+    /// A row of buttons at the foot of the picture, on the left, above what was placed
+    /// there before it; `lit` is the one drawn as chosen. Says which was clicked.
+    pub fn strip(&mut self, f: &mut Frame, words: &[String], lit: Option<usize>) -> Option<usize> {
+        let view = f.view_size();
+        let width = (view.x * 0.45 - 28.0).min(440.0);
+        if width < 230.0 || view.y < 420.0 {
+            return None;
+        }
+        let (boxes, bottom) = bench::flow(f, words, 12.0, 12.0 + width, 0.0, 22.0, 12.0);
+        // (laid out from 0 down: moved to stand on what is there already)
+        let lift = view.y - 44.0 - self.feet - bottom;
+        let mut clicked = None;
+        for (k, (min, max)) in boxes.iter().enumerate() {
+            let rect = (*min + Vec2::new(0.0, lift), *max + Vec2::new(0.0, lift));
+            if bench::chip(f, rect, &words[k], 12.0, lit == Some(k), true) {
+                clicked = Some(k);
+            }
+        }
+        self.room.wall(Vec2::new(12.0, lift), Vec2::new(12.0 + width, lift + bottom));
+        self.feet += bottom + 8.0;
+        clicked
     }
 
     fn write(&mut self, f: &mut Frame) {
@@ -783,7 +730,9 @@ impl LinearMap3 {
     /// Move the animations on by `dt` seconds of scene time.
     fn advance(&mut self, dt: f32) {
         if self.playing {
-            self.morph += dt / self.route.seconds();
+            // (a second and a half for each step of the route, and a little to begin with)
+            let stages = steps::moving(self.route, self.m.as_dmat3()).len() as f32;
+            self.morph += dt / (0.5 + 1.5 * stages);
             if self.morph >= 1.0 {
                 self.morph = 1.0;
                 self.playing = false;
@@ -933,10 +882,12 @@ impl LinearMap3 {
     /// the picture shows.
     fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) -> f32 {
         let facts = Facts3::of(self.m.as_dmat3());
-        let told = match (self.playing, self.route) {
-            (true, Route::StretchTurn) => ["First the stretch, with no turning ...", "... then the turn (with a mirror, if space is turned inside out)."][stage.min(1)].to_string(),
-            (true, Route::TurnStretchTurn) => ["First a turn ...", "... then a stretch along the three axes ...", "... then a second turn."][stage.min(2)].to_string(),
-            _ => words::describe(&facts).text,
+        let moving = steps::moving(self.route, facts.m);
+        let told = if self.playing && moving.len() > 1 {
+            let now = &moving[moving.len() - 1 - stage.min(moving.len() - 1)];
+            format!("Step ${}$ of ${}$, the factor ${}$: {}.", stage + 1, moving.len(), now.name, now.what)
+        } else {
+            words::describe(&facts).text
         };
         let mut keeps: Vec<Chip> = KINDS3[..3].iter().map(|k| Chip { kind: Some(k.index()), text: words::name(*k).to_string(), lit: facts.is(*k) }).collect();
         if facts.rank == 3 {
@@ -970,6 +921,63 @@ impl LinearMap3 {
             _ => {}
         }
         clicked.bottom
+    }
+
+    /// The factors of the route on the picture, at its foot: each with its matrix and
+    /// what it is, in the order they are applied, the one being applied lit; and over
+    /// them a button a step, to go to the picture after that many.
+    fn draw_steps(&mut self, f: &mut Frame, cx: &mut Cx, stage: usize) {
+        if self.route == Route::Straight {
+            return;
+        }
+        let m = self.m.as_dmat3();
+        let heading = (self.route.name(), pal::TEXT);
+        let factors = match steps::steps(self.route, m) {
+            Ok(factors) => factors,
+            Err(why) => {
+                cx.plaque(f, heading, &[(&why, pal::YELLOW.mix(pal::TEXT, 0.4)), ("The picture goes straight there instead.", pal::DIM)]);
+                if let Some((label, to)) = steps::remedy(self.route, m) {
+                    if cx.strip(f, &[label.to_string()], None) == Some(0) {
+                        self.go_to(to.as_mat3());
+                    }
+                }
+                return;
+            }
+        };
+        let moving = steps::moving(self.route, m);
+        let stages = moving.len();
+        // (how many of the moving steps are done, and whether one is under way)
+        let done = if self.morph >= 1.0 { stages } else { stage };
+        let mut lines: Vec<(String, &str, Color)> = Vec::new();
+        let mut order = 0;
+        for factor in factors.iter().rev() {
+            let color = if factor.idle {
+                pal::DIM
+            } else {
+                order += 1;
+                if self.morph < 1.0 && order == done + 1 {
+                    pal::YELLOW
+                } else if order <= done {
+                    pal::TEXT
+                } else {
+                    pal::DIM
+                }
+            };
+            let what = if factor.idle { "the identity: nothing to do" } else { factor.what };
+            lines.push((format!("${} = {}$", factor.name, factor.tex), what, color));
+        }
+        let shown: Vec<(&str, &str, Color)> = lines.iter().map(|(formula, what, color)| (formula.as_str(), *what, *color)).collect();
+        cx.plaque_rows(f, heading, &shown);
+        if stages > 1 {
+            let mut words: Vec<String> = vec!["replay".to_string(), "before".to_string()];
+            words.extend(moving.iter().rev().map(|s| format!("after ${}$", s.name)));
+            let at = (!self.playing).then(|| (0..=stages).find(|k| (self.morph * stages as f32 - *k as f32).abs() < 1e-3)).flatten();
+            match cx.strip(f, &words, at.map(|k| k + 1)) {
+                Some(0) => self.replay(),
+                Some(k) => (self.morph, self.playing) = ((k - 1) as f32 / stages as f32, false),
+                None => {}
+            }
+        }
     }
 
     /// The solid before the map and after it, and the volume it has then.
@@ -1245,6 +1253,9 @@ impl Scene for LinearMap3 {
         bench::option(ui, &mut self.look.names, OPT_NAMES);
         bench::option(ui, &mut self.look.before, OPT_BEFORE);
         bench::option(ui, &mut self.look.tags, OPT_TAGS);
+        let mut split = self.split;
+        bench::option(ui, &mut split, OPT_SPLIT);
+        self.set_split(split);
         // (while the map is set by where u, v and w land, all three are shown)
         let shown = [self.show_v || self.by_inputs, self.second || self.by_inputs, self.by_inputs];
         let (mut v, mut second) = (shown[0], shown[1]);
@@ -1285,19 +1296,59 @@ impl Scene for LinearMap3 {
         ui::section(ui, "Theorems");
         theorems::controls(&mut self.theorems, ui);
 
-        ui::section(ui, "Before and after");
-        let mut split = self.split;
-        bench::option(ui, &mut split, OPT_SPLIT);
-        self.set_split(split);
-        if ui.button("replay").clicked() {
+        // the map taken apart into simpler maps, and put together again a factor at a time
+        ui::section(ui, "Take it apart");
+        let groups: Vec<(&str, Vec<&str>)> = steps::GROUPS.iter().map(|(heading, routes)| (*heading, routes.iter().map(|r| r.name()).collect())).collect();
+        if let Some((g, e)) = bench::dropdown(ui, "routes", self.route.name(), &groups) {
+            self.route = steps::GROUPS[g].1[e];
             self.replay();
         }
+        ui.horizontal(|ui| {
+            if ui.button("replay").clicked() {
+                self.replay();
+            }
+            // one button a step: to the picture as it is after that many
+            let stages = steps::moving(self.route, self.m.as_dmat3()).len();
+            if stages > 1 {
+                for k in 0..=stages {
+                    let at = (self.morph * stages as f32 - k as f32).abs() < 1e-3 && !self.playing;
+                    if ui.selectable_label(at, ui::label_text(ui, &k.to_string(), 12.5, None, false)).on_hover_text("the picture after this many of the steps").clicked() {
+                        (self.morph, self.playing) = (k as f32 / stages as f32, false);
+                    }
+                }
+            }
+        });
         ui::slider(ui, "progress", &mut self.morph, 0.0..=1.0);
-        let routes = ROUTES.map(|r| (r.name(), r.note()));
-        let mut k = ROUTES.iter().position(|r| *r == self.route).unwrap_or(0);
-        if bench::choice(ui, &routes, &mut k) {
-            self.route = ROUTES[k];
-            self.replay();
+        match steps::steps(self.route, self.m.as_dmat3()) {
+            Ok(factors) if self.route != Route::Straight => {
+                ui::equation(ui, self.route.formula());
+                // (in the order they are applied: the factor written last comes first)
+                for (k, factor) in factors.iter().rev().enumerate() {
+                    let lead = if k == 0 {
+                        "First"
+                    } else if k + 1 == factors.len() {
+                        "Last"
+                    } else {
+                        "Then"
+                    };
+                    let detail = steps::detail(factor.m);
+                    ui::equation(ui, &format!("{} = {}", factor.name, factor.tex));
+                    if factor.idle {
+                        ui::note(ui, &format!("{lead}: nothing to do, it is the identity."));
+                    } else {
+                        ui::note(ui, &format!("{lead}: {}{}{}.", factor.what, if detail.is_empty() { "" } else { ", " }, detail));
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(why) => {
+                ui::note(ui, &format!("{why} The picture goes straight there instead."));
+                if let Some((label, to)) = steps::remedy(self.route, self.m.as_dmat3()) {
+                    if ui.button(label).clicked() {
+                        self.go_to(to.as_mat3());
+                    }
+                }
+            }
         }
 
         let facts = Facts3::of(self.m.as_dmat3());
@@ -1405,8 +1456,10 @@ impl Scene for LinearMap3 {
             ui::term(ui, &format!("Keep {}:", lock.0), lock.1);
         }
         bench::about(ui, &[OPT_SNAP, OPT_INPUT, OPT_SECOND, OPT_REPEAT, OPT_VOLUME, OPT_SPLIT]);
-        ui::term(ui, "Replay and progress:", "the picture goes from space as it was (0) to space after the map (1), by one of three routes. The arrow tips can be dragged at 1.");
-        bench::about(ui, &routes);
+        ui::term(ui, "Take it apart:", "the list holds ways of writing the map as a product of simpler maps. With one chosen, the picture goes from space as it was (progress 0) to space after the map (progress 1) a factor at a time, the factor written last first; the factors are listed in the order they are applied, and on the picture. \"Replay\" plays it from the start, the numbered buttons go to the picture after that many steps, and the slider goes anywhere between. The arrow tips can be dragged at progress 1. A matrix that has no factorisation of the kind chosen says why not.");
+        for route in steps::routes() {
+            ui::term(ui, &format!("{}:", route.name()), route.note());
+        }
         bench::about(ui, &[OPT_STRETCH]);
         stretch::about(ui);
         bench::about(ui, &[OPT_EIGEN]);
@@ -1494,6 +1547,8 @@ impl Scene for LinearMap3 {
             f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
         }
         let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, feet: 0.0, names: self.look.names };
+        // (the route's buttons before the handles in space: a click on a button is the button's)
+        self.draw_steps(f, &mut cx, stage);
         if self.show_volume {
             self.draw_shape(f, &mut cx);
         }
@@ -1612,7 +1667,9 @@ mod tests {
         for _ in 0..60 {
             let m = random(&mut rng);
             inside_out += (m.determinant() < 0.0) as usize;
-            for route in ROUTES {
+            // (the routes every map has, with one bound on their steps; the rest, each
+            // with a bound of its own, are held in `steps`)
+            for route in [Route::Straight, Route::StretchTurn, Route::TurnStretchTurn] {
                 assert_eq!(on_the_way(route, m, 1.0).0, m);
                 assert!((on_the_way(route, m, 0.0).0 - Mat3::IDENTITY).to_cols_array().iter().all(|e| e.abs() < 1e-5));
                 let steps = 300;
@@ -1725,7 +1782,7 @@ mod tests {
             (Mat3::ZERO, 0),
         ];
         for (g, want) in cases {
-            for route in ROUTES {
+            for route in steps::routes() {
                 for morph in [0.0, 0.5, 1.0] {
                     let shown = on_the_way(route, g, morph).0;
                     assert!(shown.is_finite() && lattice().all(|(p, _)| (shown * p).is_finite()), "{g} {route:?}");
