@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::scenes::linalg::spectrum::{self, Bound, Spectrum};
+use crate::scenes::stats::plot;
 
 /// The colour of what a theorem draws, and lighter and fainter shades of it.
 const THEOREM: Color = bench::THEOREM;
@@ -29,6 +30,7 @@ pub enum Which {
     Rank,
     Spectral,
     Perron,
+    Line,
 }
 
 /// A theorem as the panel lists it.
@@ -103,7 +105,7 @@ pub const GROUPS: &[(&str, &[Theorem])] = &[
             name: "Cramer's rule",
             says: r"x_k = \frac{\det A_k}{\det A}, \quad A_k = A \text{ with column } k \text{ replaced by } b",
             look: r"Drag the orchid dot $b$. The input $x$ that lands on it has $x_k = \det A_k / \det A$: the orchid solid, on the columns with column $k$ replaced by $b$ (choose $k$ below), has $x_k$ times the volume of the solid on the columns (teal edges). The two share a face, and $b$ stands $x_k$ times as high above it as column $k$ does (the dashed drops). The path from $0$ along the columns, by $x_1$, $x_2$ and $x_3$, ends on $b$.",
-            why: r"Both solids stand on the face of the two columns that are kept, and a volume is its base times its height. As $b = x_1 Ae_1 + x_2 Ae_2 + x_3 Ae_3$, and moving along the two kept columns does not change a height above their face, $b$ stands as high as $x_k Ae_k$ does: $x_k$ times as high as $Ae_k$. So $\det A_k = x_k \det A$. Where $\det A = 0$ there is nothing to divide by: the columns lie in a plane, and $b$ is reached by a whole line of inputs, or by none.",
+            why: r"Both solids stand on the face of the two columns that are kept, and a volume is its base times its height. As $b = x_1 Ae_1 + x_2 Ae_2 + x_3 Ae_3$, and moving along the two kept columns does not change a height above their face, $b$ stands as high as $x_k Ae_k$ does: $x_k$ times as high as $Ae_k$. So $\det A_k = x_k \det A$. Where $\det A = 0$ there is nothing to divide by: the columns lie in a plane, and $b$ is reached by a whole line (or plane) of inputs, or by none.",
         },
         ],
     ),
@@ -132,6 +134,13 @@ pub const GROUPS: &[(&str, &[Theorem])] = &[
             says: r"\text{every } a_{ij} > 0 \implies \lambda_1 > |\lambda_2|,\ |\lambda_3|, \quad Ae = \lambda_1 e \text{ with every } e_i > 0",
             look: r"The faint orchid triangle is the octant of arrows with every number positive, cut by the plane through $2e_1$, $2e_2$ and $2e_3$. A map with every entry positive sends the octant into itself: the next triangle is where it goes, cut by the same plane, the next where it goes again, each inside the last. They close in on one point, on the eigenvector of the largest eigenvalue (the orchid line), towards which the map turns every arrow of the octant. Make an entry $0$ or less and the theorem says nothing: the picture then shows where the map sends the octant once.",
             why: r"Arrows with every number positive are sent to arrows with every number positive, so the triangle is sent inside itself, and again inside that; and each time it shrinks by at least a fixed share, in a measure of distance suited to the octant. So the triangles close in on one point, whose line the map keeps: an eigenvector with every number positive. That is the idea of it; that its eigenvalue is larger in size than the other two, and not repeated, takes more.",
+        },
+        Theorem {
+            which: Which::Line,
+            name: "a line that stays put",
+            says: r"\det(A - xI) = 0 \text{ for a real } x = \lambda, \text{ so } Ae = \lambda e \text{ for an arrow } e \ne 0",
+            look: r"The chart plots $\det(A - xI)$ against $x$: a polynomial of degree 3 that begins with $-x^3$, so it is positive far to the left, negative far to the right, and must cross $0$ in between. Where it does (the dots) is a real eigenvalue $\lambda$, and $A - \lambda I$ squashes space, sending a whole line to $0$: the line the map keeps in place (orchid), each of its points scaled by $\lambda$. Try a turn: the line kept is its axis. The plane has no such theorem: a quarter turn of the plane keeps no line.",
+            why: r"A real polynomial of odd degree takes both signs, far enough out on either side, and goes from one to the other without a jump, so it is $0$ somewhere in between. At such an $x = \lambda$, $\det(A - \lambda I) = 0$: the map $A - \lambda I$ squashes space, so it sends some arrow $e$ other than $0$ to $0$, and that says $Ae = \lambda e$. In the plane the polynomial has degree 2, which need not be $0$ anywhere: a quarter turn has $x^2 + 1$. For a turn of space the line kept is the axis it turns about (Euler's theorem on rotations).",
         }],
     ),
 ];
@@ -164,6 +173,9 @@ pub struct State {
     pub symmetric: bool,
     /// Whether every entry of the map last drawn was positive.
     pub positive: bool,
+    /// The arrows along the lines drawn last frame (unused places 0), each pointing the
+    /// way it was drawn: see [`steady`].
+    pub drawn: [DVec3; 6],
 }
 
 /// A map a button asks for, worked out from the map as it stands.
@@ -193,7 +205,7 @@ impl Default for State {
     fn default() -> Self {
         // (b is where the opening map sends (−0.4, 0.8, 0.5); the third column, which the
         // opening map leaves nearly upright over the other two, is the one replaced)
-        State { which: None, discs: 0, b: Vec3::new(-0.70, 0.78, 0.94), column: 2, asked: None, rank: 3, symmetric: false, positive: false }
+        State { which: None, discs: 0, b: Vec3::new(-0.70, 0.78, 0.94), column: 2, asked: None, rank: 3, symmetric: false, positive: false, drawn: [DVec3::ZERO; 6] }
     }
 }
 
@@ -290,6 +302,10 @@ pub fn key(state: &State) -> Vec<(Color, String)> {
             (THEOREM, r"faint orchid: the octant of arrows with every number positive, as the triangle where it meets the plane through $2e_1$, $2e_2$, $2e_3$; orchid, inside it, where $A$, $A^2$, ... send it, cut by the same plane, each inside the last".to_string()),
             (THEOREM, r"the orchid line: the eigenvector of the largest eigenvalue, $\lambda_1$, on which the triangles close in".to_string()),
             (bench::THEOREM_OTHER, "teal, when an entry is not positive: where the map sends the octant's triangle, once".to_string()),
+        ],
+        Which::Line => vec![
+            (THEOREM, r"orchid: the lines the map keeps in place, each of its points scaled by its $\lambda$ (an orchid sheet: a plane every line of which is kept)".to_string()),
+            (THEOREM, r"the chart: $\det(A - xI)$ against $x$, positive far to the left and negative far to the right; the dots, where it is $0$, are the real eigenvalues".to_string()),
         ],
         Which::Spectral => vec![
             (THEOREM, r"orchid: the eigenvector lines (dashed: lines chosen in a plane of eigenvectors, the orchid sheet); the white squares mark right angles, and the arcs the angles between lines that are not at right angles, each with its size".to_string()),
@@ -434,6 +450,26 @@ pub fn numbers(state: &State, ui: &mut egui::Ui, facts: &Facts3, v: DVec3) {
                 None => ui::note(ui, &perron_case(facts)),
             }
         }
+        Which::Line => {
+            let (t, c, d) = (facts.trace, c2(m), facts.det);
+            ui::equation(ui, &format!(r"\det(A - xI) = -x^3 {}\,x^2 {}\,x {}", signed_amount(t), signed_amount(-c), signed_amount(d)));
+            let roots: Vec<String> = facts.eigen.real.iter().map(|r| format!("${}${}", num(r.l, 3), eigen_times(r.times))).collect();
+            ui::readout(ui, "where it is $0$: the real eigenvalues", roots.join(", "));
+            if let Some(p) = facts.eigen.pair {
+                ui::readout(ui, "and a complex pair, off the real line", format!(r"${} \pm {}\,i$", num(p.re, 3), num(p.im, 3)));
+            }
+            let kept = Kept::of(facts);
+            for (e, l) in &kept.lines {
+                ui::readout(ui, &format!(r"kept, with $\lambda = {}$: the line along", num(*l, 3)), point(*e, 2));
+            }
+            for (plane, l) in &kept.planes {
+                ui::readout(ui, &format!(r"kept, with $\lambda = {}$: every line of the plane at right angles to", num(*l, 3)), point(plane[0].cross(plane[1]), 2));
+            }
+            if let Some(l) = kept.every {
+                ui::readout(ui, "kept: every line, with", format!(r"$\lambda = {}$", num(l, 3)));
+            }
+            ui::note(ui, r"In the plane, a quarter turn has $\det(A - xI) = x^2 + 1$, which is never $0$: it keeps no line. In space the polynomial has degree 3, and some line is always kept.");
+        }
         Which::Spectral => {
             let lines = Lines::of(facts);
             let s = Spectrum::of3(facts);
@@ -539,9 +575,10 @@ pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
         Which::Hadamard => draw_hadamard(f, cx),
         Which::Transpose => draw_transpose(f, cx),
         Which::Cramer => draw_cramer(state, f, cx),
-        Which::Rank => draw_rank(f, cx),
-        Which::Spectral => draw_spectral(f, cx),
+        Which::Rank => draw_rank(state, f, cx),
+        Which::Spectral => draw_spectral(state, f, cx),
         Which::Perron => draw_perron(f, cx),
+        Which::Line => draw_line(state, f, cx),
     }
 }
 
@@ -604,6 +641,27 @@ fn largest_share(inside: impl Fn(f64) -> bool, least: f64) -> f64 {
         }
     }
     low
+}
+
+/// Arrows along lines through 0 (or in planes), each turned to point the way the nearest
+/// of the arrows drawn in the frame before did (`drawn`, which is then set to these). The
+/// arithmetic settles a line's arrow only up to its sign, and may turn it round from one
+/// frame to the next (`maps3::forward` does, where two of its numbers pass each other in
+/// size): a name or a mark set on one side of 0 would hop to the other.
+fn steady(drawn: &mut [DVec3; 6], arrows: &[DVec3]) -> Vec<DVec3> {
+    let before: Vec<DVec3> = drawn.iter().copied().filter(|d| *d != DVec3::ZERO).collect();
+    let out: Vec<DVec3> = arrows
+        .iter()
+        .map(|a| match before.iter().max_by(|p, q| a.dot(**p).abs().total_cmp(&a.dot(**q).abs())) {
+            Some(p) if a.dot(*p) < -1e-6 => -*a,
+            _ => *a,
+        })
+        .collect();
+    *drawn = [DVec3::ZERO; 6];
+    for (k, a) in out.iter().take(6).enumerate() {
+        drawn[k] = *a;
+    }
+    out
 }
 
 // ----- Cayley–Hamilton ------------------------------------------------------------------------
@@ -752,7 +810,9 @@ impl Upright {
         let across = |c: DVec3| c - first * c.dot(first);
         let second = [columns[1], columns[2]].iter().map(|c| across(*c)).find_map(|p| (p.length() > tiny).then(|| p.normalize())).unwrap_or_else(|| first.any_orthonormal_vector());
         let normal = first.cross(second);
-        let third = if columns[2].dot(normal) < 0.0 { -normal } else { normal };
+        // (on the third column's side of the plane; where it lies in the plane, as near
+        // as rounding goes, always the same side)
+        let third = if columns[2].dot(normal) < -1e-12 * maps3::size(m).max(1e-300).powi(1) { -normal } else { normal };
         let heights = [columns[0].length(), across(columns[1]).length(), columns[2].dot(normal).abs()];
         Upright { columns, frame: [first, second, third], heights }
     }
@@ -1048,6 +1108,14 @@ impl Cramer {
     }
 }
 
+/// Is the point `p` of a space in sight on the picture? (A name is not written for a
+/// point out of sight: as the map comes close to squashing space, the answer to Ax = b
+/// races away.)
+fn in_sight(f: &Frame, space: Space, p: Vec3) -> bool {
+    let view = f.view_size();
+    on_screen(f, space.at(p)).is_some_and(|s| s.x >= 0.0 && s.y >= 0.0 && s.x <= view.x && s.y <= view.y)
+}
+
 /// The handle of the target b.
 const TARGET: u32 = 70;
 
@@ -1116,13 +1184,18 @@ fn draw_cramer(state: &mut State, f: &mut Frame, cx: &mut Cx) {
                 let tone = if j == k { THEOREM } else { THEOREM.mix(pal::WHITE, 0.45) };
                 now.arrow(f, at.as_vec3(), next.as_vec3(), width, tone);
                 cx.busy(f, now, at.as_vec3(), next.as_vec3());
-                cx.name(("cramer leg", j), now, ((at + next) * 0.5).as_vec3(), format!(r"${}\,Ae_{}$", amount(x[j]), j + 1), 12.5, tone);
+                let middle = ((at + next) * 0.5).as_vec3();
+                if in_sight(f, now, middle) {
+                    cx.name(("cramer leg", j), now, middle, format!(r"${}\,Ae_{}$", amount(x[j]), j + 1), 12.5, tone);
+                }
                 at = next;
             }
             let xf = x.as_vec3();
             was.dashed(f, Vec3::ZERO, xf, 1.3, THEOREM.a(0.7));
             was.dot(f, xf, 8.0, THEOREM.mix(pal::WHITE, 0.3));
-            cx.name("cramer x", was, xf, "$x$", 15.0, THEOREM.mix(pal::WHITE, 0.3));
+            if in_sight(f, was, xf) {
+                cx.name("cramer x", was, xf, "$x$", 15.0, THEOREM.mix(pal::WHITE, 0.3));
+            }
         } else {
             // b is not reached: the nearest point that is
             let near = onto_columns(&facts, bd).as_vec3();
@@ -1184,6 +1257,16 @@ struct Four {
 }
 
 impl Four {
+    /// The same spaces with their arrows pointing as those drawn before (see [`steady`]).
+    fn steadied(mut self, drawn: &mut [DVec3; 6]) -> Four {
+        let all: Vec<DVec3> = self.rows.iter().chain(&self.null).chain(&self.columns).chain(&self.left).copied().collect();
+        let mut turned = steady(drawn, &all).into_iter();
+        for d in self.rows.iter_mut().chain(self.null.iter_mut()).chain(self.columns.iter_mut()).chain(self.left.iter_mut()) {
+            *d = turned.next().unwrap_or(*d);
+        }
+        self
+    }
+
     fn of(facts: &Facts3) -> Four {
         let r = facts.rank.min(3);
         let (v, u) = (facts.v, facts.u);
@@ -1245,10 +1328,10 @@ fn rank_case(rank: usize) -> String {
 
 /// Rank and nullity: in space before the map the rows, what they span and what is sent
 /// to 0; in space after it what is reached and what is at right angles to that.
-fn draw_rank(f: &mut Frame, cx: &mut Cx) {
+fn draw_rank(state: &mut State, f: &mut Frame, cx: &mut Cx) {
     let now = cx.now;
     let facts = cx.facts.clone();
-    let four = Four::of(&facts);
+    let four = Four::of(&facts).steadied(&mut state.drawn);
     let m = facts.m;
     let rows: Vec<Vec3> = (0..3).map(|i| m.row(i).as_vec3()).collect();
     let columns: Vec<Vec3> = (0..3).map(|j| m.col(j).as_vec3()).collect();
@@ -1318,6 +1401,31 @@ struct Lines {
 }
 
 impl Lines {
+    /// The same lines and planes with their arrows pointing as those drawn before (see
+    /// [`steady`]).
+    fn steadied(mut self, drawn: &mut [DVec3; 6]) -> Lines {
+        let mut all: Vec<DVec3> = self.lines.iter().map(|l| l.0).collect();
+        all.extend(self.planes.iter().flat_map(|p| p.0));
+        if let Some(p) = self.pair {
+            all.extend(p.plane);
+        }
+        let mut turned = steady(drawn, &all).into_iter();
+        for line in &mut self.lines {
+            line.0 = turned.next().unwrap_or(line.0);
+        }
+        for plane in &mut self.planes {
+            for e in &mut plane.0 {
+                *e = turned.next().unwrap_or(*e);
+            }
+        }
+        if let Some(p) = &mut self.pair {
+            for e in &mut p.plane {
+                *e = turned.next().unwrap_or(*e);
+            }
+        }
+        self
+    }
+
     fn of(facts: &Facts3) -> Lines {
         let m = facts.m;
         let mut out = Lines { symmetric: facts.is(Kind3::Symmetric), lines: Vec::new(), planes: Vec::new(), every: None, pair: None, defective: false };
@@ -1364,7 +1472,10 @@ impl Lines {
         let settled: Vec<DVec3> = self.lines.iter().filter(|l| !l.2).map(|l| l.0).collect();
         for (j, a) in settled.iter().enumerate() {
             for b in &settled[..j] {
-                let b = if a.dot(*b) < 0.0 { -*b } else { *b };
+                // (turned only where the angle is clearly more than a right angle: lines at
+                // right angles, as a symmetric map's are, would otherwise have their mark
+                // turned to and fro by the rounding of a dot product that is all but 0)
+                let b = if a.dot(*b) < -1e-9 { -*b } else { *b };
                 out.push((b, *a, line_angle(*a, b)));
             }
         }
@@ -1444,10 +1555,10 @@ fn spectral_case(lines: &Lines) -> String {
 /// The spectral theorem in space after the map (in both spaces, side by side: a line kept
 /// is the same line in each): the eigenvector lines, the planes of eigenvectors and of a
 /// complex pair, and the angles between them, marked and measured.
-fn draw_spectral(f: &mut Frame, cx: &mut Cx) {
+fn draw_spectral(state: &mut State, f: &mut Frame, cx: &mut Cx) {
     let now = cx.now;
     let facts = cx.facts.clone();
-    let lines = Lines::of(&facts);
+    let lines = Lines::of(&facts).steadied(&mut state.drawn);
     let both: Vec<Space> = if cx.split { vec![cx.was, now] } else { vec![now] };
     for (d, _, chosen) in &lines.lines {
         let d = d.as_vec3() * LONG;
@@ -1652,6 +1763,183 @@ fn draw_perron(f: &mut Frame, cx: &mut Cx) {
     ];
     let said: Vec<(&str, Color)> = lines.iter().map(|(t, c)| (t.as_str(), *c)).collect();
     cx.plaque(f, ("Perron and Frobenius", THEOREM), &said);
+}
+
+// ----- a line that stays put ---------------------------------------------------------------------
+
+/// det(A − xI) = −x³ + (tr A) x² − c₂ x + det A, at x.
+fn char_poly(t: f64, c: f64, d: f64, x: f64) -> f64 {
+    ((t - x) * x - c) * x + d
+}
+
+/// The window of x the chart shows: about the real roots and the real part of a complex
+/// pair, half as wide again either side, and at least 1 either way of its middle. A
+/// function of the roots with no jump in it (two real roots that meet and part as a
+/// pair meet at the pair's real part).
+fn poly_window(facts: &Facts3) -> [f64; 2] {
+    let mut at: Vec<f64> = facts.eigen.real.iter().map(|r| r.l).collect();
+    if let Some(p) = facts.eigen.pair {
+        at.push(p.re);
+    }
+    let (lo, hi) = (at.iter().copied().fold(f64::MAX, f64::min), at.iter().copied().fold(f64::MIN, f64::max));
+    if !(lo.is_finite() && hi.is_finite()) {
+        return [-2.0, 2.0];
+    }
+    let (mid, half) = ((lo + hi) * 0.5, ((hi - lo) * 0.75).max(1.0));
+    [mid - half, mid + half]
+}
+
+/// How far the lines kept are drawn either way from 0 (world units).
+const KEPT: f32 = 2.7;
+
+/// How many points the chart's curve is drawn with.
+const CURVE: usize = 161;
+
+/// The batches of the chart's dots (`plot::dot_batch`): their dark rims and the dots.
+const ROOT_RIMS: u8 = 28;
+const ROOT_DOTS: u8 = 29;
+
+/// The chart's curve: `CURVE` points of det(A − xI) across the window, and how far up and
+/// down the chart reaches (a little beyond the curve, so that none of it is cut).
+fn poly_curve(facts: &Facts3) -> (Vec<(f64, f64)>, f64) {
+    let (t, c, d) = (facts.trace, c2(facts.m), facts.det);
+    let [lo, hi] = poly_window(facts);
+    let points: Vec<(f64, f64)> = (0..CURVE).map(|i| lo + (hi - lo) * i as f64 / (CURVE - 1) as f64).map(|x| (x, char_poly(t, c, d, x))).collect();
+    let top = points.iter().map(|p| p.1.abs()).fold(0.0, f64::max);
+    (points, (top * 1.12).max(1e-6))
+}
+
+/// The lines the map keeps, as the picture draws them: each line with its eigenvalue;
+/// each plane of eigenvectors (every line of it kept); and whether every line is kept,
+/// with the eigenvalue.
+struct Kept {
+    lines: Vec<(DVec3, f64)>,
+    planes: Vec<([DVec3; 2], f64)>,
+    every: Option<f64>,
+}
+
+impl Kept {
+    fn of(facts: &Facts3) -> Kept {
+        let mut kept = Kept { lines: Vec::new(), planes: Vec::new(), every: None };
+        for r in &facts.eigen.real {
+            match r.along.as_slice() {
+                [e] => kept.lines.push((*e, r.l)),
+                [a, b] => kept.planes.push(([*a, *b], r.l)),
+                _ => kept.every = Some(r.l),
+            }
+        }
+        kept
+    }
+}
+
+/// "(twice)" and so on, for a root repeated.
+fn eigen_times(n: usize) -> &'static str {
+    match n {
+        1 => "",
+        2 => " (twice)",
+        _ => " (three times)",
+    }
+}
+
+/// What the plaque says of the roots and the lines kept.
+fn line_case(facts: &Facts3) -> String {
+    let roots: Vec<String> = facts.eigen.real.iter().map(|r| format!("${}${}", amount(r.l), eigen_times(r.times))).collect();
+    let kept = Kept::of(facts);
+    let lines = kept.lines.len();
+    let what = if kept.every.is_some() {
+        "every line is kept".to_string()
+    } else if !kept.planes.is_empty() {
+        format!("a plane every line of which is kept{}", if lines > 0 { ", and one line more" } else { "" })
+    } else {
+        ["one line is kept", "two lines are kept", "three lines are kept"][lines.max(1).min(3) - 1].to_string()
+    };
+    let pair = facts.eigen.pair.map_or(String::new(), |p| format!(r" The other two roots are a complex pair, ${} \pm {}\,i$, off the real line.", amount(p.re), amount(p.im)));
+    let axis = if facts.is(Kind3::Rotation) && !facts.is(Kind3::Identity) { " The map turns space, and the line kept is the axis it turns about: every point of it stays where it is." } else { "" };
+    format!("Here it is $0$ at {}: {what}.{pair}{axis}", listed(&roots))
+}
+
+/// A line that stays put: the chart of det(A − xI) with its real roots marked, and in
+/// space the lines the map keeps.
+fn draw_line(state: &mut State, f: &mut Frame, cx: &mut Cx) {
+    let now = cx.now;
+    let facts = cx.facts.clone();
+    let mut kept = Kept::of(&facts);
+    let arrows = steady(&mut state.drawn, &kept.lines.iter().map(|l| l.0).collect::<Vec<_>>());
+    for (line, arrow) in kept.lines.iter_mut().zip(arrows) {
+        line.0 = arrow;
+    }
+    let both: Vec<Space> = if cx.split { vec![cx.was, now] } else { vec![now] };
+    let light = THEOREM.mix(pal::WHITE, 0.4);
+    for (k, (e, l)) in kept.lines.iter().enumerate() {
+        // (out past where the eigenvector layer keeps names off its own line, so that
+        // this line's name has a clear side to go on)
+        let d = e.as_vec3() * KEPT;
+        for space in &both {
+            space.line(f, -d, d, 2.4, THEOREM);
+        }
+        cx.busy(f, now, -d, d);
+        let rotation = facts.is(Kind3::Rotation) && !facts.is(Kind3::Identity);
+        let name = if rotation { "the axis: kept, every point of it in place".to_string() } else { format!(r"kept: $\lambda = {}$", amount(*l)) };
+        cx.name(("line kept", k), now, d, name, 12.5, light);
+    }
+    for (k, (plane, l)) in kept.planes.iter().enumerate() {
+        let [a, b] = maps3::plane_frame(plane[0], plane[1]).map(|e| e.as_vec3());
+        for space in &both {
+            space.plane(f, Vec3::ZERO, a, b, LONG * 0.8, THEOREM);
+        }
+        cx.name(("plane kept", k), now, (a + b) * LONG * 0.6, format!(r"every line in it kept: $\lambda = {}$", amount(*l)), 12.5, light);
+    }
+    if let Some(l) = kept.every {
+        cx.name("every kept", now, Vec3::new(1.0, -1.0, 1.0).normalize() * LONG, format!(r"every line kept: $\lambda = {}$", amount(l)), 12.5, light);
+    }
+    draw_poly_chart(f, cx, &facts);
+    let said = [
+        (r"$\det(A - xI)$ has degree 3: positive far to the left, negative far to the right, so $0$ somewhere in between, at a real eigenvalue $\lambda$, whose line the map keeps.".to_string(), pal::TEXT),
+        (line_case(&facts), pal::TEXT),
+    ];
+    let said: Vec<(&str, Color)> = said.iter().map(|(t, c)| (t.as_str(), *c)).collect();
+    cx.plaque(f, ("A line that stays put", THEOREM), &said);
+}
+
+/// The chart of det(A − xI) against x, with its real roots marked.
+fn draw_poly_chart(f: &mut Frame, cx: &mut Cx, facts: &Facts3) {
+    let narrow = f.view_size().x < 700.0;
+    // (on a narrow picture with the two spaces one above the other, the chart would hide
+    // the half of space after the map it lies over)
+    if narrow && cx.split {
+        return;
+    }
+    let Some((min, max)) = eigen::chart_room(f, cx, Vec2::new(300.0, if narrow { 200.0 } else { 236.0 })) else { return };
+    hud_panel(f, min, max);
+    let rect = (min + Vec2::new(46.0, 50.0), max - Vec2::new(14.0, 40.0));
+    let (points, top) = poly_curve(facts);
+    let [lo, hi] = poly_window(facts);
+    let chart = plot::Plot::new(rect, [lo, hi], [-top, top]);
+    f.text_px(min + Vec2::new(10.0, 8.0), r"$\det(A - xI)$ against $x$", 12.0, pal::TEXT, Align2::LEFT_TOP);
+    let room = max.x - min.x - 20.0;
+    let says = ["positive far to the left, negative far to the right", "positive left, negative right"];
+    let said = says.iter().find(|t| f.text_size(t, 11.0).x <= room).unwrap_or(&says[1]);
+    f.text_px(min + Vec2::new(10.0, 25.0), *said, 11.0, THEOREM.mix(pal::TEXT, 0.5), Align2::LEFT_TOP);
+    chart.x_axis(f, "$x$", 10.5);
+    chart.y_axis(f, "", 10.5);
+    chart.hline(f, plot::MARKS, 0.0, 1.0, pal::DIM, false);
+    chart.path(f, plot::CURVES, points, 2.0, THEOREM);
+    // the real roots: where the curve crosses (or touches) 0
+    for r in &facts.eigen.real {
+        let at = chart.at(r.l, 0.0);
+        if !at.is_finite() {
+            continue;
+        }
+        let p = f.hud(at);
+        plot::dot_batch(f, ROOT_RIMS).push(p, 12.0, Color::hex(0x0D111B));
+        plot::dot_batch(f, ROOT_DOTS).push(p, 8.0, THEOREM.mix(pal::WHITE, 0.3));
+    }
+    if let Some(p) = facts.eigen.pair {
+        let text = format!(r"and ${} \pm {}\,i$, off the line", amount(p.re), amount(p.im));
+        if f.text_size(&text, 10.5).x <= room - 40.0 {
+            chart.text(f, chart.x[1], chart.y[1], Vec2::new(-4.0, 2.0), &text, 10.5, pal::DIM, Align2::RIGHT_TOP);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2141,6 +2429,97 @@ mod tests {
         assert_eq!(listed(&["a".to_string(), "b".to_string(), "c".to_string()]), "a, b and c");
         assert_eq!(entry_named((0, 1, -0.4)), "$a_{12} = −0.40$");
         assert!(crate::headless::mathlint::lint("linmap3", POSITIVE_BUTTON).is_empty());
+    }
+
+    /// A line that stays put: det(A − xI) is what the chart draws, positive at the
+    /// window's left end and negative at its right, 0 at every real eigenvalue (all of
+    /// which are in the window); the lines said to be kept are kept, with their
+    /// eigenvalues; a turn keeps its axis; the window moves without a jump as the map
+    /// does; and a quarter turn of the plane keeps no line.
+    #[test]
+    fn every_map_of_space_keeps_a_line() {
+        let mut rng = Rng::new(317);
+        let mut maps = matrices(318, 600);
+        for _ in 0..40 {
+            maps.push(maps3::turn(arrow(&mut rng).normalize(), rng.f32() as f64 * 3.0));
+        }
+        for m in maps {
+            let facts = Facts3::of(m);
+            let (t, c, d) = (facts.trace, c2(m), facts.det);
+            let scale = maps3::size(m).max(1.0);
+            for _ in 0..5 {
+                let x = rng.normal() as f64 * 3.0;
+                assert!((char_poly(t, c, d, x) - (m - DMat3::IDENTITY * x).determinant()).abs() <= 1e-9 * (scale + x.abs()).powi(3), "{m}");
+            }
+            let [lo, hi] = poly_window(&facts);
+            assert!(char_poly(t, c, d, lo) > 0.0 && char_poly(t, c, d, hi) < 0.0, "{m}: {lo} {hi}");
+            assert!(!facts.eigen.real.is_empty());
+            for r in &facts.eigen.real {
+                assert!(r.l > lo && r.l < hi && char_poly(t, c, d, r.l).abs() <= 1e-6 * scale.powi(3), "{m}");
+            }
+            let (points, top) = poly_curve(&facts);
+            assert!(points.len() == CURVE && points.iter().all(|p| p.1.abs() < top) && points[0].0 == lo && (points[CURVE - 1].0 - hi).abs() < 1e-9 * hi.abs().max(1.0));
+            let kept = Kept::of(&facts);
+            for (e, l) in &kept.lines {
+                assert!((m * *e - *e * *l).length() <= 1e-6 * scale, "{m}");
+            }
+            for (plane, l) in &kept.planes {
+                for e in plane {
+                    assert!((m * *e - *e * *l).length() <= 1e-3 * scale, "{m}");
+                }
+            }
+            assert!(!kept.lines.is_empty() || !kept.planes.is_empty() || kept.every.is_some(), "{m}");
+            if facts.is(Kind3::Rotation) && !facts.is(Kind3::Identity) {
+                let (axis, _) = maps3::axis_angle(m);
+                assert!(kept.lines.len() == 1 && kept.lines[0].0.cross(axis).length() < 1e-6 && (kept.lines[0].1 - 1.0).abs() < 1e-9, "{m}");
+                assert!(line_case(&facts).contains("the axis"));
+            }
+            assert!(crate::typeset::inspect(&line_case(&facts)).error.is_none(), "{}", line_case(&facts));
+        }
+        // the window moves without a jump, along a path from one map to another (real
+        // roots meeting and parting as a complex pair on the way): where a step moves it
+        // far (roots that meet move fast, as the root of how far they are from meeting),
+        // smaller steps there move it less
+        let at = |a: DMat3, b: DMat3, s: f64| poly_window(&Facts3::of(a + (b - a) * s));
+        let moved = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).abs().max((p[1] - q[1]).abs());
+        for _ in 0..20 {
+            let (a, b) = (random(&mut rng, 1.5), random(&mut rng, 1.5));
+            for k in 0..400 {
+                let (s0, s1) = (k as f64 / 400.0, (k + 1) as f64 / 400.0);
+                if moved(at(a, b, s0), at(a, b, s1)) >= 0.1 {
+                    let most = (0..100).map(|j| moved(at(a, b, s0 + (s1 - s0) * j as f64 / 100.0), at(a, b, s0 + (s1 - s0) * (j + 1) as f64 / 100.0))).fold(0.0, f64::max);
+                    assert!(most < 0.05, "{a} {b} at {k}: {most}");
+                }
+            }
+        }
+        // the plane: a quarter turn's polynomial x² + 1 is never 0
+        let quarter = glam::DMat2::from_cols(glam::DVec2::new(0.0, 1.0), glam::DVec2::new(-1.0, 0.0));
+        for k in -100..=100 {
+            let x = k as f64 * 0.1;
+            assert!(((quarter - glam::DMat2::IDENTITY * x).determinant() - (x * x + 1.0)).abs() < 1e-12);
+        }
+    }
+
+    /// Arrows along lines keep the way they pointed: one found turned round is turned
+    /// back, whatever order they come in; and turned or not, each is along its line.
+    #[test]
+    fn the_arrows_drawn_keep_their_sides() {
+        let (x, y, z) = (DVec3::X, DVec3::Y, DVec3::Z);
+        let mut drawn = [DVec3::ZERO; 6];
+        assert_eq!(steady(&mut drawn, &[x, -y]), vec![x, -y]);
+        assert_eq!(steady(&mut drawn, &[y, -x, z]), vec![-y, x, z]);
+        assert_eq!(&drawn[..3], &[-y, x, z]);
+        let mut rng = Rng::new(319);
+        for _ in 0..100 {
+            let m = random(&mut rng, 1.0);
+            let facts = Facts3::of((m + m.transpose()) * 0.5);
+            let lines = Lines::of(&facts).steadied(&mut drawn);
+            for (d, l, _) in &lines.lines {
+                assert!((facts.m * *d - *d * *l).length() < 1e-6 * maps3::size(facts.m).max(1.0));
+            }
+            let four = Four::of(&Facts3::of(Kind3::Singular.nearest(m))).steadied(&mut drawn);
+            assert!(four.null.iter().all(|n| (Kind3::Singular.nearest(m) * *n).length() < 1e-6));
+        }
     }
 
     /// Every theorem of the list has its words set as they should be, and no two have
