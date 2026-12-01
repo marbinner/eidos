@@ -184,6 +184,19 @@ pub fn nearest_with(m: DMat2, trace: f64, det: f64) -> DMat2 {
     Parts2 { t, ..a }.with_rho_r(rho, r).matrix()
 }
 
+/// The exponential of a matrix, I + M + M²/2 + M³/6 + ...: halved until it is small,
+/// summed, and squared back up as many times.
+pub fn exp(m: DMat2) -> DMat2 {
+    let halvings = (size(m).max(1e-300).log2().ceil().max(0.0) as i32 + 2).min(60);
+    let small = m * 0.5f64.powi(halvings);
+    let (mut sum, mut term) = (DMat2::IDENTITY, DMat2::IDENTITY);
+    for k in 1..=18 {
+        term = term * small * (1.0 / k as f64);
+        sum += term;
+    }
+    (0..halvings).fold(sum, |e, _| e * e)
+}
+
 // ----- the kinds of map ----------------------------------------------------------------
 
 /// A kind of map that takes an equation to be: a thin set among all matrices, so that
@@ -762,6 +775,24 @@ mod tests {
         // the trace and determinant a matrix has leave it alone
         let m = rows(1.5, -0.5, 0.5, 1.2);
         assert!(apart(nearest_with(m, 2.7, 2.05), m) < 1e-9);
+    }
+
+    /// The exponential: of a quarter turn's multiple it is a turn, of a diagonal
+    /// matrix the exponentials of its entries, and of a sum of two that commute the
+    /// product of theirs; its determinant is e to the trace.
+    #[test]
+    fn the_exponential_is_what_it_should_be() {
+        let mut rng = Rng::new(9);
+        for _ in 0..100 {
+            let (a, b) = (rng.normal() as f64 * 2.0, rng.normal() as f64 * 2.0);
+            assert!(apart(exp(J * a), turn(a)) < 1e-10);
+            assert!(apart(exp(rows(a, 0.0, 0.0, b)), rows(a.exp(), 0.0, 0.0, b.exp())) < 1e-9 * (1.0 + a.exp() + b.exp()));
+            let m = random(&mut rng, 1.5);
+            let e = exp(m);
+            assert!((e.determinant() - (m.x_axis.x + m.y_axis.y).exp()).abs() < 1e-8 * (1.0 + e.determinant().abs()), "{m}");
+            assert!(apart(exp(m * 0.5) * exp(m * 0.5), e) < 1e-8 * (1.0 + size(e)) && apart(exp(m) * exp(m * -1.0), DMat2::IDENTITY) < 1e-7 * (1.0 + size(e)));
+        }
+        assert!(apart(exp(DMat2::ZERO), DMat2::IDENTITY) < 1e-15);
     }
 
     #[test]

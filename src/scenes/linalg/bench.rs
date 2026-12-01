@@ -241,3 +241,26 @@ pub fn fade(ui: &mut egui::Ui, on: &mut bool, strength: &mut f32, control: Contr
         }
     });
 }
+
+/// A drop-down list in groups: `shown` is what the closed box says, and each group
+/// has a heading and its entries. Says which entry was chosen, as (group, entry).
+pub fn dropdown(ui: &mut egui::Ui, id: &str, shown: &str, groups: &[(&str, Vec<&str>)]) -> Option<(usize, usize)> {
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt(id).selected_text(ui::label_text(ui, shown, 12.5, None, false)).width(ui.available_width().min(250.0)).height(440.0).show_ui(
+        ui,
+        |ui| {
+            for (g, (heading, entries)) in groups.iter().enumerate() {
+                if g > 0 {
+                    ui.add_space(4.0);
+                }
+                ui.label(egui::RichText::new(heading.to_uppercase()).size(10.0).strong().color(pal::MUTED.egui()));
+                for (e, entry) in entries.iter().enumerate() {
+                    if ui.selectable_label(false, ui::label_text(ui, entry, 12.5, None, false)).clicked() {
+                        chosen = Some((g, e));
+                    }
+                }
+            }
+        },
+    );
+    chosen
+}

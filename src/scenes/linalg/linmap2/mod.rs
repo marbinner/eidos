@@ -18,6 +18,7 @@ use crate::scenes::stats::plot;
 use glam::{DMat2, DVec2};
 
 mod eigen;
+mod gallery;
 mod moves;
 mod pane;
 mod parts;
@@ -338,6 +339,29 @@ const OPT_NAMES: bench::Control = ("names of the arrows and points", "");
 const OPT_BEFORE: bench::Control =
     ("faint marks of what was there before", r"With both planes on top of each other: the arrows $\hat\imath$ and $\hat\jmath$ and the shape as they were before the map, faint.");
 const OPT_TAGS: bench::Control = ("the sentence and tags over the picture", "");
+
+/// A thing to do to the matrix: what the list calls it, and what it does.
+type Operation = (&'static str, fn(DMat2) -> Option<DMat2>);
+
+/// Things to do to the matrix as it stands, each taking it to another: what the list
+/// calls it, and what it does (nothing, where there is nothing to be had: no inverse of
+/// a map that squashes the plane).
+const OPERATIONS: [Operation; 14] = [
+    ("its transpose, $A^\\top$", |m| Some(m.transpose())),
+    ("its inverse, $A^{-1}$", |m| (m.determinant().abs() > 1e-6).then(|| m.inverse())),
+    ("its square, $A^2$", |m| Some(m * m)),
+    ("minus it, $-A$", |m| Some(m * -1.0)),
+    ("twice it, $2A$", |m| Some(m * 2.0)),
+    ("half of it", |m| Some(m * 0.5)),
+    ("its symmetric part", |m| Some((m + m.transpose()) * 0.5)),
+    ("its skew-symmetric part", |m| Some((m - m.transpose()) * 0.5)),
+    ("$A^\\top A$", |m| Some(m.transpose() * m)),
+    ("$AA^\\top$", |m| Some(m * m.transpose())),
+    ("scaled to keep areas", |m| (m.determinant().abs() > 1e-9).then(|| m * (1.0 / m.determinant().abs().sqrt()))),
+    ("its columns swapped", |m| Some(DMat2::from_cols(m.y_axis, m.x_axis))),
+    ("its rows swapped", |m| Some(DMat2::from_cols(DVec2::new(m.x_axis.y, m.x_axis.x), DVec2::new(m.y_axis.y, m.y_axis.x)))),
+    ("its exponential, $e^A$", |m| Some(maps::exp(m))),
+];
 
 /// How much of the picture's furniture is drawn: for a visitor who wants a barer picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1095,20 +1119,25 @@ impl Scene for LinearMap2 {
         if m != self.m {
             (self.m, self.glide) = (m, None);
         }
-        match ui::buttons(ui, &["the identity", "a random matrix", "its inverse", "its transpose"]) {
+        match ui::buttons(ui, &["the identity", "a random matrix"]) {
             Some(0) => self.go_to(Mat2::IDENTITY),
             Some(1) => {
                 let m = self.roll();
                 self.go_to(m);
             }
-            Some(2) if self.m.determinant().abs() > 1e-3 => {
-                let inverse = self.m.inverse();
-                if inverse.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
-                    self.go_to(inverse);
-                }
-            }
-            Some(3) => self.go_to(self.m.transpose()),
             _ => {}
+        }
+        // a matrix worth knowing, from a list; and things to do to the matrix as it stands
+        let named: Vec<(&str, Vec<&str>)> = gallery::groups().iter().map(|(heading, entries)| (*heading, entries.iter().map(|e| e.name).collect())).collect();
+        let shown = gallery::name_of(self.m.as_dmat2()).unwrap_or("a matrix worth knowing ...");
+        if let Some((g, e)) = bench::dropdown(ui, "gallery", shown, &named) {
+            self.go_to(gallery::groups()[g].1[e].m.as_mat2());
+        }
+        let operations: Vec<&str> = OPERATIONS.iter().map(|o| o.0).collect();
+        if let Some((_, k)) = bench::dropdown(ui, "operations", "do to the matrix ...", &[("make it", operations)]) {
+            if let Some(to) = OPERATIONS[k].1(self.m.as_dmat2()).map(|m| m.as_mat2()).filter(|m| m.is_finite() && m.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX)) {
+                self.go_to(to);
+            }
         }
         ui.horizontal(|ui| {
             if ui.add_enabled(!self.done.is_empty(), egui::Button::new(ui::label_text(ui, "undo", 12.5, None, false))).clicked() {
@@ -1315,7 +1344,8 @@ impl Scene for LinearMap2 {
 
         ui::section(ui, "What the controls do");
         ui::note(ui, "Each control also says what it does when the pointer rests on it.");
-        ui::term(ui, "The matrix:", r"its first column is where $\hat\imath$ lands, its second where $\hat\jmath$ lands. Drag a number sideways, or click it and type. The buttons under it take the map to the identity, to a random matrix, to its inverse and to its transpose.");
+        ui::term(ui, "The matrix:", r"its first column is where $\hat\imath$ lands, its second where $\hat\jmath$ lands. Drag a number sideways, or click it and type. The buttons under it take the map to the identity and to a random matrix.");
+        ui::term(ui, "The two lists:", "the first holds matrices worth knowing, by name: choose one and the map goes to it. The second holds things to do to the matrix as it stands (its transpose, its inverse, its square, and so on): choose one and the map goes to the result. Where there is no result (no inverse of a map that squashes the plane), nothing happens.");
         ui::term(ui, "Undo and redo:", "back to the map as it was before the last change, and on again.");
         bench::about(ui, &DRAGS);
         bench::about(ui, &kinds);
@@ -1492,6 +1522,26 @@ mod tests {
 
     fn random(rng: &mut Rng) -> Mat2 {
         Mat2::from_cols(Vec2::new(rng.normal(), rng.normal()), Vec2::new(rng.normal(), rng.normal())) * 1.3
+    }
+
+    /// The things to do to the matrix are what the list calls them, and the list's
+    /// words are set as they should be.
+    #[test]
+    fn the_operations_do_what_the_list_says() {
+        let m = rows(1.5, -0.5, 0.5, 1.2);
+        let op = |name: &str| OPERATIONS.iter().find(|o| o.0.starts_with(name)).unwrap_or_else(|| panic!("no operation {name}")).1;
+        let id = DMat2::IDENTITY;
+        assert!(apart(op("its inverse")(m).unwrap() * m, id) < 1e-12 && op("its inverse")(rows(1.0, 2.0, 2.0, 4.0)).is_none());
+        assert!(apart(op("its transpose")(m).unwrap(), rows(1.5, 0.5, -0.5, 1.2)) < 1e-12 && apart(op("its square")(m).unwrap(), m * m) < 1e-12);
+        assert!(Kind2::Symmetric.is(op("its symmetric part")(m).unwrap()) && Kind2::Skew.is(op("its skew-symmetric part")(m).unwrap()));
+        assert!(apart(op("its symmetric part")(m).unwrap() + op("its skew-symmetric part")(m).unwrap(), m) < 1e-12);
+        assert!(Kind2::Areas.is(op("scaled to keep areas")(m).unwrap()) && op("scaled to keep areas")(DMat2::ZERO).is_none());
+        assert!(apart(op("its columns swapped")(m).unwrap(), rows(-0.5, 1.5, 1.2, 0.5)) < 1e-12 && apart(op("its rows swapped")(m).unwrap(), rows(0.5, 1.2, 1.5, -0.5)) < 1e-12);
+        assert!(apart(op("$A^\\top A$")(m).unwrap(), m.transpose() * m) < 1e-12 && apart(op("$AA^\\top$")(m).unwrap(), m * m.transpose()) < 1e-12);
+        assert!(apart(op("its exponential")(maps::J * 0.5).unwrap(), maps::turn(0.5)) < 1e-10);
+        for (name, _) in OPERATIONS {
+            assert!(crate::typeset::inspect(name).error.is_none() && crate::headless::mathlint::lint("linmap2", name).is_empty(), "{name}");
+        }
     }
 
     /// Whatever is being kept is kept, wherever a column is dragged; and the column

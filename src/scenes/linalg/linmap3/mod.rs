@@ -16,6 +16,7 @@ use crate::math::maps3::{self, Facts3, Kind3, KINDS3};
 use glam::{DMat3, DVec3, Quat};
 
 mod eigen;
+mod gallery;
 mod moves;
 mod stretch;
 mod undo;
@@ -339,6 +340,32 @@ const OPT_NAMES: bench::Control = ("names of the arrows and points", "");
 const OPT_BEFORE: bench::Control =
     ("faint marks of what was there before", "With both spaces in one place: the arrows $e_1$, $e_2$, $e_3$ and the solid as they were before the map, faint.");
 const OPT_TAGS: bench::Control = ("the sentence and tags over the picture", "");
+
+/// A thing to do to the matrix: what the list calls it, and what it does.
+type Operation = (&'static str, fn(DMat3) -> Option<DMat3>);
+
+/// Things to do to the matrix as it stands, each taking it to another: what the list
+/// calls it, and what it does (nothing, where there is nothing to be had: no inverse of
+/// a map that squashes space).
+const OPERATIONS: [Operation; 14] = [
+    ("its transpose, $A^\\top$", |m| Some(m.transpose())),
+    ("its inverse, $A^{-1}$", |m| (m.determinant().abs() > 1e-6).then(|| m.inverse())),
+    ("its square, $A^2$", |m| Some(m * m)),
+    ("minus it, $-A$", |m| Some(m * -1.0)),
+    ("twice it, $2A$", |m| Some(m * 2.0)),
+    ("half of it", |m| Some(m * 0.5)),
+    ("its symmetric part", |m| Some((m + m.transpose()) * 0.5)),
+    ("its skew-symmetric part", |m| Some((m - m.transpose()) * 0.5)),
+    ("$A^\\top A$", |m| Some(m.transpose() * m)),
+    ("$AA^\\top$", |m| Some(m * m.transpose())),
+    ("scaled to keep volumes", |m| (m.determinant().abs() > 1e-9).then(|| m * (1.0 / m.determinant().abs().cbrt()))),
+    ("its columns cycled", |m| Some(DMat3::from_cols(m.y_axis, m.z_axis, m.x_axis))),
+    ("its rows cycled", |m| {
+        let t = m.transpose();
+        Some(DMat3::from_cols(t.y_axis, t.z_axis, t.x_axis).transpose())
+    }),
+    ("its exponential, $e^A$", |m| Some(maps3::exp(m))),
+];
 
 /// How much of the picture's furniture is drawn: for a visitor who wants a barer picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1119,15 +1146,25 @@ impl Scene for LinearMap3 {
         if changed {
             (self.m, self.glide) = (Mat3::from_cols_array_2d(&a).transpose(), None);
         }
-        match ui::buttons(ui, &["the identity", "a random matrix", "its inverse", "its transpose"]) {
+        match ui::buttons(ui, &["the identity", "a random matrix"]) {
             Some(0) => self.go_to(Mat3::IDENTITY),
             Some(1) => {
                 let m = self.roll();
                 self.go_to(m);
             }
-            Some(2) if self.m.determinant().abs() > 1e-3 => self.go_to(self.m.inverse()),
-            Some(3) => self.go_to(self.m.transpose()),
             _ => {}
+        }
+        // a matrix worth knowing, from a list; and things to do to the matrix as it stands
+        let named: Vec<(&str, Vec<&str>)> = gallery::groups().iter().map(|(heading, entries)| (*heading, entries.iter().map(|e| e.name).collect())).collect();
+        let shown = gallery::name_of(self.m.as_dmat3()).unwrap_or("a matrix worth knowing ...");
+        if let Some((g, e)) = bench::dropdown(ui, "gallery", shown, &named) {
+            self.go_to(gallery::groups()[g].1[e].m.as_mat3());
+        }
+        let operations: Vec<&str> = OPERATIONS.iter().map(|o| o.0).collect();
+        if let Some((_, k)) = bench::dropdown(ui, "operations", "do to the matrix ...", &[("make it", operations)]) {
+            if let Some(to) = OPERATIONS[k].1(self.m.as_dmat3()).map(|m| m.as_mat3()) {
+                self.go_to(to);
+            }
         }
         ui.horizontal(|ui| {
             if ui.add_enabled(!self.done.is_empty(), egui::Button::new(ui::label_text(ui, "undo", 12.5, None, false))).clicked() {
@@ -1333,7 +1370,8 @@ impl Scene for LinearMap3 {
 
         ui::section(ui, "What the controls do");
         ui::note(ui, "Each control also says what it does when the pointer rests on it.");
-        ui::term(ui, "The matrix:", "each column is where one arrow lands: the first is $e_1$, the second $e_2$, the third $e_3$. Drag a number sideways, or click it and type. The buttons under it take the map to the identity, to a random matrix, to its inverse and to its transpose.");
+        ui::term(ui, "The matrix:", "each column is where one arrow lands: the first is $e_1$, the second $e_2$, the third $e_3$. Drag a number sideways, or click it and type. The buttons under it take the map to the identity and to a random matrix.");
+        ui::term(ui, "The two lists:", "the first holds matrices worth knowing, by name: choose one and the map goes to it. The second holds things to do to the matrix as it stands (its transpose, its inverse, its square, and so on): choose one and the map goes to the result. Where there is no result (no inverse of a map that squashes space), nothing happens.");
         ui::term(ui, "Undo and redo:", "back to the map as it was before the last change, and on again.");
         bench::about(ui, &DRAGS);
         bench::about(ui, &kinds);
@@ -1470,6 +1508,29 @@ mod tests {
 
     fn random(rng: &mut Rng) -> Mat3 {
         Mat3::from_cols_array(&std::array::from_fn(|_| rng.normal()))
+    }
+
+    /// The things to do to the matrix are what the list calls them, and the list's
+    /// words are set as they should be.
+    #[test]
+    fn the_operations_do_what_the_list_says() {
+        let m = LinearMap3::create().m.as_dmat3();
+        let op = |name: &str| OPERATIONS.iter().find(|o| o.0.starts_with(name)).unwrap_or_else(|| panic!("no operation {name}")).1;
+        let id = DMat3::IDENTITY;
+        assert!(apart(op("its inverse")(m).unwrap() * m, id) < 1e-9 && op("its inverse")(maps3::outer(DVec3::X, DVec3::Y)).is_none());
+        assert!(apart(op("its transpose")(m).unwrap(), m.transpose()) < 1e-12 && apart(op("its square")(m).unwrap(), m * m) < 1e-12);
+        assert!(Kind3::Symmetric.is(op("its symmetric part")(m).unwrap()) && Kind3::Skew.is(op("its skew-symmetric part")(m).unwrap()));
+        assert!(Kind3::Volumes.is(op("scaled to keep volumes")(m).unwrap()) && op("scaled to keep volumes")(DMat3::ZERO).is_none());
+        // columns cycled: the second column comes first; rows cycled: the second row comes first
+        let (cols, rows) = (op("its columns cycled")(m).unwrap(), op("its rows cycled")(m).unwrap());
+        assert!(cols.x_axis == m.y_axis && cols.y_axis == m.z_axis && cols.z_axis == m.x_axis);
+        assert!(rows.row(0) == m.row(1) && rows.row(1) == m.row(2) && rows.row(2) == m.row(0));
+        let w = DVec3::new(0.2, -0.4, 0.3);
+        let cross = maps3::rows([[0.0, -w.z, w.y], [w.z, 0.0, -w.x], [-w.y, w.x, 0.0]]);
+        assert!(apart(op("its exponential")(cross).unwrap(), maps3::turn(w.normalize(), w.length())) < 1e-10);
+        for (name, _) in OPERATIONS {
+            assert!(crate::typeset::inspect(name).error.is_none() && crate::headless::mathlint::lint("linmap3", name).is_empty(), "{name}");
+        }
     }
 
     /// Whatever is being kept is kept, wherever a column is dragged.

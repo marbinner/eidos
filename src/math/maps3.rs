@@ -218,6 +218,19 @@ fn onto_unit_volume(s: [f64; 3]) -> [f64; 3] {
     [t[0].exp(), t[1].exp(), (-t[0] - t[1]).exp()]
 }
 
+/// The exponential of a matrix, I + M + M²/2 + M³/6 + ...: halved until it is small,
+/// summed, and squared back up as many times.
+pub fn exp(m: DMat3) -> DMat3 {
+    let halvings = (size(m).max(1e-300).log2().ceil().max(0.0) as i32 + 2).min(60);
+    let small = m * 0.5f64.powi(halvings);
+    let (mut sum, mut term) = (DMat3::IDENTITY, DMat3::IDENTITY);
+    for k in 1..=18 {
+        term = term * small * (1.0 / k as f64);
+        sum += term;
+    }
+    (0..halvings).fold(sum, |e, _| e * e)
+}
+
 // ----- the kinds of map ----------------------------------------------------------------
 
 /// A kind of map of space that takes an equation to be.
@@ -792,6 +805,25 @@ mod tests {
             eprintln!("{kind:?}: {:.1} microseconds", start.elapsed().as_secs_f64() * 1e6 / matrices.len() as f64);
         }
         eprintln!("(checksum {sum:.3})");
+    }
+
+    /// The exponential: of the cross product with an arrow it is the turn about that
+    /// arrow by its length; its determinant is e to the trace; and it undoes that of
+    /// minus the matrix.
+    #[test]
+    fn the_exponential_is_what_it_should_be() {
+        let mut rng = Rng::new(56);
+        for _ in 0..100 {
+            let (axis, angle) = (unit(&mut rng), rng.f32() as f64 * 3.0);
+            let w = axis * angle;
+            let cross = rows([[0.0, -w.z, w.y], [w.z, 0.0, -w.x], [-w.y, w.x, 0.0]]);
+            assert!(apart(exp(cross), turn(axis, angle)) < 1e-9);
+            let m = random(&mut rng, 1.0);
+            let e = exp(m);
+            assert!((e.determinant() - (m.x_axis.x + m.y_axis.y + m.z_axis.z).exp()).abs() < 1e-8 * (1.0 + e.determinant().abs()), "{m}");
+            assert!(apart(e * exp(m * -1.0), DMat3::IDENTITY) < 1e-7 * (1.0 + size(e)));
+        }
+        assert!(apart(exp(DMat3::ZERO), DMat3::IDENTITY) < 1e-15);
     }
 
     #[test]

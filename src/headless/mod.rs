@@ -4,7 +4,9 @@
 
 mod bench;
 mod check;
-mod mathlint;
+// (open to the crate: a scene's tests hold to the lint the texts of a list that is on
+// the screen only while it is open)
+pub(crate) mod mathlint;
 mod monkey;
 mod motion;
 mod primers;
