@@ -10,7 +10,7 @@
 //! numbers. The arithmetic is `crate::math::maps3`; what lies over the picture is
 //! shared with the plane's bench (`super::bench`).
 
-use super::bench::{self, Overlay, Tag as Chip};
+use super::bench::{self, Lit, Overlay, Tag as Chip};
 use super::shift;
 use super::spectrum;
 use super::*;
@@ -52,6 +52,8 @@ const THIRD: Color = Color::hex(0xD9C39A);
 const EIGEN: Color = pal::ORANGE;
 const STRETCH: Color = pal::PURPLE;
 const UNDO: Color = pal::CYAN;
+/// What follows the pointer: a point of the floor and where it lands.
+const PROBE: Color = Color::hex(0xBFE3FF);
 
 /// The largest entry dragging may give the matrix (typing allows the same).
 const ENTRY_MAX: f32 = 100.0;
@@ -315,6 +317,11 @@ const OPT_NAMES: bench::Control = ("names of the arrows and points", "");
 const OPT_BEFORE: bench::Control =
     ("faint marks of what was there before", "With both spaces in one place: the arrows $e_1$, $e_2$, $e_3$ and the solid as they were before the map, faint.");
 const OPT_TAGS: bench::Control = ("the sentence and tags over the picture", "");
+const OPT_MATRIX: bench::Control = ("the matrix, on the picture", "The matrix as it stands, at the foot of the picture: each column in the colour of the arrow whose landing place it is.");
+const OPT_PROBE: bench::Control = (
+    "a probe on the floor, under the pointer",
+    "Rest the pointer on the floor: a thin arrow goes from that point of the floor to where the map sends it, and both are written out. (While the grid on the floor is shown.)",
+);
 
 /// A thing to do to the matrix: what the list calls it, and what it does.
 type Operation = (&'static str, fn(DMat3) -> Option<DMat3>);
@@ -355,12 +362,15 @@ struct Look {
     names: bool,
     before: bool,
     tags: bool,
+    /// The matrix at the foot of the picture; the probe that follows the pointer.
+    matrix: bool,
+    probe: bool,
 }
 
 impl Look {
-    const FULL: Look = Look { floor_on: true, floor: 1.0, solid: 1.0, names: true, before: true, tags: true };
+    const FULL: Look = Look { floor_on: true, floor: 1.0, solid: 1.0, names: true, before: true, tags: true, matrix: true, probe: true };
     /// The map's own marks and nothing else.
-    const BARE: Look = Look { floor_on: false, floor: 1.0, solid: 1.0, names: false, before: false, tags: false };
+    const BARE: Look = Look { floor_on: false, floor: 1.0, solid: 1.0, names: false, before: false, tags: false, matrix: false, probe: false };
 }
 
 /// The matrix on its way to another, after a tag was clicked.
@@ -520,6 +530,8 @@ pub(super) struct Cx<'a> {
     pub wish: Option<Mat3>,
     room: &'a mut Room,
     asks: Vec<Ask>,
+    /// A layer is only being looked at (the pointer rests on its button): it gets no chart.
+    pub glance: bool,
     /// The charts.
     charts: &'a mut bench::Charts,
     /// How much of the picture's left edge, from the bottom up, plaques have taken.
@@ -556,8 +568,22 @@ impl Cx<'_> {
     /// away or the picture cannot spare the room ([`bench::Charts`]). (Charts are drawn
     /// in the picture's own pixels, with `crate::scenes::stats::plot`.)
     pub fn chart(&mut self, f: &mut Frame, key: &'static str, want: Vec2) -> Option<(Vec2, Vec2)> {
+        if self.glance {
+            return None;
+        }
         let title = CHARTS.iter().find(|c| c.0 == key).map_or("a chart", |c| c.1);
         self.charts.room(f, self.room, key, title, want)
+    }
+
+    /// The matrix at the foot of the picture, on the left, under whatever else is
+    /// placed there after it: its name and its entries, each in its colour.
+    fn matrix(&mut self, f: &mut Frame, name: &str, rows: &[Vec<(String, Color)>]) {
+        let view = f.view_size();
+        if view.x < 230.0 || view.y < 320.0 {
+            return;
+        }
+        let corner = Vec2::new(12.0, view.y - 44.0 - self.feet);
+        self.feet += bench::matrix_plaque(f, self.room, corner, name, rows).y + 8.0;
     }
 
     /// A plaque at the foot of the picture, on the left, above any placed before it: a
@@ -729,6 +755,11 @@ pub struct LinearMap3 {
     wpp: f32,
     /// The charts: where each stands, and which are folded away.
     charts: bench::Charts,
+    /// What the pointer rests on in the panel that the picture answers, and what the
+    /// picture last answered; and what it rests on over the picture, and since when.
+    lit: Option<Lit>,
+    lit_drawn: Option<Lit>,
+    over: Option<(Lit, f64)>,
 }
 
 impl LinearMap3 {
@@ -775,6 +806,9 @@ impl LinearMap3 {
             rolls: 0,
             wpp: 0.012,
             charts: Default::default(),
+            lit: None,
+            lit_drawn: None,
+            over: None,
         }
     }
 
@@ -999,7 +1033,7 @@ impl LinearMap3 {
 
     /// What lies over the picture: the sentence, the tags, and the buttons for what
     /// the picture shows.
-    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) -> f32 {
+    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) -> (f32, Option<Lit>) {
         let facts = Facts3::of(self.m.as_dmat3());
         let moving = steps::moving(self.route, facts.m);
         let told = if self.playing && moving.len() > 1 {
@@ -1039,7 +1073,21 @@ impl LinearMap3 {
             Some(6) => self.set_split(!self.split),
             _ => {}
         }
-        clicked.bottom
+        // what the pointer rests on: a kind the map is not of, a layer that is off (a
+        // button just clicked answers nothing until the pointer has left it), the
+        // sentence. (The floor is the renderer's: there is no looking at it for a moment.)
+        if let Some(k) = clicked.show {
+            self.over = Some((Lit::Layer(k), f64::INFINITY));
+        }
+        let on = [true, self.show_volume, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat];
+        let over = if let Some(kind) = clicked.over_kind {
+            Some(Lit::Kind(kind))
+        } else if let Some(k) = clicked.over_show.filter(|k| on.get(*k) == Some(&false)) {
+            Some(Lit::Layer(k))
+        } else {
+            (clicked.over_sentence && !self.show_stretch).then_some(Lit::Sentence)
+        };
+        (clicked.bottom, over)
     }
 
     /// The factors of the route on the picture, at its foot: each with its matrix and
@@ -1329,6 +1377,100 @@ impl LinearMap3 {
         }
     }
 
+    /// What the picture answers the pointer with, for what it rests on in the panel
+    /// or over the picture: an entry of the matrix as a coordinate of the arrow it
+    /// belongs to; a kind as where the basis arrows would land under the nearest map
+    /// of that kind; the solid's edges, brighter; an input, with the angle from it to
+    /// where it lands. (A layer looked at is drawn as the layer it is.)
+    fn draw_lit(&mut self, f: &mut Frame, cx: &mut Cx, lit: Option<Lit>) {
+        let Some(lit) = lit else { return };
+        let (a, was, now) = (cx.a, cx.was, cx.now);
+        match lit {
+            Lit::Entry(i, j) if i < 3 && j < 3 => {
+                let (tip, color) = (columns(a)[j], COLUMNS[j]);
+                // (entry i of column j: how far the tip of arrow j is along axis i,
+                // drawn to the tip from the point with that coordinate 0)
+                let mut foot = tip;
+                foot[i] = 0.0;
+                now.dot(f, tip, 26.0, color.a(0.28));
+                now.dashed(f, foot, tip, 1.8, pal::WHITE.a(0.9));
+                now.dot(f, foot, 5.0, pal::WHITE.a(0.9));
+                if let Some(px) = on_screen(f, now.at((foot + tip) * 0.5)) {
+                    bench::tip(f, px, Vec2::new(1.0, 0.0), &format!("${}$", num(tip[i] as f64, 2)), pal::WHITE);
+                }
+            }
+            Lit::Kind(k) => {
+                let facts = Facts3::of(self.m.as_dmat3());
+                let Some(kind) = KINDS3.get(k).filter(|kind| !facts.is(**kind) && cx.settled) else { return };
+                let ghost = kind.nearest(facts.m).as_mat3();
+                if !ghost.is_finite() {
+                    return;
+                }
+                for j in 0..3 {
+                    let (tip, to, color) = (columns(a)[j], columns(ghost)[j], COLUMNS[j].mix(pal::WHITE, 0.25));
+                    now.dashed(f, Vec3::ZERO, to, 2.4, color);
+                    now.line(f, tip, to, 1.0, pal::WHITE.a(0.55));
+                    now.dot(f, to, 9.0, color);
+                }
+                if let (Some(px), Some(from)) = (on_screen(f, now.at(ghost.x_axis)), on_screen(f, now.at(a.x_axis))) {
+                    bench::tip(f, px, px - from, &format!("the nearest: {}", words::name(*kind)), pal::TEXT);
+                }
+            }
+            Lit::Shape if self.shape == Shape::Cube => {
+                for (p, q) in CUBE_EDGES {
+                    now.line(f, a * Vec3::from(p), a * Vec3::from(q), 3.0, pal::WHITE);
+                }
+            }
+            Lit::Input(k) if k < 3 => {
+                let x = self.inputs()[k];
+                let y = a * x;
+                was.dot(f, x, 24.0, INPUT.a(0.25));
+                now.dot(f, y, 24.0, INPUT.a(0.25));
+                let angle = x.angle_between(y);
+                if x.length() > 1e-4 && y.length() > 1e-4 && angle > 1e-3 && angle < PI - 1e-3 {
+                    // the angle from the input to where it lands, as an arc about 0 in
+                    // the plane of the two
+                    let (from, to) = (x.normalize(), y.normalize());
+                    let r = (0.45 * x.length().min(y.length())).max(0.3);
+                    let along = |t: f32| (from * ((1.0 - t) * angle).sin() + to * (t * angle).sin()) / angle.sin() * r;
+                    now.path(f, (0..=32).map(|t| along(t as f32 / 32.0)), 1.8, pal::WHITE.a(0.85));
+                    if let (Some(px), Some(o)) = (on_screen(f, now.at(along(0.5))), on_screen(f, now.at(Vec3::ZERO))) {
+                        bench::tip(f, px, px - o, &format!("{:.1}°", angle.to_degrees()), pal::WHITE);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The probe: the point of the floor (of space before the map) under the pointer,
+    /// and where the map, as it is on the picture now, sends it, with a faint drop
+    /// from there to the floor. Only while the floor's grid is shown; not while
+    /// something is held, or the pointer is on a handle or on what lies over the
+    /// picture; and no further out than the grid is worth reading.
+    fn draw_probe(&self, f: &mut Frame, cx: &Cx) {
+        if !(self.look.probe && self.look.floor_on) || f.ptr.down || f.handles.on_handle() || f.handles.captured() {
+            return;
+        }
+        let (a, was, now) = (cx.a, cx.was, cx.now);
+        let Some(px) = crate::scenes::stats::plot::pointer(f) else { return };
+        let Some(x) = f.ptr.pos.and_then(|p| f.cam.pick_plane(p, was.at(Vec3::ZERO), Vec3::Z)).map(|hit| hit - was.shift) else { return };
+        if !x.is_finite() || x.length() > 6.0 {
+            return;
+        }
+        let x = Vec3::new(x.x, x.y, 0.0);
+        let y = a * x;
+        was.dot(f, x, 6.0, PROBE.a(0.9));
+        if !cx.split {
+            now.arrow(f, x, y, 1.4, PROBE.a(0.85));
+        }
+        now.dashed(f, y, Vec3::new(y.x, y.y, 0.0), 1.0, PROBE.a(0.45));
+        now.dot(f, y, 7.0, PROBE);
+        let says = format!(r"${} \to {}$", tuple(&[x.x, x.y, 0.0], 2), tuple(&[y.x, y.y, y.z], 2));
+        let at = on_screen(f, now.at(y)).unwrap_or(px);
+        bench::tip(f, at, if at == px { Vec2::new(1.0, 1.0) } else { at - px }, &says, PROBE);
+    }
+
     /// Where the two spaces lie on the picture: on top of each other, or side by side
     /// (one above the other in an upright window, below what is written over the
     /// picture's top, which ends at `top` logical pixels).
@@ -1379,19 +1521,16 @@ impl Scene for LinearMap3 {
         // The controls first, each saying what it does on being hovered over; then what
         // the scene has found out about the map; and at the foot, everything there is
         // to read: what this is, what the controls do, the key and the words.
+        // (what the pointer rests on here that the picture answers: found afresh)
+        self.lit = None;
         ui::section(ui, "Matrix");
-        let mut a = self.m.transpose().to_cols_array_2d();
-        let mut changed = false;
-        egui::Grid::new("m3").spacing([6.0, 4.0]).show(ui, |ui| {
-            for row in &mut a {
-                for v in row.iter_mut() {
-                    changed |= entry(ui, v).changed();
-                }
-                ui.end_row();
-            }
-        });
+        let mut entries = self.m.transpose().to_cols_array_2d();
+        let (changed, over) = bench::matrix_edit(ui, &mut entries, COLUMNS, ENTRY_MAX);
         if changed {
-            (self.m, self.glide) = (Mat3::from_cols_array_2d(&a).transpose(), None);
+            (self.m, self.glide) = (Mat3::from_cols_array_2d(&entries).transpose(), None);
+        }
+        if let Some((i, j)) = over {
+            self.lit = Some(Lit::Entry(i, j));
         }
         match ui::buttons(ui, &["the identity", "a random matrix"]) {
             Some(0) => self.go_to(Mat3::IDENTITY),
@@ -1548,6 +1687,8 @@ impl Scene for LinearMap3 {
         bench::option(ui, &mut self.look.names, OPT_NAMES);
         bench::option(ui, &mut self.look.before, OPT_BEFORE);
         bench::option(ui, &mut self.look.tags, OPT_TAGS);
+        bench::option(ui, &mut self.look.matrix, OPT_MATRIX);
+        bench::option(ui, &mut self.look.probe, OPT_PROBE);
         let mut split = self.split;
         bench::option(ui, &mut split, OPT_SPLIT);
         self.set_split(split);
@@ -1654,13 +1795,19 @@ impl Scene for LinearMap3 {
         ui::note(ui, &words::describe(&facts).text);
         let offs: Vec<f64> = KINDS3.iter().map(|k| k.off(facts.m)).collect();
         let rows: Vec<(&str, &str, bool, f64)> = KINDS3.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
-        if let Some(kind) = bench::kinds_list(ui, &rows, 3) {
+        let (go, over) = bench::kinds_list(ui, &rows, 3);
+        if let Some(kind) = go {
             self.go_to(KINDS3[kind].nearest(facts.m).as_mat3());
+        }
+        if let Some(kind) = over {
+            self.lit = Some(Lit::Kind(kind));
         }
 
         }
         if bench::fold(ui, "Numbers", false, "") {
-        ui::readout(ui, r"$\det A$ (volume scale)", format!("${}$", num(facts.det, 3)));
+        if bench::readout(ui, r"$\det A$ (volume scale)", format!("${}$", num(facts.det, 3))) {
+            self.lit = Some(Lit::Shape);
+        }
         ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
         ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
         ui::readout(
@@ -1674,22 +1821,24 @@ impl Scene for LinearMap3 {
                 _ => "squashed onto a point",
             },
         );
+        // (an input's rows: the picture answers the pointer on any of them)
         let landing = |ui: &mut egui::Ui, name: &str, p: DVec3| {
             let q = facts.m * p;
-            ui::readout(ui, &format!("${name}$"), format!("${}$", tuple(&[p.x, p.y, p.z], 2)));
-            ui::readout(ui, &format!("$A{name}$"), format!("${}$", tuple(&[q.x, q.y, q.z], 2)));
+            let mut over = bench::readout(ui, &format!("${name}$"), format!("${}$", tuple(&[p.x, p.y, p.z], 2)));
+            over |= bench::readout(ui, &format!("$A{name}$"), format!("${}$", tuple(&[q.x, q.y, q.z], 2)));
             if p.length() > 1e-9 {
-                ui::readout(ui, &format!("$|A{name}| / |{name}|$ (stretch)"), format!("${}$", num(q.length() / p.length(), 3)));
+                over |= bench::readout(ui, &format!("$|A{name}| / |{name}|$ (stretch)"), format!("${}$", num(q.length() / p.length(), 3)));
                 if q.length() > 1e-9 {
-                    ui::readout(ui, &format!("angle from ${name}$ to $A{name}$"), format!("{:.1}°", p.angle_between(q).to_degrees()));
+                    over |= bench::readout(ui, &format!("angle from ${name}$ to $A{name}$"), format!("{:.1}°", p.angle_between(q).to_degrees()));
                 }
             }
+            over
         };
-        if shown[0] {
-            landing(ui, "v", self.v.as_dvec3());
+        if shown[0] && landing(ui, "v", self.v.as_dvec3()) {
+            self.lit = Some(Lit::Input(0));
         }
-        if shown[1] {
-            landing(ui, "w", self.w.as_dvec3());
+        if shown[1] && landing(ui, "w", self.w.as_dvec3()) {
+            self.lit = Some(Lit::Input(1));
         }
         if shown[0] && shown[1] {
             let (v, w) = (self.v.as_dvec3(), self.w.as_dvec3());
@@ -1709,7 +1858,9 @@ impl Scene for LinearMap3 {
         }
         if self.show_volume {
             if let Some(volume) = self.shape.volume() {
-                ui::readout(ui, "the solid's volume: before, after", format!("${}, {}$", num(volume as f64, 3), num(volume as f64 * facts.det, 3)));
+                if bench::readout(ui, "the solid's volume: before, after", format!("${}, {}$", num(volume as f64, 3), num(volume as f64 * facts.det, 3))) {
+                    self.lit = Some(Lit::Shape);
+                }
             }
         }
         if self.show_stretch {
@@ -1778,7 +1929,8 @@ impl Scene for LinearMap3 {
         ui::term(ui, "An outer product off the identity:", shift::OF_OUTER_IDENTITY);
         ui::note(ui, shift::ARROW_BUTTONS);
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own; the grid on the floor and the solid have a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
-        bench::about(ui, &[OPT_FLOOR, OPT_BEFORE]);
+        bench::about(ui, &[OPT_FLOOR, OPT_BEFORE, OPT_MATRIX, OPT_PROBE]);
+        ui::term(ui, "Pointing:", bench::ABOUT_POINTING);
 
         }
         if bench::fold(ui, "Reading the picture", false, "") {
@@ -1807,6 +1959,9 @@ impl Scene for LinearMap3 {
             key.extend(undo::key(&self.undo));
         }
         key.extend(theorems::key(&self.theorems));
+        if self.look.probe && self.look.floor_on {
+            key.push((PROBE, "pale blue, following the pointer: a point of the floor, and where the map sends it".to_string()));
+        }
         if self.shift.on {
             key.push((shift::SHIFT, shift::KEY_TRACKS.to_string()));
             if self.shift.of != shift::Of::Special {
@@ -1837,6 +1992,9 @@ impl Scene for LinearMap3 {
         }
         theorems::words(&self.theorems, ui);
         }
+        if self.lit != self.lit_drawn {
+            ui.ctx().request_repaint();
+        }
         ui::see_also(
             ui,
             &[
@@ -1855,7 +2013,26 @@ impl Scene for LinearMap3 {
         let settled = self.morph >= 1.0 && self.glide.is_none();
         let mut room = Room::new(f);
         // what lies over the picture comes first: a click on a button is the button's
-        let under = if self.look.tags { self.overlay(f, &mut room, stage) } else { f.top_inset + 10.0 };
+        let (under, over) = if self.look.tags { self.overlay(f, &mut room, stage) } else { (f.top_inset + 10.0, None) };
+        // What the picture answers: what the pointer has rested on over it for a
+        // moment, or what it rests on in the panel (which it cannot, while it is over
+        // the picture).
+        if over.is_none() {
+            self.over = None;
+        }
+        if f.ptr.pos.is_some() {
+            self.lit = None;
+        }
+        let lit = bench::dwelt(f, over, &mut self.over).or(self.lit);
+        self.lit_drawn = self.lit;
+        // (a layer that is off, looked at for as long as the pointer rests on its
+        // button; the sentence speaks of the stretch)
+        let glance = match lit {
+            Some(Lit::Layer(k)) => Some(k),
+            Some(Lit::Sentence) => Some(2),
+            Some(Lit::Shape) if !self.show_volume => Some(1),
+            _ => None,
+        };
         let wpp = f.cam.world_per_px(Vec3::ZERO) * f.px;
         if wpp.is_finite() && wpp > 0.0 {
             self.wpp = wpp;
@@ -1873,25 +2050,39 @@ impl Scene for LinearMap3 {
         // space they stand over the picture's corner, with the caption's line kept free)
         let mut charts = std::mem::take(&mut self.charts);
         charts.begin(f, false, false, 44.0);
-        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: &mut charts, feet: 0.0, names: self.look.names };
+        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), glance: false, charts: &mut charts, feet: 0.0, names: self.look.names };
+        // (the matrix first: it stands at the very foot, under what else is placed there)
+        if self.look.matrix {
+            let cols = columns(a);
+            let rows: Vec<Vec<(String, Color)>> = (0..3).map(|i| (0..3).map(|j| (num(cols[j][i] as f64, 2), COLUMNS[j].mix(pal::WHITE, 0.2))).collect()).collect();
+            let name = if self.shift.on { format!(r"$A - c\,{} =$", self.shift.tex()) } else { "$A =$".to_string() };
+            cx.matrix(f, &name, &rows);
+        }
         // (the route's buttons before the handles in space: a click on a button is the button's)
         self.draw_steps(f, &mut cx, stage);
-        if self.show_volume {
-            self.draw_shape(f, &mut cx);
-        }
-        if self.show_stretch {
-            stretch::draw(&mut self.stretch, f, &mut cx);
-        }
-        if self.show_eigen {
-            eigen::draw(&mut self.eigen, f, &mut cx);
-        }
-        if self.show_undo {
-            undo::draw(&mut self.undo, f, &mut cx);
+        // each layer that is on, and the one only being looked at (which gets no chart)
+        for (k, on) in [(1, self.show_volume), (2, self.show_stretch), (3, self.show_eigen), (4, self.show_undo)] {
+            if !(on || glance == Some(k)) {
+                continue;
+            }
+            cx.glance = !on;
+            match k {
+                1 => self.draw_shape(f, &mut cx),
+                2 => stretch::draw(&mut self.stretch, f, &mut cx),
+                3 => eigen::draw(&mut self.eigen, f, &mut cx),
+                _ => undo::draw(&mut self.undo, f, &mut cx),
+            }
+            cx.glance = false;
         }
         theorems::draw(&mut self.theorems, f, &mut cx);
         self.draw_shift(f, &mut cx);
         self.draw_columns(f, &mut cx);
+        let repeat = self.show_repeat;
+        self.show_repeat |= glance == Some(5);
         self.draw_inputs(f, &mut cx);
+        self.show_repeat = repeat;
+        self.draw_lit(f, &mut cx, lit);
+        self.draw_probe(f, &cx);
         if self.moves.on && !self.by_inputs {
             match moves::draw(&mut self.moves, f, &mut cx, self.m, self.snap) {
                 Some(moves::Asked::Set(m)) => cx.wish = Some(m),
@@ -2025,6 +2216,13 @@ mod tests {
         for (key, title) in CHARTS {
             assert!(crate::typeset::inspect(title).error.is_none() && crate::headless::mathlint::lint("linmap3", title).is_empty(), "{key}: {title}");
         }
+        // what is written beside the pointer, and beside what the pointer rests on
+        let lint = |text: &str| assert!(crate::typeset::inspect(text).error.is_none() && crate::headless::mathlint::lint("linmap3", text).is_empty(), "{text}");
+        lint(&format!(r"${} \to {}$", tuple(&[1.8, -1.61, 0.0], 2), tuple(&[1.52, -1.07, -0.48], 2)));
+        for kind in KINDS3 {
+            lint(&format!("the nearest: {}", words::name(kind)));
+        }
+        lint(&format!(r"$A - c\,{} =$", shift::State { of: shift::Of::Square, ..Default::default() }.tex()));
     }
 
     /// The things to do to the matrix are what the list calls them, and the list's

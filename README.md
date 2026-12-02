@@ -412,7 +412,11 @@ opens is remembered between visits, `src/keep.rs`). Charts go through `bench::Ch
 on a wide picture of the plane they stand in a strip beside it (`pane::Layout` lays
 the plane out in what is left), elsewhere over the picture's corner, and each folds
 away to a bar. On a narrow screen the rows of tags fold into two buttons
-(`bench::overlay`). Each bench is a directory: `mod.rs` the scene,
+(`bench::overlay`). The picture answers the pointer (`bench::Lit`): an entry of the
+panel's matrix shows as a coordinate of its arrow, a tag as ghost arrows of the
+nearest map of that kind, a "show" button as a look at its layer; a probe follows
+the pointer with where the point under it lands; and the matrix stands on the
+picture, its columns in the arrows' colours. Each bench is a directory: `mod.rs` the scene,
 `steps.rs` the factorisations it can be taken apart by (on `src/math/factor.rs`),
 `theorems.rs` the theorems it can show, `gallery.rs` its list of named matrices, and
 the layers `stretch.rs`, `eigen.rs`, `undo.rs`; `linalg/spectrum.rs` (the chart of where

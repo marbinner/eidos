@@ -11,7 +11,7 @@
 //! [`stretch`], [`eigen`] and [`undo`] the layers, each with its drawing, its controls
 //! and its numbers. The arithmetic is `crate::math::maps`.
 
-use super::bench::{self, Overlay, Tag as Chip};
+use super::bench::{self, Lit, Overlay, Tag as Chip};
 use super::shift;
 use super::spectrum;
 use super::*;
@@ -58,6 +58,8 @@ const OTHER: Color = Color::hex(0xA9B6D0);
 const EIGEN: Color = pal::ORANGE;
 const STRETCH: Color = pal::PURPLE;
 const UNDO: Color = pal::CYAN;
+/// What follows the pointer: a point of the plane and where it lands.
+const PROBE: Color = Color::hex(0xBFE3FF);
 
 /// The largest entry dragging may give the matrix (typing allows the same).
 const ENTRY_MAX: f32 = 100.0;
@@ -310,6 +312,11 @@ const OPT_NAMES: bench::Control = ("names of the arrows and points", "");
 const OPT_BEFORE: bench::Control =
     ("faint marks of what was there before", r"With both planes on top of each other: the arrows $\hat\imath$ and $\hat\jmath$ and the shape as they were before the map, faint.");
 const OPT_TAGS: bench::Control = ("the sentence and tags over the picture", "");
+const OPT_MATRIX: bench::Control = ("the matrix, on the picture", "The matrix as it stands, at the foot of the picture: each column in the colour of the arrow whose landing place it is.");
+const OPT_PROBE: bench::Control = (
+    "a probe under the pointer",
+    "Rest the pointer anywhere on the plane: a thin arrow goes from that point to where the map sends it, and both are written out. With the planes side by side, a point of the plane before the map is shown landing on the plane after it, and a point of the plane after it is traced back to the point that lands there.",
+);
 
 /// A thing to do to the matrix: what the list calls it, and what it does.
 type Operation = (&'static str, fn(DMat2) -> Option<DMat2>);
@@ -351,12 +358,15 @@ struct Look {
     names: bool,
     before: bool,
     tags: bool,
+    /// The matrix at the foot of the picture; the probe that follows the pointer.
+    matrix: bool,
+    probe: bool,
 }
 
 impl Look {
-    const FULL: Look = Look { grid_on: true, grid: 1.0, paper_on: true, paper: 1.0, numbers: true, names: true, before: true, tags: true };
+    const FULL: Look = Look { grid_on: true, grid: 1.0, paper_on: true, paper: 1.0, numbers: true, names: true, before: true, tags: true, matrix: true, probe: true };
     /// The map's own marks and nothing else.
-    const BARE: Look = Look { grid_on: false, grid: 1.0, paper_on: false, paper: 1.0, numbers: false, names: false, before: false, tags: false };
+    const BARE: Look = Look { grid_on: false, grid: 1.0, paper_on: false, paper: 1.0, numbers: false, names: false, before: false, tags: false, matrix: false, probe: false };
 
     /// How strongly the grid after the map is drawn (0: not at all), and the squared paper.
     fn grid_strength(&self) -> f32 {
@@ -435,6 +445,9 @@ pub(super) struct Cx<'a> {
     pub wish: Option<Mat2>,
     room: &'a mut Room,
     asks: Vec<Ask>,
+    /// A layer is only being looked at (the pointer rests on its button): it gets no
+    /// chart, which would push the plane aside for a glance.
+    pub glance: bool,
     /// The charts, and the boxes they and the plaques lie in.
     charts: &'a mut bench::Charts,
     chart_boxes: Vec<(Vec2, Vec2)>,
@@ -483,6 +496,9 @@ impl Cx<'_> {
     /// stands is [`bench::Charts`]'s business: in a strip beside the planes, or in the
     /// picture's lower right corner.
     pub fn chart(&mut self, f: &mut Frame, key: &'static str, want: Vec2) -> Option<plot::Rect> {
+        if self.glance {
+            return None;
+        }
         let title = CHARTS.iter().find(|c| c.0 == key).map_or("a chart", |c| c.1);
         let rect = self.charts.room(f, self.room, key, title, want)?;
         self.chart_boxes.push(rect);
@@ -495,6 +511,19 @@ impl Cx<'_> {
         let view = f.view_size();
         let width = ((view.x - self.lay.strip) * 0.45 - 28.0).min(440.0);
         (width >= 230.0 && view.y >= 420.0).then_some(width)
+    }
+
+    /// The matrix at the foot of the picture, on the left, under whatever else is
+    /// placed there after it: its name and its entries, each in its colour.
+    fn matrix(&mut self, f: &mut Frame, name: &str, rows: &[Vec<(String, Color)>]) {
+        let view = f.view_size();
+        if view.x < 230.0 || view.y < 320.0 {
+            return;
+        }
+        let corner = Vec2::new(12.0, view.y - 44.0 - self.feet);
+        let size = bench::matrix_plaque(f, self.room, corner, name, rows);
+        self.chart_boxes.push((corner - Vec2::new(0.0, size.y), corner + Vec2::new(size.x, 0.0)));
+        self.feet += size.y + 8.0;
     }
 
     /// A plaque at the foot of the picture, on the left, above any placed before it: a
@@ -623,6 +652,11 @@ pub struct LinearMap2 {
     refit: bool,
     /// The charts: where each stands, and which are folded away.
     charts: bench::Charts,
+    /// What the pointer rests on in the panel that the picture answers, and what the
+    /// picture last answered; and what it rests on over the picture, and since when.
+    lit: Option<Lit>,
+    lit_drawn: Option<Lit>,
+    over: Option<(Lit, f64)>,
 }
 
 impl LinearMap2 {
@@ -673,6 +707,9 @@ impl LinearMap2 {
             fitted: false,
             refit: false,
             charts: Default::default(),
+            lit: None,
+            lit_drawn: None,
+            over: None,
         }
     }
 
@@ -946,6 +983,28 @@ impl LinearMap2 {
     }
 }
 
+/// What the probe shows for the pointer at `world` (a point of the picture, in the
+/// camera's coordinates): a point of the plane before the map, where `a` sends it,
+/// and whether the pointer is on the point (not on where it lands). With the planes
+/// on top of each other the pointer is on the point itself; side by side it is on
+/// the point if it is over the plane before the map, and on where the point lands if
+/// it is over the plane after it (nothing then, if the map squashes the plane: no
+/// point, or a whole line of them, lands there). Nothing where no plane is.
+fn probed(lay: &Layout, a: Mat2, world: Vec2) -> Option<(Vec2, Vec2, bool)> {
+    if !world.is_finite() {
+        return None;
+    }
+    let (at_in, at_out) = (world - lay.inp.shift, world - lay.out.shift);
+    if lay.inp.sees(at_in) {
+        Some((at_in, a * at_in, true))
+    } else if lay.split && lay.out.sees(at_out) && a.determinant().abs() > 1e-4 {
+        let x = a.inverse() * at_out;
+        x.is_finite().then_some((x, at_out, false))
+    } else {
+        None
+    }
+}
+
 /// The image of the integer grid under `m`, as much of it as the plane shows, at
 /// `strength` (1 its usual self, 0 not at all).
 fn warped_grid(f: &mut Frame, pane: &Pane, m: Mat2, color: Color, strength: f32) {
@@ -977,7 +1036,7 @@ impl LinearMap2 {
     /// show and hide the layers.
     /// Returns the bottom of what lies along the top (logical pixels), and the box
     /// all of it lies in.
-    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize, right: f32) -> (f32, (Vec2, Vec2)) {
+    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize, right: f32) -> (f32, (Vec2, Vec2), Option<Lit>) {
         let facts = Facts2::of(self.m.as_dmat2());
         // the sentence (while a staged animation plays: what this stage is)
         let moving = steps::moving(self.route, facts.m);
@@ -1022,7 +1081,20 @@ impl LinearMap2 {
             Some(7) => self.set_split(!self.split),
             _ => {}
         }
-        (clicked.bottom, clicked.taken)
+        // what the pointer rests on: a kind the map is not of, a layer that is off (a
+        // button just clicked answers nothing until the pointer has left it), the sentence
+        if let Some(k) = clicked.show {
+            self.over = Some((Lit::Layer(k), f64::INFINITY));
+        }
+        let on = [self.look.paper_on, self.look.grid_on, self.show_area, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat];
+        let over = if let Some(kind) = clicked.over_kind {
+            Some(Lit::Kind(kind))
+        } else if let Some(k) = clicked.over_show.filter(|k| on.get(*k) == Some(&false)) {
+            Some(Lit::Layer(k))
+        } else {
+            (clicked.over_sentence && !self.show_stretch).then_some(Lit::Sentence)
+        };
+        (clicked.bottom, clicked.taken, over)
     }
 
     /// The factors of the route on the picture, at its foot: each with its matrix and
@@ -1285,6 +1357,94 @@ impl LinearMap2 {
         }
     }
 
+    /// What the picture answers the pointer with, for what it rests on in the panel
+    /// or over the picture: an entry of the matrix as a coordinate of the arrow it
+    /// belongs to; a kind as where the basis arrows would land under the nearest map
+    /// of that kind; the shape, brighter; an input, with the turn from it to where it
+    /// lands. (A layer looked at is drawn as the layer it is.)
+    fn draw_lit(&mut self, f: &mut Frame, cx: &mut Cx, lit: Option<Lit>) {
+        let Some(lit) = lit else { return };
+        let (inp, out, a) = (cx.lay.inp, cx.lay.out, cx.a);
+        match lit {
+            Lit::Entry(i, j) => {
+                let (tip, color) = if j == 0 { (a.x_axis, FIRST) } else { (a.y_axis, SECOND) };
+                // (entry i of column j: how far the tip of arrow j is along axis i,
+                // drawn from the other axis to the tip)
+                let foot = if i == 0 { Vec2::new(0.0, tip.y) } else { Vec2::new(tip.x, 0.0) };
+                out.dot(f, tip, 26.0, color.a(0.28));
+                out.dashed(f, foot, tip, 1.8, pal::WHITE.a(0.9));
+                out.dot(f, foot, 5.0, pal::WHITE.a(0.9));
+                if let Some(px) = on_screen(f, out.at((foot + tip) * 0.5)).filter(|_| out.sees((foot + tip) * 0.5)) {
+                    bench::tip(f, px, if i == 0 { Vec2::new(0.0, -1.0) } else { Vec2::new(1.0, 0.0) }, &format!("${}$", num(tip[i] as f64, 2)), pal::WHITE);
+                }
+            }
+            Lit::Kind(k) => {
+                let facts = Facts2::of(self.m.as_dmat2());
+                let Some(kind) = KINDS2.get(k).filter(|kind| !facts.is(**kind) && cx.settled) else { return };
+                let ghost = kind.nearest(facts.m).as_mat2();
+                if !ghost.is_finite() {
+                    return;
+                }
+                for (tip, to, color) in [(a.x_axis, ghost.x_axis, FIRST), (a.y_axis, ghost.y_axis, SECOND)] {
+                    out.dashed(f, Vec2::ZERO, to, 2.4, color.mix(pal::WHITE, 0.25));
+                    out.line(f, tip, to, 1.0, pal::WHITE.a(0.55));
+                    out.dot(f, to, 9.0, color.mix(pal::WHITE, 0.25));
+                }
+                if let Some(px) = on_screen(f, out.at(ghost.x_axis)).filter(|_| out.sees(ghost.x_axis)) {
+                    let towards = Vec2::new(ghost.x_axis.x - a.x_axis.x, a.x_axis.y - ghost.x_axis.y);
+                    bench::tip(f, px, towards, &format!("the nearest: {}", words::name(*kind)), pal::TEXT);
+                }
+            }
+            Lit::Shape => {
+                let after: Vec<Vec2> = self.outline().iter().map(|p| a * *p).collect();
+                out.path(f, &after, 3.4, if a.determinant() >= 0.0 { SHAPE } else { TURNED_OVER }, true);
+            }
+            Lit::Input(k) => {
+                let x = if k == 0 { self.v } else { self.w };
+                let y = a * x;
+                inp.dot(f, x, 24.0, INPUT.a(0.25));
+                out.dot(f, y, 24.0, INPUT.a(0.25));
+                if x.length() > 1e-4 && y.length() > 1e-4 {
+                    // the turn from the input to where it lands, as an arc about 0
+                    let from = x.y.atan2(x.x);
+                    let turn = short_way((y.y.atan2(y.x) - from) as f64) as f32;
+                    let r = (0.45 * x.length().min(y.length())).max(0.3);
+                    let arc: Vec<Vec2> = (0..=32).map(|t| Vec2::from_angle(from + turn * t as f32 / 32.0) * r).collect();
+                    out.path(f, &arc, 1.8, pal::WHITE.a(0.85), false);
+                    let mid = Vec2::from_angle(from + turn * 0.5) * r;
+                    if let Some(px) = on_screen(f, out.at(mid)).filter(|_| out.sees(mid)) {
+                        bench::tip(f, px, Vec2::new(mid.x, -mid.y), &format!("{:.1}°", turn.to_degrees()), pal::WHITE);
+                    }
+                }
+            }
+            Lit::Layer(_) | Lit::Sentence => {}
+        }
+    }
+
+    /// The probe: the point of the plane under the pointer, and where the map (as it
+    /// is on the picture now) sends it. Side by side, a point of the plane before the
+    /// map with where it lands on the plane after it, or a point of the plane after it
+    /// with the point that lands there, if one alone does. Not while something is
+    /// held, or the pointer is on a handle or on what lies over the picture (`taken`).
+    fn draw_probe(&self, f: &mut Frame, lay: &Layout, a: Mat2, taken: &[(Vec2, Vec2)]) {
+        if !self.look.probe || f.ptr.down || f.handles.on_handle() || f.handles.captured() {
+            return;
+        }
+        let Some(px) = plot::pointer(f).filter(|px| !taken.iter().any(|b| plot::within(*px, *b, 4.0))) else { return };
+        let Some(world) = f.ptr.pos.and_then(|p| f.cam.pick_ground(p)).map(|w| w.truncate()) else { return };
+        let Some((x, y, on_input)) = probed(lay, a, world) else { return };
+        let says = format!(r"${} \to {}$", tuple(&[x.x, x.y], 2), tuple(&[y.x, y.y], 2));
+        lay.inp.dot(f, x, 6.0, PROBE.a(0.9));
+        if !lay.split {
+            lay.out.arrow(f, x, y, 1.4, PROBE.a(0.85));
+        }
+        lay.out.dot(f, y, 7.0, PROBE);
+        // (written at the end the pointer is not on, if that is in sight)
+        let other = if on_input { lay.out.sees(y).then(|| lay.out.at(y)) } else { lay.inp.sees(x).then(|| lay.inp.at(x)) };
+        let at = other.and_then(|p| on_screen(f, p)).unwrap_or(px);
+        bench::tip(f, at, if at == px { Vec2::new(1.0, 1.0) } else { at - px }, &says, PROBE);
+    }
+
     /// The basis arrows and where they land: the columns of the matrix, to be dragged.
     fn draw_columns(&mut self, f: &mut Frame, cx: &mut Cx) {
         let (inp, out, a, split) = (cx.lay.inp, cx.lay.out, cx.a, cx.lay.split);
@@ -1336,11 +1496,16 @@ impl Scene for LinearMap2 {
         // The controls first, each saying what it does on being hovered over; then what
         // the scene has found out about the map; and at the foot, everything there is
         // to read: what this is, what the controls do, the key and the words.
+        // (what the pointer rests on here that the picture answers: found afresh)
+        self.lit = None;
         ui::section(ui, "Matrix");
-        let mut m = self.m;
-        mat2_edit(ui, &mut m);
-        if m != self.m {
-            (self.m, self.glide) = (m, None);
+        let mut entries = [[self.m.x_axis.x, self.m.y_axis.x], [self.m.x_axis.y, self.m.y_axis.y]];
+        let (changed, over) = bench::matrix_edit(ui, &mut entries, [FIRST, SECOND], ENTRY_MAX);
+        if changed {
+            (self.m, self.glide) = (Mat2::from_cols(Vec2::new(entries[0][0], entries[1][0]), Vec2::new(entries[0][1], entries[1][1])), None);
+        }
+        if let Some((i, j)) = over {
+            self.lit = Some(Lit::Entry(i, j));
         }
         match ui::buttons(ui, &["the identity", "a random matrix"]) {
             Some(0) => self.go_to(Mat2::IDENTITY),
@@ -1505,6 +1670,8 @@ impl Scene for LinearMap2 {
         bench::option(ui, &mut self.look.names, OPT_NAMES);
         bench::option(ui, &mut self.look.before, OPT_BEFORE);
         bench::option(ui, &mut self.look.tags, OPT_TAGS);
+        bench::option(ui, &mut self.look.matrix, OPT_MATRIX);
+        bench::option(ui, &mut self.look.probe, OPT_PROBE);
         let mut split = self.split;
         bench::option(ui, &mut split, OPT_SPLIT);
         self.set_split(split);
@@ -1619,13 +1786,19 @@ impl Scene for LinearMap2 {
         ui::note(ui, &words::describe(&facts).text);
         let offs: Vec<f64> = KINDS2.iter().map(|k| k.off(facts.m)).collect();
         let rows: Vec<(&str, &str, bool, f64)> = KINDS2.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
-        if let Some(kind) = bench::kinds_list(ui, &rows, 3) {
+        let (go, over) = bench::kinds_list(ui, &rows, 3);
+        if let Some(kind) = go {
             self.go_to(KINDS2[kind].nearest(facts.m).as_mat2());
+        }
+        if let Some(kind) = over {
+            self.lit = Some(Lit::Kind(kind));
         }
 
         }
         if bench::fold(ui, "Numbers", false, "") {
-        ui::readout(ui, r"$\det A$ (area scale)", format!("${}$", num(facts.det, 3)));
+        if bench::readout(ui, r"$\det A$ (area scale)", format!("${}$", num(facts.det, 3))) {
+            self.lit = Some(Lit::Shape);
+        }
         ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
         ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
         ui::readout(
@@ -1638,21 +1811,23 @@ impl Scene for LinearMap2 {
                 _ => "squashed onto a point",
             },
         );
+        // (an input's rows: the picture answers the pointer on any of them)
         let landing = |ui: &mut egui::Ui, name: &str, p: DVec2| {
             let q = facts.m * p;
-            ui::readout(ui, &format!("${name}$, $A{name}$"), format!("${}, {}$", tuple(&[p.x, p.y], 2), tuple(&[q.x, q.y], 2)));
+            let mut over = bench::readout(ui, &format!("${name}$, $A{name}$"), format!("${}, {}$", tuple(&[p.x, p.y], 2), tuple(&[q.x, q.y], 2)));
             if p.length() > 1e-9 {
-                ui::readout(ui, &format!("$|A{name}| / |{name}|$ (stretch)"), format!("${}$", num(q.length() / p.length(), 3)));
+                over |= bench::readout(ui, &format!("$|A{name}| / |{name}|$ (stretch)"), format!("${}$", num(q.length() / p.length(), 3)));
                 if q.length() > 1e-9 {
-                    ui::readout(ui, &format!("${name}$ is turned by"), format!("{:.1}°", p.perp_dot(q).atan2(p.dot(q)).to_degrees()));
+                    over |= bench::readout(ui, &format!("${name}$ is turned by"), format!("{:.1}°", p.perp_dot(q).atan2(p.dot(q)).to_degrees()));
                 }
             }
+            over
         };
-        if shown[0] {
-            landing(ui, "v", v);
+        if shown[0] && landing(ui, "v", v) {
+            self.lit = Some(Lit::Input(0));
         }
-        if shown[1] {
-            landing(ui, "w", w);
+        if shown[1] && landing(ui, "w", w) {
+            self.lit = Some(Lit::Input(1));
         }
         if shown[0] && shown[1] {
             let (av, aw) = (facts.m * v, facts.m * w);
@@ -1670,7 +1845,9 @@ impl Scene for LinearMap2 {
         }
         if self.show_area {
             if let Some(area) = self.area() {
-                ui::readout(ui, "the shape's area: before, after", format!("${}, {}$", num(area as f64, 3), num(area as f64 * facts.det, 3)));
+                if bench::readout(ui, "the shape's area: before, after", format!("${}, {}$", num(area as f64, 3), num(area as f64 * facts.det, 3))) {
+                    self.lit = Some(Lit::Shape);
+                }
             }
         }
         if self.show_stretch {
@@ -1731,7 +1908,8 @@ impl Scene for LinearMap2 {
         ui::term(ui, "An outer product off the identity:", shift::OF_OUTER_IDENTITY);
         ui::note(ui, shift::ARROW_BUTTONS);
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own, and the two grids a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
-        bench::about(ui, &[OPT_PAPER, OPT_GRID, OPT_BEFORE]);
+        bench::about(ui, &[OPT_PAPER, OPT_GRID, OPT_BEFORE, OPT_MATRIX, OPT_PROBE]);
+        ui::term(ui, "Pointing:", bench::ABOUT_POINTING);
 
         }
         if bench::fold(ui, "Reading the picture", false, "") {
@@ -1761,6 +1939,9 @@ impl Scene for LinearMap2 {
             key.extend(undo::key(&self.undo));
         }
         key.extend(theorems::key(&self.theorems));
+        if self.look.probe {
+            key.push((PROBE, "pale blue, following the pointer: a point of the plane, and where the map sends it".to_string()));
+        }
         if self.shift.on {
             key.push((shift::SHIFT, shift::KEY_TRACKS.to_string()));
             if self.shift.of != shift::Of::Special {
@@ -1793,6 +1974,9 @@ impl Scene for LinearMap2 {
         }
         theorems::words(&self.theorems, ui);
         }
+        if self.lit != self.lit_drawn {
+            ui.ctx().request_repaint();
+        }
         ui::see_also(
             ui,
             &[
@@ -1817,11 +2001,30 @@ impl Scene for LinearMap2 {
         // (the strip of charts, if any are open: the planes are laid out beside it)
         let strip = self.charts.begin(f, true, self.split, 16.0);
         // what lies over the picture comes first: a click on a button is the button's
-        let (under, written) = if self.look.tags {
+        let (under, written, over) = if self.look.tags {
             self.overlay(f, &mut room, stage, self.view_size.x - strip)
         } else {
             let top = f.top_inset + 10.0;
-            (top, (Vec2::new(0.0, top), Vec2::new(0.0, top)))
+            (top, (Vec2::new(0.0, top), Vec2::new(0.0, top)), None)
+        };
+        // What the picture answers: what the pointer has rested on over it for a
+        // moment, or what it rests on in the panel (which it cannot, while it is over
+        // the picture).
+        if over.is_none() {
+            self.over = None;
+        }
+        if f.ptr.pos.is_some() {
+            self.lit = None;
+        }
+        let lit = bench::dwelt(f, over, &mut self.over).or(self.lit);
+        self.lit_drawn = self.lit;
+        // (a layer that is off, looked at for as long as the pointer rests on its
+        // button; the sentence speaks of the stretch)
+        let glance = match lit {
+            Some(Lit::Layer(k)) => Some(k),
+            Some(Lit::Sentence) => Some(3),
+            Some(Lit::Shape) if !self.show_area => Some(2),
+            _ => None,
         };
         // (the most so far: the planes are laid out under it, and must not hop each
         // time a row of tags comes or goes)
@@ -1840,9 +2043,10 @@ impl Scene for LinearMap2 {
             self.wpp = lay.wpp;
         }
 
-        lay.inp.graph_paper(f, lay.wpp, self.look.paper_strength(), self.look.numbers);
+        let paper = if glance == Some(0) { 1.0 } else { self.look.paper_strength() };
+        lay.inp.graph_paper(f, lay.wpp, paper, self.look.numbers);
         if lay.split {
-            lay.out.graph_paper(f, lay.wpp, self.look.paper_strength(), self.look.numbers);
+            lay.out.graph_paper(f, lay.wpp, paper, self.look.numbers);
             // the edge between the two planes, and which is which
             let (lo, hi) = f.cam.flat_bounds();
             // (side by side, the edge runs down the middle of what the strip leaves)
@@ -1855,29 +2059,42 @@ impl Scene for LinearMap2 {
             f.caption_px(before, "before: the plane as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
             f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
         }
-        warped_grid(f, &lay.out, a, GRID, self.look.grid_strength());
+        warped_grid(f, &lay.out, a, GRID, if glance == Some(1) { 1.0 } else { self.look.grid_strength() });
 
         // (the charts are the frame's while it is drawn, and the scene's again after)
         let mut charts = std::mem::take(&mut self.charts);
-        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: &mut charts, chart_boxes: Vec::new(), feet: 0.0, names: self.look.names };
+        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), glance: false, charts: &mut charts, chart_boxes: Vec::new(), feet: 0.0, names: self.look.names };
+        // (the matrix first: it stands at the very foot, under what else is placed there)
+        if self.look.matrix {
+            let ink = |c: Color| c.mix(pal::WHITE, 0.2);
+            let rows: Vec<Vec<(String, Color)>> = (0..2).map(|i| vec![(num(a.x_axis[i] as f64, 2), ink(FIRST)), (num(a.y_axis[i] as f64, 2), ink(SECOND))]).collect();
+            let name = if self.shift.on { format!(r"$A - c\,{} =$", self.shift.tex()) } else { "$A =$".to_string() };
+            cx.matrix(f, &name, &rows);
+        }
         // (the route's buttons before the planes' handles: a click on a button is the button's)
         self.draw_steps(f, &mut cx, stage);
-        if self.show_area {
-            self.draw_shape(f, &mut cx);
-        }
-        if self.show_stretch {
-            stretch::draw(&mut self.stretch, f, &mut cx);
-        }
-        if self.show_eigen {
-            eigen::draw(&mut self.eigen, f, &mut cx);
-        }
-        if self.show_undo {
-            undo::draw(&mut self.undo, f, &mut cx);
+        // each layer that is on, and the one only being looked at (which gets no chart)
+        for (k, on) in [(2, self.show_area), (3, self.show_stretch), (4, self.show_eigen), (5, self.show_undo)] {
+            if !(on || glance == Some(k)) {
+                continue;
+            }
+            cx.glance = !on;
+            match k {
+                2 => self.draw_shape(f, &mut cx),
+                3 => stretch::draw(&mut self.stretch, f, &mut cx),
+                4 => eigen::draw(&mut self.eigen, f, &mut cx),
+                _ => undo::draw(&mut self.undo, f, &mut cx),
+            }
+            cx.glance = false;
         }
         theorems::draw(&mut self.theorems, f, &mut cx);
         self.draw_shift(f, &mut cx);
         self.draw_columns(f, &mut cx);
+        let repeat = self.show_repeat;
+        self.show_repeat |= glance == Some(6);
         self.draw_inputs(f, &mut cx);
+        self.show_repeat = repeat;
+        self.draw_lit(f, &mut cx, lit);
         if self.moves.on && !self.by_inputs {
             match moves::draw(&mut self.moves, f, &mut cx, self.m, self.snap) {
                 Some(moves::Asked::Set(m)) => cx.wish = Some(m),
@@ -1890,6 +2107,7 @@ impl Scene for LinearMap2 {
         let mut taken = std::mem::take(&mut cx.chart_boxes);
         taken.push(written);
         let lay = cx.lay;
+        self.draw_probe(f, &lay, a, &taken);
         if self.look.numbers {
             lay.inp.graph_numbers(f, lay.wpp, &taken);
             if lay.split {
@@ -1942,6 +2160,47 @@ mod tests {
         }
         for (key, title) in CHARTS {
             assert!(crate::typeset::inspect(title).error.is_none() && crate::headless::mathlint::lint("linmap2", title).is_empty(), "{key}: {title}");
+        }
+    }
+
+    /// The probe: with the planes on top of each other, the point under the pointer
+    /// and where the map sends it; side by side, the same for a pointer over the
+    /// plane before the map, and for one over the plane after it the point that
+    /// lands under it, unless the map squashes the plane; nothing where no plane is
+    /// (a strip of charts). And what follows the pointer is written as it should be.
+    #[test]
+    fn the_probe_shows_a_point_and_where_it_lands() {
+        let a = OPENING;
+        let (lo, hi, view) = (Vec2::new(-6.0, -4.0), Vec2::new(6.0, 4.0), Vec2::new(900.0, 600.0));
+        let one = Layout::of(lo, hi, view, false, 0.0, 0.0);
+        let p = Vec2::new(-0.6, -1.33);
+        assert_eq!(probed(&one, a, p), Some((p, a * p, true)));
+        assert!(probed(&one, a, Vec2::new(9.0, 0.0)).is_none() && probed(&one, a, Vec2::NAN).is_none());
+        // beside a strip: the pointer in the strip is on no plane; elsewhere the point
+        // is the plane's own, the strip's shift taken off
+        let strip = Layout::of(lo, hi, view, false, 0.0, 300.0);
+        assert!(probed(&strip, a, Vec2::new(4.0, 0.0)).is_none());
+        let (x, y, on) = probed(&strip, a, Vec2::new(-2.0, 0.0)).unwrap();
+        assert!(x.length() < 1e-5 && y.length() < 1e-5 && on);
+        // side by side
+        let two = Layout::of(lo, hi, view, true, 0.0, 0.0);
+        let world = two.inp.at(p).truncate();
+        let (x, y, on) = probed(&two, a, world).unwrap();
+        assert!((x - p).length() < 1e-5 && (y - a * p).length() < 1e-5 && on);
+        let landed = Vec2::new(1.1, -0.7);
+        let (x, y, on) = probed(&two, a, two.out.at(landed).truncate()).unwrap();
+        assert!((a * x - landed).length() < 1e-4 && (y - landed).length() < 1e-5 && !on);
+        let flat = Mat2::from_cols(Vec2::new(1.0, 2.0), Vec2::new(2.0, 4.0));
+        assert!(probed(&two, flat, two.out.at(landed).truncate()).is_none() && probed(&two, flat, world).is_some());
+        // what is written beside the pointer, and beside what the pointer rests on
+        let lint = |text: &str| assert!(crate::typeset::inspect(text).error.is_none() && crate::headless::mathlint::lint("linmap2", text).is_empty(), "{text}");
+        lint(&format!(r"${} \to {}$", tuple(&[p.x, p.y], 2), tuple(&[(a * p).x, (a * p).y], 2)));
+        lint(&format!("${}$", num(-0.3, 2)));
+        for kind in KINDS2 {
+            lint(&format!("the nearest: {}", words::name(kind)));
+        }
+        for name in ["$A =$".to_string(), format!(r"$A - c\,{} =$", shift::State { of: shift::Of::Pair, ..Default::default() }.tex()), format!(r"$A - c\,{} =$", shift::State::default().tex())] {
+            lint(&name);
         }
     }
 

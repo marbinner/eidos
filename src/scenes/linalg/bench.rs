@@ -35,6 +35,11 @@ pub struct Clicked {
     pub go: Option<usize>,
     /// One of the buttons of what the picture shows: its place in the row.
     pub show: Option<usize>,
+    /// What the pointer rests on, of what lies over the picture: a tag (its kind), a
+    /// button of what the picture shows (its place in the row), the sentence.
+    pub over_kind: Option<usize>,
+    pub over_show: Option<usize>,
+    pub over_sentence: bool,
     pub bottom: f32,
     /// The box all of it lies in (its top-left and bottom-right corners), for what
     /// else is written on the picture to keep out of.
@@ -60,8 +65,14 @@ pub fn flow(f: &Frame, words: &[String], x0: f32, x1: f32, y: f32, h: f32, size:
 
 /// A tag on the picture: lit for something the map is or keeps, dim for something it
 /// is not. True in the frame it is clicked (the click is then the tag's alone).
-pub fn chip(f: &mut Frame, (min, max): plot::Rect, text: &str, size: f32, lit: bool, clickable: bool) -> bool {
-    let over = clickable && plot::pointer(f).is_some_and(|p| plot::within(p, (min, max), 0.0));
+pub fn chip(f: &mut Frame, rect: plot::Rect, text: &str, size: f32, lit: bool, clickable: bool) -> bool {
+    chip_over(f, rect, text, size, lit, clickable).0
+}
+
+/// The same, saying also whether the pointer rests on it (clickable or not).
+pub fn chip_over(f: &mut Frame, (min, max): plot::Rect, text: &str, size: f32, lit: bool, clickable: bool) -> (bool, bool) {
+    let on = plot::pointer(f).is_some_and(|p| plot::within(p, (min, max), 0.0));
+    let over = clickable && on;
     let backing = match (lit, over) {
         (true, _) => Color::hex(0x2B3D66),
         (false, true) => Color::hex(0x232B42),
@@ -86,7 +97,7 @@ pub fn chip(f: &mut Frame, (min, max): plot::Rect, text: &str, size: f32, lit: b
     if clicked {
         f.ptr.clicked = false;
     }
-    clicked
+    (clicked, on)
 }
 
 /// Which rows of tags a narrow picture has unfolded (0: none, 1: the kinds, 2: what
@@ -131,6 +142,7 @@ pub fn overlay(f: &mut Frame, room: &mut Room, o: &Overlay, right: f32) -> Click
         if one_line <= room_for_words { (one_line + 20.0, size + 5.0) } else { (x1 - x0, wrapped_px_height(f, room_for_words, o.sentence, size)) };
     hud_panel(f, Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
     wrapped_px(f, Vec2::new(x0 + 10.0, y + 7.0), room_for_words, o.sentence, size, pal::TEXT);
+    clicked.over_sentence = plot::pointer(f).is_some_and(|p| plot::within(p, (Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0)), 0.0));
     room.wall(Vec2::new(x0, y), Vec2::new(x0 + width, y + height + 14.0));
     reach = reach.max(x0 + width);
     y += height + 14.0 + 6.0;
@@ -172,8 +184,12 @@ pub fn overlay(f: &mut Frame, room: &mut Room, o: &Overlay, right: f32) -> Click
             reach = reach.max(end);
             room.wall(Vec2::new(x0, y), Vec2::new(end, bottom));
             for (tag, rect) in tags.iter().zip(&boxes) {
-                if chip(f, *rect, &tag.text, 12.0, tag.lit, tag.kind.is_some() && !tag.lit) {
+                let (hit, on) = chip_over(f, *rect, &tag.text, 12.0, tag.lit, tag.kind.is_some() && !tag.lit);
+                if hit {
                     clicked.go = tag.kind;
+                }
+                if on && !tag.lit {
+                    clicked.over_kind = tag.kind;
                 }
             }
             y = bottom + 5.0;
@@ -192,8 +208,12 @@ pub fn overlay(f: &mut Frame, room: &mut Room, o: &Overlay, right: f32) -> Click
             reach = reach.max(end);
             room.wall(Vec2::new(x0, y), Vec2::new(end, bottom));
             for (i, rect) in boxes.iter().enumerate() {
-                if chip(f, *rect, &names[i], 12.0, o.show[i].1, true) {
+                let (hit, on) = chip_over(f, *rect, &names[i], 12.0, o.show[i].1, true);
+                if hit {
                     clicked.show = Some(i);
+                }
+                if on {
+                    clicked.over_show = Some(i);
                 }
             }
             y = bottom + 5.0;
@@ -212,16 +232,17 @@ pub fn away(off: f64) -> String {
 /// The panel's list of kinds: for each its name (with what it means, on hovering),
 /// whether the map is of it, and if not how far away it is, with a button that goes to
 /// the nearest map of the kind. The first `keeps` rows are what a map can keep. Says
-/// which kind's button was pressed.
-pub fn kinds_list(ui: &mut egui::Ui, kinds: &[(&str, &str, bool, f64)], keeps: usize) -> Option<usize> {
-    let mut go = None;
+/// which kind's button was pressed, and which kind's row the pointer rests on (of
+/// those the map is not of).
+pub fn kinds_list(ui: &mut egui::Ui, kinds: &[(&str, &str, bool, f64)], keeps: usize) -> (Option<usize>, Option<usize>) {
+    let (mut go, mut over) = (None, None);
     for (i, (name, means, is, off)) in kinds.iter().enumerate() {
         if i == 0 {
             ui::note(ui, "It keeps:");
         } else if i == keeps {
             ui::note(ui, "It is (hover over a name for what it means):");
         }
-        ui.horizontal(|ui| {
+        let row = ui.horizontal(|ui| {
             let text = format!("{} {}", if *is { "●" } else { "○" }, name);
             let label = ui.label(ui::label_text(ui, &text, 12.5, Some(if *is { pal::TEXT } else { pal::DIM }), false));
             ui::hover(label, means);
@@ -234,8 +255,131 @@ pub fn kinds_list(ui: &mut egui::Ui, kinds: &[(&str, &str, bool, f64)], keeps: u
                 });
             }
         });
+        if !*is && row.response.contains_pointer() {
+            over = Some(i);
+        }
     }
-    go
+    (go, over)
+}
+
+// ----- what the panel and the tags point at on the picture ---------------------------------
+
+/// Something the pointer rests on, in the panel or over the picture, that the picture
+/// answers by showing what it is about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lit {
+    /// An entry of the matrix, by row and column: the arrow it is a coordinate of,
+    /// and that coordinate.
+    Entry(usize, usize),
+    /// A kind the map is not of: where the basis arrows would land under the nearest
+    /// map of the kind.
+    Kind(usize),
+    /// The shape and its area (in space: the solid and its volume).
+    Shape,
+    /// An input (0 for v, 1 for w, 2 for u) and where it lands.
+    Input(usize),
+    /// A layer that is switched off, by its place in the row of "show" buttons: a
+    /// look at it.
+    Layer(usize),
+    /// The sentence: the stretch it speaks of.
+    Sentence,
+}
+
+/// How long the pointer must rest on a tag or a button over the picture before the
+/// picture answers (seconds): a pointer on its way across them shows nothing.
+pub const DWELL: f64 = 0.22;
+
+/// What the pointer has rested on over the picture for long enough: `on` is what it
+/// is on in this frame, `since` what it was on and from when (kept by the scene from
+/// frame to frame: nothing, once the pointer is on nothing; and from a time without
+/// end for a button just clicked). Asks for another frame while the wait is on.
+pub fn dwelt(f: &Frame, on: Option<Lit>, since: &mut Option<(Lit, f64)>) -> Option<Lit> {
+    let (answer, waiting) = rested(f.ctx.input(|i| i.time), on, since);
+    if waiting {
+        f.ctx.request_repaint();
+    }
+    answer
+}
+
+/// The same at the time `now` (seconds): what is answered, and whether the wait is on.
+fn rested(now: f64, on: Option<Lit>, since: &mut Option<(Lit, f64)>) -> (Option<Lit>, bool) {
+    let Some(on) = on else { return (None, false) };
+    match since {
+        // (a button just clicked answers nothing until the pointer has left it: what a
+        // click switched off is not to come back as a glance)
+        Some((was, from)) if *was == on && from.is_infinite() => return (None, false),
+        Some((was, from)) if *was == on => {
+            if now - *from >= DWELL {
+                return (Some(on), false);
+            }
+        }
+        _ => *since = Some((on, now)),
+    }
+    (None, true)
+}
+
+/// The matrix of a bench in its panel, to drag or type: the entries of each column in
+/// the colour of the arrow it is where it lands. Says whether an entry changed, and
+/// which entry the pointer rests on (row, column).
+pub fn matrix_edit<const N: usize>(ui: &mut egui::Ui, a: &mut [[f32; N]; N], colors: [Color; N], max: f32) -> (bool, Option<(usize, usize)>) {
+    let (mut changed, mut over) = (false, None);
+    egui::Grid::new("a bench's matrix").spacing([6.0, 4.0]).show(ui, |ui| {
+        for (i, row) in a.iter_mut().enumerate() {
+            for (j, v) in row.iter_mut().enumerate() {
+                let response = ui
+                    .scope(|ui| {
+                        ui.visuals_mut().override_text_color = Some(colors[j].mix(pal::WHITE, 0.2).egui());
+                        ui.add(egui::DragValue::new(v).speed(0.01).fixed_decimals(2).range(-max..=max))
+                    })
+                    .inner;
+                changed |= response.changed();
+                if response.contains_pointer() {
+                    over = Some((i, j));
+                }
+            }
+            ui.end_row();
+        }
+    });
+    (changed, over)
+}
+
+/// A read-out that says whether the pointer rests on it: for one the picture answers.
+pub fn readout(ui: &mut egui::Ui, label: &str, value: impl Into<String>) -> bool {
+    let value = value.into();
+    ui.scope(|ui| ui::readout(ui, label, value)).response.contains_pointer()
+}
+
+/// The matrix on the picture: its name, then its entries between brackets, each in
+/// its colour, on a dark plaque with its bottom-left corner at `corner`. Says how
+/// wide and how tall it came out; labels placed through `room` keep out of it.
+pub fn matrix_plaque(f: &mut Frame, room: &mut Room, corner: Vec2, name: &str, rows: &[Vec<(String, Color)>]) -> Vec2 {
+    let size = 13.0;
+    let widest = rows.iter().flatten().map(|(text, _)| text.chars().count()).max().unwrap_or(1);
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let matrix = matrix_size(rows.len(), cols, widest, size);
+    let name_width = f.text_size(name, size).x;
+    let total = Vec2::new(10.0 + name_width + 8.0 + matrix.x + 10.0, matrix.y + 14.0);
+    let (min, max) = (corner - Vec2::new(0.0, total.y), corner + Vec2::new(total.x, 0.0));
+    hud_panel(f, min, max);
+    room.wall(min, max);
+    f.text_px(Vec2::new(min.x + 10.0, (min.y + max.y) * 0.5), name, size, pal::TEXT, Align2::LEFT_CENTER);
+    hud_matrix(f, Vec2::new(min.x + 10.0 + name_width + 8.0, min.y + 7.0), rows, widest, size, pal::DIM);
+    total
+}
+
+/// A few words on a small dark backing, beside the point `at` of the picture (logical
+/// pixels), on the side `towards`: for what follows the pointer, which the placing of
+/// the picture's other names must not be disturbed by.
+pub fn tip(f: &mut Frame, at: Vec2, towards: Vec2, text: &str, color: Color) {
+    let size = 12.0;
+    let half = f.text_size(text, size) * 0.5 + Vec2::new(6.0, 4.0);
+    let view = f.view_size();
+    let dir = if towards.length_squared() > 1e-6 { towards.normalize() } else { Vec2::new(0.7, -0.7) };
+    // (far enough that the backing clears the point, and kept inside the picture)
+    let centre = at + dir * (14.0 + (half.x * dir.x.abs()).max(half.y * dir.y.abs()));
+    let centre = centre.max(half + Vec2::splat(4.0)).min(view - half - Vec2::splat(4.0));
+    hud_rect(f, centre - half, centre + half, Color::hex(0x0D111B).a(0.9));
+    f.text_px(centre, text, size, color, Align2::CENTER_CENTER);
 }
 
 // ----- controls that explain themselves out of the way ------------------------------------
@@ -429,6 +573,9 @@ pub const ABOUT_CHARTS: [&str; 2] = [
     "on a wide picture the charts stand in a strip of their own beside the plane, and hide nothing; on a narrow one, and with the two planes side by side, they stand over the picture's lower right corner. The small tab over a chart's corner folds it away to a bar with its name on it, and a click on the bar brings it back. Where there is no room for a chart beside those open, it comes as such a bar, which opens it in their place.",
     "the charts stand over the picture's lower right corner. The small tab over a chart's corner folds it away to a bar with its name on it, and a click on the bar brings it back. Where there is no room for a chart beside those open, it comes as such a bar, which opens it in their place.",
 ];
+
+/// What the foot of a bench's panel says of how the picture answers the pointer.
+pub const ABOUT_POINTING: &str = "the picture answers what the pointer rests on. On an entry of the matrix in the panel: the arrow it belongs to, and that coordinate of its tip. On a tag of a kind the map is not of, or on that kind's row in the list: where the basis arrows would land under the nearest map of the kind (a click goes there). On a \"show\" button that is off: a look at that layer for as long as the pointer rests there. On the sentence: the stretch it speaks of. On the determinant: the shape. On an input's numbers: the input, where it lands, and the turn between them.";
 
 // ----- charts on the picture ----------------------------------------------------------------
 
@@ -659,6 +806,29 @@ pub fn knob(f: &mut Frame, id: u32, at: Vec2, color: Color) -> Option<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The picture answers what the pointer has rested on for a moment, not what it
+    /// passes over; starts counting afresh when the pointer moves to something else;
+    /// and answers nothing on a button just clicked, until the pointer has left it.
+    #[test]
+    fn the_picture_answers_a_pointer_that_rests() {
+        let (a, b) = (Lit::Layer(3), Lit::Kind(5));
+        let mut since = None;
+        assert_eq!(rested(10.0, Some(a), &mut since), (None, true));
+        assert_eq!(rested(10.0 + DWELL * 0.5, Some(a), &mut since), (None, true));
+        assert_eq!(rested(10.0 + DWELL * 0.9, Some(b), &mut since), (None, true));
+        assert_eq!(rested(10.0 + DWELL * 1.5, Some(b), &mut since), (None, true));
+        assert_eq!(rested(10.0 + DWELL * 1.95, Some(b), &mut since), (Some(b), false));
+        assert_eq!(rested(11.0, Some(b), &mut since), (Some(b), false));
+        // on nothing: nothing, and no waiting (the scene then forgets what it was on)
+        assert_eq!(rested(11.1, None, &mut since), (None, false));
+        // a button just clicked
+        let mut since = Some((a, f64::INFINITY));
+        assert_eq!(rested(20.0, Some(a), &mut since), (None, false));
+        assert_eq!(rested(99.0, Some(a), &mut since), (None, false));
+        assert_eq!(rested(99.1, Some(b), &mut since), (None, true));
+        assert_eq!(rested(99.1 + DWELL * 1.01, Some(b), &mut since), (Some(b), false));
+    }
 
     /// Where charts stand. A wide picture of one plane gives them a strip of their
     /// own, from the top down, as many as its height holds; elsewhere they stand in
