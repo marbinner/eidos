@@ -452,7 +452,7 @@ pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
 #[allow(clippy::too_many_arguments)]
 fn draw_error(f: &mut Frame, cx: &mut Cx, facts: &Facts3, frame: [DVec3; 3], back: Mat3, b: Vec3, shown: f32) {
     let x = back * b;
-    let (round, long) = (Space { shift: cx.now.shift + b }, Space { shift: cx.was.shift + x });
+    let (round, long) = (Space { shift: cx.now.shift + b, ..cx.now }, Space { shift: cx.was.shift + x, ..cx.was });
     let (small, inputs) = (Mat3::IDENTITY * ERROR, back * ERROR);
     // (the outlines in every frame, unseen when the error is not shown, so that the
     // batches keep their points)

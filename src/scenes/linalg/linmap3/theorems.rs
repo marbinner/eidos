@@ -971,7 +971,7 @@ fn beside(f: &Frame, cx: &Cx, here: &[Vec3], there: &[Vec3]) -> Space {
         _ => 300.0,
     };
     let shift = now.shift - f.cam.right * (pixels * wpp);
-    Space { shift: if shift.is_finite() { shift } else { now.shift } }
+    Space { shift: if shift.is_finite() { shift } else { now.shift }, ..now }
 }
 
 /// Where a figure of space before the map that reaches out in every direction is drawn
@@ -987,7 +987,7 @@ fn aside(f: &Frame, cx: &Cx) -> Space {
     let wpp = f.cam.world_per_px(now.at(Vec3::ZERO)) * f.px;
     let pixels = on_screen(f, now.at(Vec3::ZERO)).map_or(300.0, |o| o.x - 0.2 * f.view_size().x);
     let shift = now.shift - f.cam.right * (pixels * wpp);
-    Space { shift: if shift.is_finite() { shift } else { now.shift } }
+    Space { shift: if shift.is_finite() { shift } else { now.shift }, ..now }
 }
 
 /// The corners of the solid on the columns of `m`.

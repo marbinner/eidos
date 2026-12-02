@@ -318,6 +318,10 @@ const OPT_NAMES: bench::Control = ("names of the arrows and points", "");
 const OPT_BEFORE: bench::Control =
     ("faint marks of what was there before", "With both spaces in one place: the arrows $e_1$, $e_2$, $e_3$ and the solid as they were before the map, faint.");
 const OPT_TAGS: bench::Control = ("the sentence and tags over the picture", "");
+const OPT_DEPTH: bench::Control = (
+    "shadows on the floor, and fading with depth",
+    "Each arrow's shadow on the floor (faint, in the arrow's colour), with a thin line dropped from its tip: where over the floor the tip is, and how high. And what lies further from the viewer than the middle of the picture is drawn fainter.",
+);
 const OPT_MATRIX: bench::Control = ("the matrix, on the picture", "The matrix as it stands, at the foot of the picture: each column in the colour of the arrow whose landing place it is.");
 const OPT_PROBE: bench::Control = (
     "a probe on the floor, under the pointer",
@@ -366,12 +370,14 @@ struct Look {
     /// The matrix at the foot of the picture; the probe that follows the pointer.
     matrix: bool,
     probe: bool,
+    /// The arrows' shadows on the floor, and fading with depth.
+    depth: bool,
 }
 
 impl Look {
-    const FULL: Look = Look { floor_on: true, floor: 1.0, solid: 1.0, names: true, before: true, tags: true, matrix: true, probe: true };
+    const FULL: Look = Look { floor_on: true, floor: 1.0, solid: 1.0, names: true, before: true, tags: true, matrix: true, probe: true, depth: true };
     /// The map's own marks and nothing else.
-    const BARE: Look = Look { floor_on: false, floor: 1.0, solid: 1.0, names: false, before: false, tags: false, matrix: false, probe: false };
+    const BARE: Look = Look { floor_on: false, floor: 1.0, solid: 1.0, names: false, before: false, tags: false, matrix: false, probe: false, depth: false };
 }
 
 /// What the scene notes to go back to: the matrix, and what is taken off it.
@@ -406,6 +412,19 @@ struct Ask {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Space {
     pub shift: Vec3,
+    /// What lies further from the viewer than the middle of the view is drawn fainter.
+    pub fade: bool,
+}
+
+/// How much of its strength a mark keeps that lies `behind` the middle of the view
+/// (in space's units along the line of sight; in front of the middle: under 0): all
+/// of it in front, down evenly to a little under half of it five units behind.
+fn kept_at(behind: f32) -> f32 {
+    if behind.is_finite() {
+        1.0 - 0.55 * (behind / 5.0).max(0.0).min(1.0)
+    } else {
+        1.0
+    }
 }
 
 impl Space {
@@ -413,32 +432,80 @@ impl Space {
         p + self.shift
     }
 
+    /// The colour of a mark at the point `world` of the picture: fainter, the further
+    /// behind the middle of the view it lies (if this space fades with depth).
+    fn dimmed(&self, f: &Frame, world: Vec3, color: Color) -> Color {
+        if self.fade {
+            color.a(color.0[3] as f32 / 255.0 * kept_at((world - f.cam.target()).dot(f.cam.fwd)))
+        } else {
+            color
+        }
+    }
+
     pub fn line(&self, f: &mut Frame, a: Vec3, b: Vec3, width: f32, color: Color) {
+        let color = self.dimmed(f, self.at((a + b) * 0.5), color);
         f.line(self.at(a), self.at(b), width, color);
     }
 
     pub fn dashed(&self, f: &mut Frame, a: Vec3, b: Vec3, width: f32, color: Color) {
+        let color = self.dimmed(f, self.at((a + b) * 0.5), color);
         f.dashed(self.at(a), self.at(b), width, color);
     }
 
     pub fn arrow(&self, f: &mut Frame, a: Vec3, b: Vec3, width: f32, color: Color) {
         if a.is_finite() && b.is_finite() {
+            let color = self.dimmed(f, self.at((a + b) * 0.5), color);
             f.arrow(self.at(a), self.at(b), width, color);
         }
     }
 
     pub fn path(&self, f: &mut Frame, points: impl IntoIterator<Item = Vec3>, width: f32, color: Color) {
         let shift = self.shift;
-        f.path(points.into_iter().map(move |p| p + shift), width, color);
+        if !self.fade {
+            f.path(points.into_iter().map(move |p| p + shift), width, color);
+            return;
+        }
+        // (a curve fades as a whole, by where its middle lies)
+        let points: Vec<Vec3> = points.into_iter().map(|p| p + shift).collect();
+        let middle = points.iter().copied().filter(|p| p.is_finite()).sum::<Vec3>() / points.iter().filter(|p| p.is_finite()).count().max(1) as f32;
+        let color = self.dimmed(f, middle, color);
+        f.path(points, width, color);
     }
 
     pub fn dashed_path(&self, f: &mut Frame, points: impl IntoIterator<Item = Vec3>, width: f32, color: Color) {
         let shift = self.shift;
-        f.dashed_path(points.into_iter().map(move |p| p + shift), width, color);
+        if !self.fade {
+            f.dashed_path(points.into_iter().map(move |p| p + shift), width, color);
+            return;
+        }
+        let points: Vec<Vec3> = points.into_iter().map(|p| p + shift).collect();
+        let middle = points.iter().copied().filter(|p| p.is_finite()).sum::<Vec3>() / points.iter().filter(|p| p.is_finite()).count().max(1) as f32;
+        let color = self.dimmed(f, middle, color);
+        f.dashed_path(points, width, color);
     }
 
     pub fn dot(&self, f: &mut Frame, p: Vec3, size: f32, color: Color) {
+        let color = self.dimmed(f, self.at(p), color);
         f.dot(self.at(p), size, color);
+    }
+
+    /// The shadow of the arrow from 0 to `tip` on the floor: faint, in the arrow's
+    /// colour, with a thin line dropped from the tip to where the shadow ends. It
+    /// shows where over the floor the tip is, and how high. (An arrow that lies in the
+    /// floor has none; one that stands straight up, only its drop.)
+    pub fn shadow(&self, f: &mut Frame, tip: Vec3, color: Color) {
+        let foot = Vec3::new(tip.x, tip.y, 0.0);
+        if !tip.is_finite() {
+            return;
+        }
+        // (the same marks in every frame, unseen where there is nothing to show: one
+        // that came and went as a tip crossed the floor would shift every mark drawn
+        // after it, which `eidos motion` takes for a jump)
+        let seen = |on: bool, c: Color| if on { c } else { Color::CLEAR };
+        let up = tip.z.abs() >= 0.03;
+        self.line(f, Vec3::ZERO, foot, 2.2, seen(up && foot.length() > 0.03, color.a(0.28)));
+        self.line(f, tip, foot, 1.0, seen(up, color.a(0.5)));
+        self.dot(f, foot, 4.0, seen(up, color.a(0.5)));
     }
 
     pub fn ball(&self, f: &mut Frame, p: Vec3, size: f32, color: Color) {
@@ -971,6 +1038,7 @@ impl LinearMap3 {
             ('t', &mut self.look.tags),
             ('m', &mut self.look.matrix),
             ('o', &mut self.look.probe),
+            ('d', &mut self.look.depth),
             ('a', &mut self.show_volume),
             ('s', &mut self.show_stretch),
             ('e', &mut self.show_eigen),
@@ -1286,7 +1354,7 @@ impl LinearMap3 {
             let now = &moving[moving.len() - 1 - stage.min(moving.len() - 1)];
             format!("Step ${}$ of ${}$, the factor ${}$: {}.", stage + 1, moving.len(), now.name, now.what)
         } else {
-            words::describe(&facts).text
+            words::describe(&facts).line().to_string()
         };
         let mut keeps: Vec<Chip> = KINDS3[..3].iter().map(|k| Chip { kind: Some(k.index()), text: words::name(*k).to_string(), lit: facts.is(*k) }).collect();
         if facts.rank == 3 {
@@ -1567,6 +1635,9 @@ impl LinearMap3 {
             } else if self.look.before {
                 was.arrow(f, Vec3::ZERO, e, 1.3, COLUMNS[k].a(0.45));
             }
+            if self.look.depth {
+                now.shadow(f, cols[k], COLUMNS[k]);
+            }
             cx.arrow(f, now, cols[k], 3.4, COLUMNS[k]);
             let mut p = cols[k];
             if cx.settled && !self.by_inputs && !self.moves.on {
@@ -1618,6 +1689,10 @@ impl LinearMap3 {
                 was.dashed(f, Vec3::ZERO, p, 1.5, color.a(0.6));
             }
             cx.busy(f, was, Vec3::ZERO, p);
+            if self.look.depth {
+                was.shadow(f, p, color);
+                now.shadow(f, a * p, color);
+            }
             cx.arrow(f, now, a * p, 2.6, color);
             let mut q = p;
             if was.drag(f, 20 + k as u32, &mut q, color) {
@@ -1736,19 +1811,20 @@ impl LinearMap3 {
     /// (one above the other in an upright window, below what is written over the
     /// picture's top, which ends at `top` logical pixels).
     fn spaces(&self, f: &Frame, top: f32) -> (Space, Space) {
+        let fade = self.look.depth;
         if !self.split {
-            return (Space { shift: Vec3::ZERO }, Space { shift: Vec3::ZERO });
+            return (Space { shift: Vec3::ZERO, fade }, Space { shift: Vec3::ZERO, fade });
         }
         let view = f.view_size();
         let wpp = f.cam.world_per_px(f.cam.target()) * f.px;
         if view.y > view.x * 1.15 {
             // the middles of the upper and the lower half of what is left under the writing
             let left = (view.y - top).max(view.y * 0.5);
-            let up = |px: f32| Space { shift: f.cam.up * (wpp * (view.y * 0.5 - px)) };
+            let up = |px: f32| Space { shift: f.cam.up * (wpp * (view.y * 0.5 - px)), fade };
             (up(top + left * 0.25), up(top + left * 0.75))
         } else {
             let d = f.cam.right * (wpp * view.x * 0.25);
-            (Space { shift: -d }, Space { shift: d })
+            (Space { shift: -d, fade }, Space { shift: d, fade })
         }
     }
 }
@@ -1967,6 +2043,7 @@ impl Scene for LinearMap3 {
         bench::option(ui, &mut self.look.tags, OPT_TAGS);
         bench::option(ui, &mut self.look.matrix, OPT_MATRIX);
         bench::option(ui, &mut self.look.probe, OPT_PROBE);
+        bench::option(ui, &mut self.look.depth, OPT_DEPTH);
         let mut split = self.split;
         bench::option(ui, &mut split, OPT_SPLIT);
         self.set_split(split);
@@ -2214,7 +2291,7 @@ impl Scene for LinearMap3 {
         ui::term(ui, "An outer product off the identity:", shift::OF_OUTER_IDENTITY);
         ui::note(ui, shift::ARROW_BUTTONS);
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own; the grid on the floor and the solid have a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
-        bench::about(ui, &[OPT_FLOOR, OPT_BEFORE, OPT_MATRIX, OPT_PROBE]);
+        bench::about(ui, &[OPT_FLOOR, OPT_BEFORE, OPT_MATRIX, OPT_PROBE, OPT_DEPTH]);
         ui::term(ui, "Pointing:", bench::ABOUT_POINTING);
         ui::term(ui, "A link to this picture:", bench::ABOUT_LINK);
         ui::term(ui, "The keyboard, and moving along one axis:", bench::ABOUT_KEYS[1]);

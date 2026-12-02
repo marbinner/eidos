@@ -424,7 +424,10 @@ has stood still; `eidos shot <scene> out.png --link "<state>"` opens one); and t
 arrow keys move the handle last taken hold of, which in space also wears grips that
 move it along one axis. A layer `flow.rs` reads the matrix as velocities and draws
 the paths of $x' = Ax$, named by `maps::Flow`; and the route "through its powers"
-shows $A^t$ on the way from $I$ to $A$ (`maps::power`, `maps3::log`). Each bench is a
+shows $A^t$ on the way from $I$ to $A$ (`maps::power`, `maps3::log`). In space the
+arrows cast shadows on the floor and what lies far off is fainter (`Space::shadow`,
+`Space::dimmed`), and the sentence over the picture is a brief one
+(`words::Told::line`), the whole one being in the panel. Each bench is a
 directory: `mod.rs` the scene,
 `steps.rs` the factorisations it can be taken apart by (on `src/math/factor.rs`),
 `theorems.rs` the theorems it can show, `gallery.rs` its list of named matrices, and

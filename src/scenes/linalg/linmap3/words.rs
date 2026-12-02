@@ -128,6 +128,10 @@ fn capital(s: &str) -> String {
 /// onto a plane without being a projection).
 pub struct Told {
     pub text: String,
+    /// The same in brief, for a sentence that runs to three lines: with its factors
+    /// and its angle, and without the directions (which the picture shows, and the
+    /// whole sentence, in the panel, gives).
+    pub brief: Option<String>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub map: Option<DMat3>,
     /// For a map that squashes space onto a plane: the arrow at right angles to that
@@ -137,7 +141,29 @@ pub struct Told {
 }
 
 fn whole(text: String, map: DMat3) -> Told {
-    Told { text, map: Some(map), flat: None }
+    Told { text, brief: None, map: Some(map), flat: None }
+}
+
+/// What a map that keeps lengths does (as [`told_rigid`] words it), without the line
+/// or the plane it does it about: "turns space by 30° about a line".
+fn briefly(rigid: &str) -> String {
+    let mut text = rigid.replace(" (anticlockwise, seen from that arrow's tip)", "");
+    for (long, short) in [(" about the line along $", " about a line"), (" in the plane at right angles to $", " in a plane")] {
+        // (from the words up to the end of the formula that follows them)
+        while let Some(at) = text.find(long) {
+            let rest = at + long.len();
+            let Some(end) = text[rest..].find('$') else { break };
+            text.replace_range(at..rest + end + 1, short);
+        }
+    }
+    text
+}
+
+impl Told {
+    /// The sentence for the line over the picture: the brief one, where there is one.
+    pub fn line(&self) -> &str {
+        self.brief.as_deref().unwrap_or(&self.text)
+    }
 }
 
 /// One sentence on what the map does to space.
@@ -179,7 +205,7 @@ pub fn describe(f: &Facts3) -> Told {
                     id - maps3::outer(k, n) * (1.0 / n.dot(k)),
                 );
             }
-            return Told { text: format!("Squashes space flat onto the plane at right angles to {n_text}: all the points of any line along {k_text} land on one point."), map: None, flat: Some((n, k)) };
+            return Told { text: format!("Squashes space flat onto the plane at right angles to {n_text}: all the points of any line along {k_text} land on one point."), brief: None, map: None, flat: Some((n, k)) };
         }
         _ => {}
     }
@@ -232,10 +258,14 @@ pub fn describe(f: &Facts3) -> Told {
             .collect();
         let back = if parts.iter().any(|p| p.1 < 0.0) { " (a negative factor turns the arrows on its line round)" } else { "" };
         let map = parts.iter().fold(DMat3::ZERO, |sum, p| sum + maps3::outer(p.3, p.3) * p.1);
-        return whole(
-            format!("Scales by {} along {}, by {} along {} and by {} along {}, three directions at right angles{back}, and turns nothing.", parts[0].0, parts[0].2, parts[1].0, parts[1].2, parts[2].0, parts[2].2),
-            map,
-        );
+        let brief = format!("Scales by {}, {} and {} along three directions at right angles{back}, and turns nothing.", parts[0].0, parts[1].0, parts[2].0);
+        return Told {
+            brief: Some(brief),
+            ..whole(
+                format!("Scales by {} along {}, by {} along {} and by {} along {}, three directions at right angles{back}, and turns nothing.", parts[0].0, parts[0].2, parts[1].0, parts[1].2, parts[2].0, parts[2].2),
+                map,
+            )
+        };
     }
     // any other map: a stretch along three directions at right angles, then a map that keeps lengths
     let parts: Vec<(String, f64, String, DVec3)> = (0..3)
@@ -246,10 +276,14 @@ pub fn describe(f: &Facts3) -> Told {
         .collect();
     let stretch = parts.iter().fold(DMat3::ZERO, |sum, p| sum + maps3::outer(p.3, p.3) * p.1);
     let (text, rigid) = told_rigid(q);
-    whole(
-        format!("Stretches by {} along {}, by {} along {} and by {} along {}, three directions at right angles; then {text}.", parts[0].0, parts[0].2, parts[1].0, parts[1].2, parts[2].0, parts[2].2),
-        rigid * stretch,
-    )
+    let brief = format!("Stretches by {}, {} and {} along three directions at right angles; then {}.", parts[0].0, parts[1].0, parts[2].0, briefly(&text));
+    Told {
+        brief: Some(brief),
+        ..whole(
+            format!("Stretches by {} along {}, by {} along {} and by {} along {}, three directions at right angles; then {text}.", parts[0].0, parts[0].2, parts[1].0, parts[1].2, parts[2].0, parts[2].2),
+            rigid * stretch,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -280,9 +314,23 @@ mod tests {
         }
         let d = |a: f64, b: f64, c: f64| DMat3::from_diagonal(DVec3::new(a, b, c));
         matrices.extend([DMat3::ZERO, DMat3::IDENTITY, d(-1.0, -1.0, -1.0), d(0.5, 0.5, 0.5), d(3.0, 3.0, 3.0), d(-2.0, -2.0, -2.0), d(-1.0, -1.0, 1.0)]);
+        let mut briefs = 0;
         for m in matrices {
             let f = Facts3::of(m);
             let told = describe(&f);
+            // the brief sentence, where there is one: shorter, with no direction in it,
+            // and no number in it that the whole one has not
+            match &told.brief {
+                Some(brief) => {
+                    assert!(brief.len() < told.text.len() && !brief.contains("$(") && told.line() == brief, "{brief}");
+                    for formula in brief.split('$').skip(1).step_by(2) {
+                        assert!(told.text.contains(&format!("${formula}$")), "{brief} / {}", told.text);
+                    }
+                    assert!(crate::typeset::inspect(brief).error.is_none() && crate::headless::mathlint::lint("linmap3", brief).is_empty(), "{brief}");
+                    briefs += 1;
+                }
+                None => assert_eq!(told.line(), told.text),
+            }
             // (arrows to a hundredth, an angle to a tenth of a degree, a factor to a hundredth)
             let slack = 0.04 * size(m).max(1.0).powi(2) + 0.04;
             if let Some(map) = told.map {
@@ -297,6 +345,15 @@ mod tests {
             let opening: String = told.text.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
             *seen.entry(opening).or_default() += 1;
         }
+        assert!(briefs > 80, "{briefs}");
+        // (and what a map that keeps lengths does, in brief)
+        assert_eq!(briefly("turns space by 30° about the line along $(0.6, 0, 0.8)$ (anticlockwise, seen from that arrow's tip)"), "turns space by 30° about a line");
+        assert_eq!(briefly("mirrors space in the plane at right angles to $(0, 0, 1)$"), "mirrors space in a plane");
+        assert_eq!(
+            briefly("turns space by 30° about the line along $(0.6, 0, 0.8)$ (anticlockwise, seen from that arrow's tip) and mirrors it in the plane at right angles to that line"),
+            "turns space by 30° about a line and mirrors it in the plane at right angles to that line"
+        );
+        assert_eq!(briefly("turns space by less than 0.05°"), "turns space by less than 0.05°");
         for opening in [
             "Sends every", "Drops every", "Squashes space", "Leaves every", "Enlarges everything", "Shrinks everything", "Turns space", "Mirrors space", "Slides every", "Scales by", "Stretches by",
         ] {
