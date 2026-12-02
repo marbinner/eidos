@@ -20,6 +20,9 @@ use crate::math::maps::Parts2;
 pub enum Route {
     /// Every point straight to where it lands.
     Straight,
+    /// Every point along a path of a flow: the picture part of the way is a power of
+    /// the map.
+    Powers,
     /// A stretch with no turning, then a turn (or a mirror): the polar factors.
     StretchTurn,
     /// The same the other way round: the turn first.
@@ -38,7 +41,7 @@ pub enum Route {
 
 /// The routes, in the groups the list shows them in.
 pub const GROUPS: &[(&str, &[Route])] = &[
-    ("in one go", &[Route::Straight]),
+    ("in one go", &[Route::Straight, Route::Powers]),
     ("turns and stretches", &[Route::StretchTurn, Route::TurnStretch, Route::TurnStretchTurn]),
     ("triangles", &[Route::Lu, Route::Ldu, Route::Qr, Route::Cholesky, Route::Ldlt]),
     ("eigenvectors", &[Route::Eigen, Route::Schur]),
@@ -55,6 +58,7 @@ impl Route {
     pub fn name(self) -> &'static str {
         match self {
             Route::Straight => "straight there",
+            Route::Powers => "through its powers, $A^t$",
             Route::StretchTurn => "polar: stretch, then turn",
             Route::TurnStretch => "polar: turn, then stretch",
             Route::TurnStretchTurn => "singular values: turn, stretch, turn",
@@ -73,6 +77,7 @@ impl Route {
     pub fn formula(self) -> &'static str {
         match self {
             Route::Straight => "",
+            Route::Powers => r"A^t = e^{tL} \quad \text{with} \quad e^L = A",
             Route::StretchTurn => "A = QS",
             Route::TurnStretch => r"A = \hat{S} Q",
             Route::TurnStretchTurn => r"A = U \Sigma V^\top",
@@ -92,6 +97,7 @@ impl Route {
     pub fn note(self) -> &'static str {
         match self {
             Route::Straight => "Every point goes straight to where it lands.",
+            Route::Powers => r"The map done a little at a time: the picture part of the way there is a power $A^t$ of the map, $t$ going from 0 to 1, so that the picture half way, done twice, is the map. Every point slides along a curve of its own (dashed, for the arrows' tips): a path of the flow that gives each point $x$ the velocity $Lx$, where $e^L = A$. For a map whose eigenvalues are positive or a complex pair; a map that squashes the plane, or has a negative eigenvalue, has no such powers.",
             Route::StretchTurn => r"Any map is a stretch along two lines at right angles, with no turning, followed by a turn (or by a mirror, if the map turns the plane over): $A = QS$, with $S$ symmetric.",
             Route::TurnStretch => r"The same two the other way round: the turn (or mirror) first, then a stretch along two lines at right angles, which are now the lines the first stretch's lines were turned to: $A = \hat{S} Q$ with $\hat{S} = Q S Q^\top$.",
             Route::TurnStretchTurn => r"Any map is a turn, then a stretch along the two axes, then another turn: $A = U \Sigma V^\top$, the singular value decomposition.",
@@ -106,6 +112,24 @@ impl Route {
         }
     }
 }
+
+/// Why a map has no powers between the identity and itself.
+pub const NO_POWERS: &str = "This map has no powers $A^t$ between $A^0 = I$ and $A^1 = A$: it squashes the plane, or has a negative eigenvalue (as every map that turns the plane over has).";
+
+/// Why a map with powers is not shown going through them.
+pub const WILD_POWERS: &str = "This map's powers $A^t$ swing far out on their way from $I$ to $A$ (its eigenvalues are close to one negative number, twice): the picture would be flung about.";
+
+/// How far out the powers of `m` swing on their way from the identity to it: the
+/// largest of them, as a multiple of the larger of the two ends. Nothing, for a map
+/// with no powers.
+pub fn swing(m: DMat2) -> Option<f64> {
+    let most = (1..12).map(|k| maps::power(m, k as f64 / 12.0).map(maps::size)).try_fold(0.0f64, |most, s| s.map(|s| most.max(s)))?;
+    let ends = maps::size(DMat2::IDENTITY).max(maps::size(m));
+    most.is_finite().then_some(most / ends)
+}
+
+/// The most the powers may swing out for the picture to go through them.
+const SWING_MOST: f64 = 2.5;
 
 /// One factor of a route.
 #[derive(Clone, Debug, PartialEq)]
@@ -239,6 +263,14 @@ pub fn steps(route: Route, m: DMat2) -> Result<Vec<Step>, String> {
     let from = |factors: Vec<factor::Factor<2>>| factors.iter().map(of_factor).collect::<Vec<Step>>();
     Ok(match route {
         Route::Straight => vec![step("A", m, "the map itself")],
+        Route::Powers => {
+            match swing(m) {
+                None => return Err(NO_POWERS.to_string()),
+                Some(far) if far > SWING_MOST => return Err(WILD_POWERS.to_string()),
+                Some(_) => {}
+            }
+            vec![step("A", m, "the map itself, a little at a time: its powers $A^t$")]
+        }
         Route::StretchTurn | Route::TurnStretch => {
             let (q, s) = f.polar();
             if route == Route::StretchTurn {
@@ -322,7 +354,7 @@ pub fn remedy(route: Route, m: DMat2) -> Option<(&'static str, DMat2)> {
     }
     let sym = (m + m.transpose()) * 0.5;
     let to = match route {
-        Route::Cholesky | Route::Ldlt if steps(route, sym).is_ok() => sym,
+        Route::Cholesky | Route::Ldlt | Route::Powers if steps(route, sym).is_ok() => sym,
         Route::Cholesky => {
             // the symmetric part, with each of its two factors at least a fifth of the
             // larger (and that at least 1/5): positive definite
@@ -342,9 +374,19 @@ pub fn remedy(route: Route, m: DMat2) -> Option<(&'static str, DMat2)> {
             }
             to
         }
+        // (its stretch: the symmetric factor of the polar pair, whose eigenvalues are
+        // the singular values)
+        Route::Powers => {
+            let (_, s) = Facts2::of(m).polar();
+            s
+        }
         _ => return None,
     };
-    let label = if route == Route::Cholesky { "go to a positive definite matrix near it" } else { "go to a symmetric matrix near it" };
+    let label = match route {
+        Route::Cholesky => "go to a positive definite matrix near it",
+        Route::Powers => "go to its stretch, which has powers",
+        _ => "go to a symmetric matrix near it",
+    };
     steps(route, to).is_ok().then_some((label, to))
 }
 
@@ -393,7 +435,15 @@ pub fn on_the_way(route: Route, m: Mat2, t: f32) -> (Mat2, usize) {
     let within = smoothstep((t * n as f64 - stage as f64) as f32) as f64;
     let now = &steps[n - 1 - stage];
     let straight = route == Route::Straight || (n == 1 && now.name == "A");
-    let part = if straight { DMat2::IDENTITY + (now.m - DMat2::IDENTITY) * within } else { part_way(now.m, within) };
+    // (through its powers, where it has them and they do not swing far out; a route
+    // with no factorisation goes straight)
+    let tame = route == Route::Powers && swing(now.m).is_some_and(|far| far <= SWING_MOST);
+    let power = if tame { maps::power(now.m, within) } else { None };
+    let part = match power {
+        Some(power) => power,
+        None if straight => DMat2::IDENTITY + (now.m - DMat2::IDENTITY) * within,
+        None => part_way(now.m, within),
+    };
     let done = steps[n - stage..].iter().fold(DMat2::IDENTITY, |p, s| p * s.m);
     ((part * done).as_mat2(), stage)
 }
@@ -514,6 +564,11 @@ mod tests {
             assert_eq!(steps(Route::Eigen, m).is_ok(), !matches!(f.eigen, Eigen2::One { .. }), "{m}");
             assert_eq!(steps(Route::Schur, m).is_ok(), !matches!(f.eigen, Eigen2::Pair { .. }), "{m}");
             assert_eq!(steps(Route::Cr, m).is_ok(), f.rank > 0);
+            // through its powers: for a map that has them, unless they swing far out
+            let powers = steps(Route::Powers, m);
+            assert_eq!(powers.is_ok(), swing(m).is_some_and(|far| far <= SWING_MOST), "{m}");
+            assert!(powers.is_ok() || maps::power(m, 0.5).is_none() == (powers.as_ref().unwrap_err() == NO_POWERS), "{m}");
+            assert!(maps::power(m, 0.5).is_some() || m.determinant() <= 1e-9 || !matches!(f.eigen, Eigen2::Pair { .. }), "{m}");
             for route in routes() {
                 if let Err(why) = steps(route, m) {
                     refused += 1;
@@ -524,7 +579,11 @@ mod tests {
                         let sym = (m + m.transpose()) * 0.5;
                         assert!(steps(route, sym).is_err() || to == sym, "{m} to {to}");
                     }
-                    assert!(remedy(route, m).is_some() == matches!(route, Route::Cholesky | Route::Ldlt), "{route:?} {m}");
+                    // (through its powers: a map that squashes nothing has a stretch to go to)
+                    match route {
+                        Route::Powers => assert!(remedy(route, m).is_some() || f.rank != 2, "{m}"),
+                        _ => assert!(remedy(route, m).is_some() == matches!(route, Route::Cholesky | Route::Ldlt), "{route:?} {m}"),
+                    }
                 } else {
                     assert!(remedy(route, m).is_none());
                 }
@@ -608,6 +667,6 @@ mod tests {
                 }
             }
         }
-        assert_eq!(routes().count(), 12);
+        assert_eq!(routes().count(), 13);
     }
 }

@@ -18,6 +18,7 @@ use crate::math::maps3::{self, Facts3, Kind3, KINDS3};
 use glam::{DMat3, DVec3, Quat};
 
 mod eigen;
+mod flow;
 mod gallery;
 mod moves;
 mod steps;
@@ -729,6 +730,8 @@ pub struct LinearMap3 {
     show_eigen: bool,
     show_undo: bool,
     show_repeat: bool,
+    /// The paths of the flow whose velocities the matrix gives.
+    show_flow: bool,
     /// The map taken apart, in the panel's numbers.
     show_parts: bool,
     /// The input v and where it lands are drawn.
@@ -803,6 +806,7 @@ impl LinearMap3 {
             show_eigen: false,
             show_undo: false,
             show_repeat: false,
+            show_flow: false,
             show_parts: false,
             show_v: true,
             look: Look::FULL,
@@ -972,6 +976,7 @@ impl LinearMap3 {
             ('e', &mut self.show_eigen),
             ('u', &mut self.show_undo),
             ('r', &mut self.show_repeat),
+            ('w', &mut self.show_flow),
             ('p', &mut self.show_parts),
             ('v', &mut self.show_v),
             ('2', &mut self.second),
@@ -1298,6 +1303,7 @@ impl LinearMap3 {
             ("eigenvectors", self.show_eigen),
             ("undo", self.show_undo),
             ("repeat", self.show_repeat),
+            ("flow", self.show_flow),
             ("side by side", self.split),
         ];
         let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show }, f.view_size().x);
@@ -1311,7 +1317,8 @@ impl LinearMap3 {
             Some(3) => self.show_eigen ^= true,
             Some(4) => self.show_undo ^= true,
             Some(5) => self.show_repeat ^= true,
-            Some(6) => self.set_split(!self.split),
+            Some(6) => self.show_flow ^= true,
+            Some(7) => self.set_split(!self.split),
             _ => {}
         }
         // what the pointer rests on: a kind the map is not of, a layer that is off (a
@@ -1320,7 +1327,7 @@ impl LinearMap3 {
         if let Some(k) = clicked.show {
             self.over = Some((Lit::Layer(k), f64::INFINITY));
         }
-        let on = [true, self.show_volume, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat];
+        let on = [true, self.show_volume, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat, self.show_flow];
         let over = if let Some(kind) = clicked.over_kind {
             Some(Lit::Kind(kind))
         } else if let Some(k) = clicked.over_show.filter(|k| on.get(*k) == Some(&false)) {
@@ -1352,6 +1359,19 @@ impl LinearMap3 {
                 return;
             }
         };
+        if self.route == Route::Powers {
+            // the way each arrow's tip goes: where the powers from 0 to 1 send it
+            if let Some(log) = maps3::log(m) {
+                let now = cx.now;
+                let shown = [self.show_v || self.by_inputs || theorems::needs_v(&self.theorems), self.second || self.by_inputs, self.by_inputs];
+                let mut tips = vec![(Vec3::X, COLUMNS[0]), (Vec3::Y, COLUMNS[1]), (Vec3::Z, COLUMNS[2])];
+                tips.extend([(self.v, INPUT), (self.w, OTHER), (self.u, THIRD)].into_iter().zip(shown).filter(|t| t.1).map(|t| t.0));
+                let powers: Vec<DMat3> = (0..=40).map(|k| maps3::exp(log * (k as f64 / 40.0))).collect();
+                for (x, color) in tips {
+                    now.dashed_path(f, powers.iter().map(|p| (*p * x.as_dvec3()).as_vec3()), 1.2, color.a(0.6));
+                }
+            }
+        }
         let moving = steps::moving(self.route, m);
         let stages = moving.len();
         // (how many of the moving steps are done, and whether one is under way)
@@ -1972,7 +1992,8 @@ impl Scene for LinearMap3 {
         }
 
         }
-        let layers: Vec<&str> = [(self.show_stretch, "stretch"), (self.show_eigen, "eigenvectors"), (self.show_undo, "undo"), (self.show_parts, "parts")].into_iter().filter_map(|(on, name)| on.then_some(name)).collect();
+        let layers: Vec<&str> =
+            [(self.show_stretch, "stretch"), (self.show_eigen, "eigenvectors"), (self.show_undo, "undo"), (self.show_flow, "flow"), (self.show_parts, "parts")].into_iter().filter_map(|(on, name)| on.then_some(name)).collect();
         if bench::fold(ui, "Layers", false, &layers.join(", ")) {
         bench::option(ui, &mut self.show_stretch, OPT_STRETCH);
         if self.show_stretch {
@@ -1986,6 +2007,7 @@ impl Scene for LinearMap3 {
         if self.show_undo {
             undo::controls(&mut self.undo, ui);
         }
+        bench::option(ui, &mut self.show_flow, flow::OPT_FLOW);
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
         }
@@ -2130,6 +2152,9 @@ impl Scene for LinearMap3 {
         if self.show_undo {
             undo::numbers(&self.undo, ui, &facts);
         }
+        if self.show_flow {
+            flow::numbers(ui, &facts);
+        }
         if self.show_parts {
             let matrix = |m: DMat3| bmatrix(&[[m.x_axis.x, m.y_axis.x, m.z_axis.x], [m.x_axis.y, m.y_axis.y, m.z_axis.y], [m.x_axis.z, m.y_axis.z, m.z_axis.z]], 2);
             let (sym, skew) = facts.sym_skew();
@@ -2176,6 +2201,8 @@ impl Scene for LinearMap3 {
         eigen::about(ui);
         bench::about(ui, &[OPT_UNDO]);
         undo::about(ui);
+        bench::about(ui, &[flow::OPT_FLOW]);
+        flow::about(ui);
         bench::about(ui, &[OPT_PARTS]);
         theorems::about(ui);
         bench::about(ui, &[shift::OPT_SHIFT]);
@@ -2218,6 +2245,9 @@ impl Scene for LinearMap3 {
         if self.show_undo {
             key.extend(undo::key(&self.undo));
         }
+        if self.show_flow {
+            key.extend(flow::key());
+        }
         key.extend(theorems::key(&self.theorems));
         if self.look.probe && self.look.floor_on {
             key.push((PROBE, "pale blue, following the pointer: a point of the floor, and where the map sends it".to_string()));
@@ -2249,6 +2279,9 @@ impl Scene for LinearMap3 {
         }
         if self.show_undo {
             undo::words(ui);
+        }
+        if self.show_flow {
+            flow::words(ui);
         }
         theorems::words(&self.theorems, ui);
         }
@@ -2332,12 +2365,13 @@ impl Scene for LinearMap3 {
         // (the route's buttons before the handles in space: a click on a button is the button's)
         self.draw_steps(f, &mut cx, stage);
         // each layer that is on, and the one only being looked at (which gets no chart)
-        for (k, on) in [(1, self.show_volume), (2, self.show_stretch), (3, self.show_eigen), (4, self.show_undo)] {
+        for (k, on) in [(6, self.show_flow), (1, self.show_volume), (2, self.show_stretch), (3, self.show_eigen), (4, self.show_undo)] {
             if !(on || glance == Some(k)) {
                 continue;
             }
             cx.glance = !on;
             match k {
+                6 => flow::draw(f, &mut cx),
                 1 => self.draw_shape(f, &mut cx),
                 2 => stretch::draw(&mut self.stretch, f, &mut cx),
                 3 => eigen::draw(&mut self.eigen, f, &mut cx),

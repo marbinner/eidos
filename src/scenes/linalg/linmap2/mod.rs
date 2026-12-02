@@ -20,6 +20,7 @@ use crate::scenes::stats::plot;
 use glam::{DMat2, DVec2};
 
 mod eigen;
+mod flow;
 mod gallery;
 mod moves;
 mod pane;
@@ -618,6 +619,8 @@ pub struct LinearMap2 {
     show_undo: bool,
     /// The map applied again and again to v.
     show_repeat: bool,
+    /// The paths of the flow whose velocities the matrix gives.
+    show_flow: bool,
     /// The map taken apart, in the panel's numbers.
     show_parts: bool,
     /// The input v and where it lands are drawn.
@@ -699,6 +702,7 @@ impl LinearMap2 {
             show_eigen: false,
             show_undo: false,
             show_repeat: false,
+            show_flow: false,
             show_parts: false,
             show_v: true,
             look: Look::FULL,
@@ -877,6 +881,7 @@ impl LinearMap2 {
             ('e', &mut self.show_eigen),
             ('u', &mut self.show_undo),
             ('r', &mut self.show_repeat),
+            ('w', &mut self.show_flow),
             ('p', &mut self.show_parts),
             ('v', &mut self.show_v),
             ('2', &mut self.second),
@@ -1262,6 +1267,7 @@ impl LinearMap2 {
             ("eigenvectors", self.show_eigen),
             ("undo", self.show_undo),
             ("repeat", self.show_repeat),
+            ("flow", self.show_flow),
             ("side by side", self.split),
         ];
         let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show }, right);
@@ -1276,7 +1282,8 @@ impl LinearMap2 {
             Some(4) => self.show_eigen ^= true,
             Some(5) => self.show_undo ^= true,
             Some(6) => self.show_repeat ^= true,
-            Some(7) => self.set_split(!self.split),
+            Some(7) => self.show_flow ^= true,
+            Some(8) => self.set_split(!self.split),
             _ => {}
         }
         // what the pointer rests on: a kind the map is not of, a layer that is off (a
@@ -1284,7 +1291,7 @@ impl LinearMap2 {
         if let Some(k) = clicked.show {
             self.over = Some((Lit::Layer(k), f64::INFINITY));
         }
-        let on = [self.look.paper_on, self.look.grid_on, self.show_area, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat];
+        let on = [self.look.paper_on, self.look.grid_on, self.show_area, self.show_stretch, self.show_eigen, self.show_undo, self.show_repeat, self.show_flow];
         let over = if let Some(kind) = clicked.over_kind {
             Some(Lit::Kind(kind))
         } else if let Some(k) = clicked.over_show.filter(|k| on.get(*k) == Some(&false)) {
@@ -1316,6 +1323,16 @@ impl LinearMap2 {
                 return;
             }
         };
+        if self.route == Route::Powers {
+            // the way each arrow's tip goes: where the powers from 0 to 1 send it
+            let out = cx.lay.out;
+            let mut tips = vec![(Vec2::X, FIRST), (Vec2::Y, SECOND)];
+            tips.extend([(self.v, INPUT, self.v_shown()), (self.w, OTHER, self.second)].into_iter().filter(|t| t.2).map(|t| (t.0, t.1)));
+            for (x, color) in tips {
+                let way: Vec<Vec2> = (0..=40).filter_map(|k| maps::power(m, k as f64 / 40.0)).map(|p| (p * x.as_dvec2()).as_vec2()).collect();
+                out.dashed_path(f, &way, 1.2, color.a(0.6));
+            }
+        }
         let moving = steps::moving(self.route, m);
         let stages = moving.len();
         // (how many of the moving steps are done, and whether one is under way)
@@ -1920,7 +1937,8 @@ impl Scene for LinearMap2 {
         }
 
         }
-        let layers: Vec<&str> = [(self.show_stretch, "stretch"), (self.show_eigen, "eigenvectors"), (self.show_undo, "undo"), (self.show_parts, "parts")].into_iter().filter_map(|(on, name)| on.then_some(name)).collect();
+        let layers: Vec<&str> =
+            [(self.show_stretch, "stretch"), (self.show_eigen, "eigenvectors"), (self.show_undo, "undo"), (self.show_flow, "flow"), (self.show_parts, "parts")].into_iter().filter_map(|(on, name)| on.then_some(name)).collect();
         if bench::fold(ui, "Layers", false, &layers.join(", ")) {
         bench::option(ui, &mut self.show_stretch, OPT_STRETCH);
         if self.show_stretch {
@@ -1934,6 +1952,7 @@ impl Scene for LinearMap2 {
         if self.show_undo {
             undo::controls(&mut self.undo, ui);
         }
+        bench::option(ui, &mut self.show_flow, flow::OPT_FLOW);
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
         }
@@ -2074,6 +2093,9 @@ impl Scene for LinearMap2 {
         if self.show_undo {
             undo::numbers(&self.undo, ui, &facts);
         }
+        if self.show_flow {
+            flow::numbers(ui, &facts);
+        }
         if self.show_parts {
             parts::numbers(ui, &facts);
         }
@@ -2112,6 +2134,8 @@ impl Scene for LinearMap2 {
         eigen::about(ui);
         bench::about(ui, &[OPT_UNDO]);
         undo::about(ui);
+        bench::about(ui, &[flow::OPT_FLOW]);
+        flow::about(ui);
         bench::about(ui, &[OPT_PARTS]);
         theorems::about(ui);
         bench::about(ui, &[shift::OPT_SHIFT]);
@@ -2155,6 +2179,9 @@ impl Scene for LinearMap2 {
         if self.show_undo {
             key.extend(undo::key(&self.undo));
         }
+        if self.show_flow {
+            key.extend(flow::key());
+        }
         key.extend(theorems::key(&self.theorems));
         if self.look.probe {
             key.push((PROBE, "pale blue, following the pointer: a point of the plane, and where the map sends it".to_string()));
@@ -2188,6 +2215,9 @@ impl Scene for LinearMap2 {
         }
         if self.show_undo {
             undo::words(ui);
+        }
+        if self.show_flow {
+            flow::words(ui);
         }
         theorems::words(&self.theorems, ui);
         }
@@ -2295,12 +2325,13 @@ impl Scene for LinearMap2 {
         // (the route's buttons before the planes' handles: a click on a button is the button's)
         self.draw_steps(f, &mut cx, stage);
         // each layer that is on, and the one only being looked at (which gets no chart)
-        for (k, on) in [(2, self.show_area), (3, self.show_stretch), (4, self.show_eigen), (5, self.show_undo)] {
+        for (k, on) in [(7, self.show_flow), (2, self.show_area), (3, self.show_stretch), (4, self.show_eigen), (5, self.show_undo)] {
             if !(on || glance == Some(k)) {
                 continue;
             }
             cx.glance = !on;
             match k {
+                7 => flow::draw(f, &mut cx),
                 2 => self.draw_shape(f, &mut cx),
                 3 => stretch::draw(&mut self.stretch, f, &mut cx),
                 4 => eigen::draw(&mut self.eigen, f, &mut cx),

@@ -231,6 +231,114 @@ pub fn exp(m: DMat3) -> DMat3 {
     (0..halvings).fold(sum, |e, _| e * e)
 }
 
+/// The three numbers the characteristic polynomial is made of: the trace, the sum of
+/// the three 2 × 2 determinants along the diagonal, and the determinant.
+fn invariants(m: DMat3) -> (f64, f64, f64) {
+    let trace = m.x_axis.x + m.y_axis.y + m.z_axis.z;
+    let minors = m.x_axis.x * m.y_axis.y - m.y_axis.x * m.x_axis.y + m.x_axis.x * m.z_axis.z - m.z_axis.x * m.x_axis.z + m.y_axis.y * m.z_axis.z
+        - m.z_axis.y * m.y_axis.z;
+    (trace, minors, m.determinant())
+}
+
+/// The real logarithm of a matrix: the `L` with `exp(L) = M` whose eigenvalues have
+/// imaginary parts under π (so that a turn's logarithm turns the short way round).
+/// There is one for a matrix with no eigenvalue that is 0 or negative, and nothing
+/// is given for any other. Found by taking square roots until the matrix is near the
+/// identity (Denman and Beavers' iteration), summing the series of log(I + X) there,
+/// and doubling back as many times.
+pub fn log(m: DMat3) -> Option<DMat3> {
+    let scale = size(m).max(1e-300);
+    let (trace, minors, det) = invariants(m);
+    if !m.is_finite() || det <= 1e-12 * scale * scale * scale {
+        return None;
+    }
+    let (roots, _) = cubic(trace, minors, det);
+    if roots.iter().any(|l| *l <= 1e-9 * scale) {
+        return None;
+    }
+    let id = DMat3::IDENTITY;
+    let (mut near, mut halvings) = (m, 0);
+    while apart(near, id) > 0.25 && halvings < 60 {
+        // the square root of `near`: Y and Z go to it and to its inverse together
+        let (mut y, mut z) = (near, id);
+        for _ in 0..60 {
+            let (next_y, next_z) = ((y + z.inverse()) * 0.5, (z + y.inverse()) * 0.5);
+            let moved = apart(next_y, y);
+            (y, z) = (next_y, next_z);
+            if moved <= 1e-15 * size(y).max(1.0) {
+                break;
+            }
+        }
+        if !y.is_finite() {
+            return None;
+        }
+        (near, halvings) = (y, halvings + 1);
+    }
+    // log(I + X) = X − X²/2 + X³/3 − ...
+    let x = near - id;
+    let (mut sum, mut term) = (DMat3::ZERO, id);
+    for n in 1..=44 {
+        term *= x;
+        sum += term * (if n % 2 == 1 { 1.0 } else { -1.0 } / n as f64);
+    }
+    let log = sum * 2.0f64.powi(halvings);
+    log.is_finite().then_some(log)
+}
+
+/// The power `t` of a matrix, for any real `t`: `exp(t L)` for its real logarithm `L`
+/// ([`log`]), so that the power 0 is the identity, the power 1 the matrix, and powers
+/// multiply as they should. Along `t` every point moves on a path of the flow
+/// `x' = L x`. Nothing, for a matrix with an eigenvalue that is 0 or negative.
+pub fn power(m: DMat3, t: f64) -> Option<DMat3> {
+    if !t.is_finite() {
+        return None;
+    }
+    log(m).map(|l| exp(l * t))
+}
+
+/// What the flow `x' = M x` does, where every point `x` moves with the velocity `M x`:
+/// read off the real parts of the eigenvalues.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    /// All negative: every path runs into 0. All positive: out of it.
+    Sink,
+    Source,
+    /// Some negative and some positive: in along some directions, out along others.
+    Saddle,
+    /// An eigenvalue is 0: a whole line of points (or more) is at rest.
+    Resting,
+    /// A complex pair with real part 0 (and the third eigenvalue not 0): the paths
+    /// circle a line for ever, moving along it.
+    Circling,
+}
+
+impl Flow {
+    /// The kind, and whether the paths wind (the matrix has a complex pair).
+    pub fn of(m: DMat3) -> (Flow, bool) {
+        let scale = size(m).max(1e-300);
+        let (trace, minors, det) = invariants(m);
+        let (roots, pair) = cubic(trace, minors, det);
+        let pair = pair.filter(|(_, im)| *im > 1e-9 * scale);
+        let near = 1e-9 * scale;
+        let mut parts: Vec<f64> = roots.clone();
+        if let Some((re, _)) = pair {
+            parts.push(re);
+        }
+        let kind = if det.abs() <= 1e-9 * scale * scale * scale || roots.iter().any(|l| l.abs() <= near) {
+            Flow::Resting
+        } else if parts.iter().any(|re| re.abs() <= near) {
+            Flow::Circling
+        } else if parts.iter().all(|re| *re < 0.0) {
+            Flow::Sink
+        } else if parts.iter().all(|re| *re > 0.0) {
+            Flow::Source
+        } else {
+            Flow::Saddle
+        };
+        (kind, pair.is_some())
+    }
+}
+
 // ----- the kinds of map ----------------------------------------------------------------
 
 /// A kind of map of space that takes an equation to be.
@@ -575,6 +683,103 @@ pub fn axis_angle(q: DMat3) -> (DVec3, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The logarithm and the powers of a matrix: none of a matrix with an eigenvalue
+    /// that is 0 or negative; otherwise the exponential of the logarithm is the
+    /// matrix, the power 0 is the identity, the power 1 the matrix, powers multiply
+    /// as they should (so the power ½ is a square root), and a turn turns the short
+    /// way round.
+    #[test]
+    fn the_powers_of_a_matrix_lead_from_the_identity_to_it() {
+        let mut rng = crate::math::rng::Rng::new(47);
+        let mut normal = || rng.normal() as f64;
+        let (mut had, mut none) = (0, 0);
+        let mut samples: Vec<DMat3> =
+            (0..500).map(|_| rows([[normal(), normal(), normal()], [normal(), normal(), normal()], [normal(), normal(), normal()]])).collect();
+        // (well inside what has powers: the identity and something added; and the edges)
+        samples.extend(
+            (0..300).map(|_| DMat3::IDENTITY + rows([[normal(), normal(), normal()], [normal(), normal(), normal()], [normal(), normal(), normal()]]) * 0.35),
+        );
+        samples.extend([
+            rows([[1.2, 0.4, 0.2], [0.3, 1.0, 0.2], [0.0, 0.3, 1.4]]),
+            rows([[1.5, 1.0, 0.0], [0.0, 1.5, 1.0], [0.0, 0.0, 1.5]]),
+            rows([[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 0.5]]),
+            turn(DVec3::new(1.0, 2.0, 0.5).normalize(), 2.9),
+            DMat3::IDENTITY,
+        ]);
+        for m in samples {
+            let facts = Facts3::of(m);
+            let not_positive = facts.eigen.real.iter().any(|r| r.l <= 0.0);
+            let Some(l) = log(m) else {
+                assert!(facts.det <= 1e-6 || facts.eigen.real.iter().any(|r| r.l <= 1e-6), "{m}");
+                none += 1;
+                continue;
+            };
+            assert!(facts.det > 0.0 && !not_positive, "{m}");
+            had += 1;
+            let tol = 1e-7 * size(m).max(1.0) * (1.0 + size(m.inverse()));
+            assert!(apart(exp(l), m) < tol, "{m}: {}", apart(exp(l), m));
+            assert!(apart(power(m, 0.0).unwrap(), DMat3::IDENTITY) < tol && apart(power(m, 1.0).unwrap(), m) < tol, "{m}");
+            let half = power(m, 0.5).unwrap();
+            assert!(apart(half * half, m) < tol, "{m}");
+            assert!(apart(power(m, 0.3).unwrap() * power(m, 0.45).unwrap(), power(m, 0.75).unwrap()) < tol, "{m}");
+        }
+        assert!(had > 250 && none > 150, "{had} {none}");
+        let axis = DVec3::new(1.0, 2.0, 0.5).normalize();
+        assert!(apart(power(turn(axis, 2.9), 0.5).unwrap(), turn(axis, 1.45)) < 1e-9);
+        for m in [
+            rows([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]),
+            rows([[1.0, 2.0, 3.0], [2.0, 4.0, 6.0], [0.0, 0.0, 1.0]]),
+            DMat3::ZERO,
+            DMat3::IDENTITY * -1.0,
+        ] {
+            assert!(log(m).is_none() && power(m, 0.5).is_none(), "{m}");
+        }
+    }
+
+    /// What a flow does is what the real parts of the eigenvalues say; and a point on
+    /// a path of a sink ends in 0, as one on a path of a source began there.
+    #[test]
+    fn a_flow_is_named_by_its_eigenvalues() {
+        let mut rng = crate::math::rng::Rng::new(53);
+        let mut seen = std::collections::HashSet::new();
+        for round in 0..3000 {
+            let mut m = rows([
+                [rng.normal() as f64, rng.normal() as f64, rng.normal() as f64],
+                [rng.normal() as f64, rng.normal() as f64, rng.normal() as f64],
+                [rng.normal() as f64, rng.normal() as f64, rng.normal() as f64],
+            ]);
+            // (a third of them pushed to one side, where sinks and sources are common)
+            m += DMat3::IDENTITY * [0.0, 2.0, -2.0][round % 3];
+            let facts = Facts3::of(m);
+            let mut parts: Vec<f64> = facts.eigen.real.iter().map(|r| r.l).collect();
+            parts.extend(facts.eigen.pair.map(|p| p.re));
+            if parts.iter().any(|re| re.abs() < 1e-3) || facts.eigen.pair.is_some_and(|p| p.im < 1e-3) {
+                continue;
+            }
+            let (flow, winds) = Flow::of(m);
+            seen.insert(format!("{flow:?} {winds}"));
+            let want = if parts.iter().all(|re| *re < 0.0) {
+                Flow::Sink
+            } else if parts.iter().all(|re| *re > 0.0) {
+                Flow::Source
+            } else {
+                Flow::Saddle
+            };
+            assert!(flow == want && winds == facts.eigen.pair.is_some(), "{m}");
+            let rate = parts.iter().fold(f64::MAX, |least, re| least.min(re.abs()));
+            let (x, long) = (DVec3::new(0.7, -0.4, 0.5), 30.0 / rate.max(1e-3));
+            match flow {
+                Flow::Sink => assert!((exp(m * long) * x).length() < 1e-6, "{m}"),
+                Flow::Source => assert!((exp(m * -long) * x).length() < 1e-6, "{m}"),
+                _ => {}
+            }
+        }
+        assert_eq!(seen.len(), 6, "{seen:?}");
+        assert_eq!(Flow::of(rows([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])), (Flow::Resting, true));
+        assert_eq!(Flow::of(rows([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -0.5]])), (Flow::Circling, true));
+        assert_eq!(Flow::of(DMat3::ZERO), (Flow::Resting, false));
+    }
     use crate::math::rng::Rng;
 
     fn random(rng: &mut Rng, spread: f64) -> DMat3 {

@@ -197,6 +197,91 @@ pub fn exp(m: DMat2) -> DMat2 {
     (0..halvings).fold(sum, |e, _| e * e)
 }
 
+/// The power `t` of a matrix, for any real `t`: the real matrices `X(t)` with
+/// `X(0) = I`, `X(1) = M` and `X(s) X(t) = X(s + t)`, taken the short way round (a
+/// complex pair of eigenvalues turns by its own angle, under a half turn, and not by
+/// that and whole turns more). Along `t` every point moves on a path of a flow: the
+/// powers are `exp(t L)` for a real `L` with `exp(L) = M`. There is none, and nothing
+/// is given, for a matrix that squashes the plane or turns it over, or has a negative
+/// eigenvalue: but for a negative multiple of the identity, a half turn scaled,
+/// whose powers are the part turns scaled.
+pub fn power(m: DMat2, t: f64) -> Option<DMat2> {
+    let (trace, det) = (m.x_axis.x + m.y_axis.y, m.determinant());
+    let scale = size(m).max(1e-300);
+    if !m.is_finite() || !t.is_finite() || det <= 1e-12 * scale * scale {
+        return None;
+    }
+    let id = DMat2::IDENTITY;
+    let disc = trace * trace - 4.0 * det;
+    let tol = 1e-10 * scale * scale;
+    if disc < -tol {
+        // a complex pair ρ e^{±iθ}: M = ρ (cos θ I + sin θ N) with N² = −I
+        let (re, im) = (0.5 * trace, 0.5 * (-disc).sqrt());
+        let (rho, theta) = (det.sqrt(), im.atan2(re));
+        let n = (m - id * re) * (1.0 / im);
+        Some((id * (t * theta).cos() + n * (t * theta).sin()) * rho.powf(t))
+    } else if disc > tol {
+        // two real eigenvalues, both to be positive: each eigenvector line scaled by
+        // its eigenvalue's power
+        let root = disc.sqrt();
+        let (hi, lo) = (0.5 * (trace + root), 0.5 * (trace - root));
+        (lo > 0.0).then(|| ((m - id * lo) * hi.powf(t) - (m - id * hi) * lo.powf(t)) * (1.0 / (hi - lo)))
+    } else {
+        // one eigenvalue twice: λ (I + N) with N² = 0, whose power is λᵗ (I + t N)
+        let l = 0.5 * trace;
+        if l > 0.0 {
+            Some((id + (m - id * l) * (t / l)) * l.powf(t))
+        } else if apart(m, id * l) <= 1e-9 * scale {
+            Some(turn(std::f64::consts::PI * t) * (-l).powf(t))
+        } else {
+            None
+        }
+    }
+}
+
+/// What the flow `x' = M x` does, where every point `x` moves with the velocity `M x`:
+/// read off the trace and the determinant, as the eigenvalues' kinds are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    /// `det < 0`: in along one eigenvector line, out along the other.
+    Saddle,
+    /// Real eigenvalues of one sign: every path runs into 0 (`tr < 0`), or out of it.
+    Sink,
+    Source,
+    /// A complex pair: the paths wind into 0 (`tr < 0`), out of it, or close up round it.
+    SpiralSink,
+    SpiralSource,
+    Centre,
+    /// `det = 0`: an eigenvalue is 0, and a whole line of points is at rest (every
+    /// point, for the zero matrix).
+    Resting,
+}
+
+impl Flow {
+    pub fn of(m: DMat2) -> Flow {
+        let (trace, det) = (m.x_axis.x + m.y_axis.y, m.determinant());
+        let scale = size(m).max(1e-300);
+        let (tol, near) = (1e-9 * scale * scale, 1e-9 * scale);
+        if det.abs() <= tol {
+            Flow::Resting
+        } else if det < 0.0 {
+            Flow::Saddle
+        } else if trace * trace - 4.0 * det < -tol {
+            if trace.abs() <= near {
+                Flow::Centre
+            } else if trace < 0.0 {
+                Flow::SpiralSink
+            } else {
+                Flow::SpiralSource
+            }
+        } else if trace < 0.0 {
+            Flow::Sink
+        } else {
+            Flow::Source
+        }
+    }
+}
+
 // ----- the kinds of map ----------------------------------------------------------------
 
 /// A kind of map that takes an equation to be: a thin set among all matrices, so that
@@ -559,6 +644,118 @@ impl Facts2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The powers of a matrix: none of a matrix that squashes the plane, turns it
+    /// over or has a negative eigenvalue (but of a negative multiple of the identity);
+    /// otherwise the power 0 is the identity, the power 1 the matrix, powers multiply
+    /// as they should (so the power ½ is a square root), they are `exp(t L)` for the
+    /// `L` that the power's slope at 0 is, and a complex pair turns the short way.
+    #[test]
+    fn the_powers_of_a_matrix_lead_from_the_identity_to_it() {
+        let mut rng = crate::math::rng::Rng::new(41);
+        let mut normal = || rng.normal() as f64;
+        let (mut had, mut none) = (0, 0);
+        let mut samples: Vec<DMat2> = (0..600).map(|_| rows(normal(), normal(), normal(), normal()) * 1.3).collect();
+        // (and the edges: one eigenvalue twice, with one eigenvector line and with
+        // every line; turns; a negative multiple of the identity)
+        samples.extend([
+            rows(1.5, 1.0, 0.0, 1.5),
+            rows(0.7, 0.0, 0.0, 0.7),
+            turn(1.0),
+            turn(3.0) * 2.0,
+            rows(-2.0, 0.0, 0.0, -2.0),
+            rows(1.2, 0.8, 0.3, 1.4),
+            DMat2::IDENTITY,
+        ]);
+        for m in samples {
+            let (trace, det) = (m.x_axis.x + m.y_axis.y, m.determinant());
+            let disc = trace * trace - 4.0 * det;
+            let real_and_not_positive = disc >= 0.0 && 0.5 * (trace - disc.sqrt()) <= 0.0;
+            let scalar = apart(m, DMat2::IDENTITY * (0.5 * trace)) < 1e-12;
+            let Some(half) = power(m, 0.5) else {
+                assert!(det <= 1e-9 || (real_and_not_positive && !scalar), "{m}");
+                none += 1;
+                continue;
+            };
+            assert!(det > 0.0 && (!real_and_not_positive || scalar), "{m}");
+            had += 1;
+            let tol = 1e-8 * size(m).max(1.0) * (1.0 + size(m.inverse()));
+            assert!(apart(power(m, 0.0).unwrap(), DMat2::IDENTITY) < tol && apart(power(m, 1.0).unwrap(), m) < tol, "{m}");
+            assert!(apart(half * half, m) < tol, "{m}");
+            let (s, t) = (0.3, 0.45);
+            assert!(apart(power(m, s).unwrap() * power(m, t).unwrap(), power(m, s + t).unwrap()) < tol, "{m}");
+            // the slope at 0 is a logarithm: its exponential is the matrix
+            let h = 1e-5;
+            let log = (power(m, h).unwrap() - power(m, -h).unwrap()) * (0.5 / h);
+            assert!(apart(exp(log), m) < 1e-5 * size(m).max(1.0) * (1.0 + size(m.inverse())), "{m}");
+            assert!(apart(exp(log * 0.37), power(m, 0.37).unwrap()) < 1e-5 * (1.0 + size(m) + size(m.inverse())), "{m}");
+        }
+        assert!(had > 150 && none > 150, "{had} {none}");
+        // the short way round: a turn by 3 radians reaches its half by 1.5, not by 1.5 − π
+        assert!(apart(power(turn(3.0), 0.5).unwrap(), turn(1.5)) < 1e-12 && apart(power(turn(-3.0), 0.5).unwrap(), turn(-1.5)) < 1e-12);
+        assert!(apart(power(rows(-2.0, 0.0, 0.0, -2.0), 0.5).unwrap(), turn(std::f64::consts::FRAC_PI_2) * 2.0f64.sqrt()) < 1e-12);
+        for m in [
+            rows(1.0, 2.0, 2.0, 4.0),
+            rows(0.0, 1.0, 1.0, 0.0),
+            rows(-1.0, 0.0, 0.0, -2.0),
+            rows(-1.0, 1.0, 0.0, -1.0),
+            DMat2::ZERO,
+            rows(f64::NAN, 0.0, 0.0, 1.0),
+        ] {
+            assert!(power(m, 0.5).is_none(), "{m}");
+        }
+    }
+
+    /// What a flow does is what the real parts of the eigenvalues say: all negative,
+    /// every path runs in; all positive, out; one of each, a saddle; and a complex
+    /// pair winds. (Away from the borders between the kinds.)
+    #[test]
+    fn a_flow_is_named_by_its_eigenvalues() {
+        let mut rng = crate::math::rng::Rng::new(43);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..2000 {
+            let m = rows(rng.normal() as f64, rng.normal() as f64, rng.normal() as f64, rng.normal() as f64);
+            let (trace, det) = (m.x_axis.x + m.y_axis.y, m.determinant());
+            let disc = trace * trace - 4.0 * det;
+            if det.abs() < 1e-3 || disc.abs() < 1e-3 || trace.abs() < 1e-3 {
+                continue;
+            }
+            let flow = Flow::of(m);
+            seen.insert(format!("{flow:?}"));
+            let want = if disc < 0.0 {
+                if trace < 0.0 {
+                    Flow::SpiralSink
+                } else {
+                    Flow::SpiralSource
+                }
+            } else {
+                let (hi, lo) = (0.5 * (trace + disc.sqrt()), 0.5 * (trace - disc.sqrt()));
+                if lo > 0.0 {
+                    Flow::Source
+                } else if hi < 0.0 {
+                    Flow::Sink
+                } else {
+                    Flow::Saddle
+                }
+            };
+            assert_eq!(flow, want, "{m}");
+            // and a point on a path goes where it says, in the end (long enough for the
+            // slower of the two rates to tell): into 0 for a sink, out of 0 for a source
+            let rate = if disc < 0.0 { 0.5 * trace.abs() } else { (0.5 * (trace.abs() - disc.sqrt())).abs() };
+            let x = DVec2::new(0.7, -0.4);
+            let long = 30.0 / rate.max(1e-3);
+            match flow {
+                Flow::Sink | Flow::SpiralSink => assert!((exp(m * long) * x).length() < 1e-6, "{m}"),
+                // (a source: where the point was long ago is as near 0)
+                Flow::Source | Flow::SpiralSource => assert!((exp(m * -long) * x).length() < 1e-6, "{m}"),
+                _ => {}
+            }
+        }
+        assert_eq!(seen.len(), 5, "{seen:?}");
+        assert_eq!(Flow::of(J * 2.0), Flow::Centre);
+        assert_eq!(Flow::of(rows(1.0, 2.0, 2.0, 4.0)), Flow::Resting);
+        assert_eq!(Flow::of(DMat2::ZERO), Flow::Resting);
+    }
     use crate::math::rng::Rng;
 
     fn random(rng: &mut Rng, spread: f64) -> DMat2 {

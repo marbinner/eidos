@@ -54,9 +54,9 @@ as does every multiple of it: space is squashed onto the plane of the first two 
 - The red, green and blue arrows are $Ae_1$, $Ae_2$, $Ae_3$. Drag their tips (they move in the plane that faces you), or type the numbers.
 - The blue box is where the unit cube (the faint wire) lands, with its volume; pink when $\det A$ is negative.
 - The white dot is $v$, the arrow $Av$.
-- The line over the picture says what the map does; the tags under it, what it keeps and the kinds it is of or near. Click one to go there.
-- "Show" turns layers on: stretch (purple), eigenvectors (orange), undo (cyan).
-- In the panel: take the map apart factor by factor ($LU$, $QR$, eigenvectors), take a multiple of $I$ or $pp^\top$ off it, or watch a theorem hold.
+- The line over the picture says what the map does; the tags under it, what it keeps and the kinds it is of or near. Click one to go.
+- "Show" turns layers on: stretch (purple), eigenvectors (orange), undo (cyan), flow (sand).
+- In the panel: take the map apart by factors ($LU$, $QR$, eigenvectors), take a multiple of $I$ or $pp^\top$ off it, or watch a theorem hold.
 
 > Try first pressing "the identity", choosing "lengths" under "While dragging, keep", and dragging an arrow tip: every map you make is a rotation, the dashed orange line its axis.
 

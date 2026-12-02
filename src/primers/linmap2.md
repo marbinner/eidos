@@ -61,12 +61,12 @@ If $\det A = 0$, a whole line of inputs lands on $0$, and no input lands on a po
 
 # In the picture
 
-- The pink and green arrows are $A\hat\imath$ and $A\hat\jmath$: drag their tips, or type the numbers.
+- The pink and green arrows are $A\hat\imath$ and $A\hat\jmath$: drag their tips, or type numbers.
 - The blue grid is the square grid after the map. The yellow shape carries its area, and turns red when the plane is turned over.
 - The white dot is $v$, the arrow $Av$.
 - The line over the picture says what the map does; the tags under it, what it keeps and the kinds it is of or near. Click one to go.
-- "Show" turns layers on: stretch (purple), eigenvectors (orange), undo (cyan).
-- In the panel: take the map apart factor by factor ($LU$, $QR$, eigenvectors), take a multiple of $I$ or $pp^\top$ off, or watch a theorem hold.
+- "Show" turns layers on: stretch (purple), eigenvectors (orange), undo (cyan), flow (sand).
+- In the panel: take the map apart by factors ($LU$, $QR$, eigenvectors), take a multiple of $I$ or $pp^\top$ off, or watch a theorem hold.
 
 > Try first pressing "the identity" and dragging the green tip towards $(1, 1)$: it snaps onto a shear. The square leans but keeps its area, and only the $x$ axis stays on itself.
 

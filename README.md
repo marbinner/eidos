@@ -422,7 +422,10 @@ what is taken off the map as well as the matrix; the page's address carries the
 bench's state (`Scene::link` and `open_link`, written by `src/lib.rs` once the state
 has stood still; `eidos shot <scene> out.png --link "<state>"` opens one); and the
 arrow keys move the handle last taken hold of, which in space also wears grips that
-move it along one axis. Each bench is a directory: `mod.rs` the scene,
+move it along one axis. A layer `flow.rs` reads the matrix as velocities and draws
+the paths of $x' = Ax$, named by `maps::Flow`; and the route "through its powers"
+shows $A^t$ on the way from $I$ to $A$ (`maps::power`, `maps3::log`). Each bench is a
+directory: `mod.rs` the scene,
 `steps.rs` the factorisations it can be taken apart by (on `src/math/factor.rs`),
 `theorems.rs` the theorems it can show, `gallery.rs` its list of named matrices, and
 the layers `stretch.rs`, `eigen.rs`, `undo.rs`; `linalg/spectrum.rs` (the chart of where
