@@ -205,7 +205,7 @@ impl Default for State {
     fn default() -> Self {
         // (b is where the opening map sends (−0.4, 0.8, 0.5); the third column, which the
         // opening map leaves nearly upright over the other two, is the one replaced)
-        State { which: None, discs: 0, b: Vec3::new(-0.70, 0.78, 0.94), column: 2, asked: None, rank: 3, symmetric: false, positive: false, drawn: [DVec3::ZERO; 6] }
+        State { which: None, discs: 0, b: Vec3::new(-0.06, 0.78, 0.94), column: 2, asked: None, rank: 3, symmetric: false, positive: false, drawn: [DVec3::ZERO; 6] }
     }
 }
 
@@ -568,7 +568,7 @@ pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
             if narrow && cx.split {
                 return;
             }
-            let Some(rect) = eigen::chart_room(f, cx, Vec2::new(300.0, if narrow { 214.0 } else { 250.0 })) else { return };
+            let Some(rect) = cx.chart(f, "where", Vec2::new(300.0, if narrow { 214.0 } else { 250.0 })) else { return };
             spectrum::draw(f, rect, &Spectrum::of3(&cx.facts), bound, THEOREM, bench::THEOREM_OTHER, EIGEN.mix(pal::WHITE, 0.45));
         }
         Which::CayleyHamilton => draw_cayley(f, cx),
@@ -1909,7 +1909,7 @@ fn draw_poly_chart(f: &mut Frame, cx: &mut Cx, facts: &Facts3) {
     if narrow && cx.split {
         return;
     }
-    let Some((min, max)) = eigen::chart_room(f, cx, Vec2::new(300.0, if narrow { 200.0 } else { 236.0 })) else { return };
+    let Some((min, max)) = cx.chart(f, "poly", Vec2::new(300.0, if narrow { 200.0 } else { 236.0 })) else { return };
     hud_panel(f, min, max);
     let rect = (min + Vec2::new(46.0, 50.0), max - Vec2::new(14.0, 40.0));
     let (points, top) = poly_curve(facts);

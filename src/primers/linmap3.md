@@ -12,13 +12,13 @@ $$ A \begin{bmatrix} x \\ y \\ z \end{bmatrix} = x\,Ae_1 + y\,Ae_2 + z\,Ae_3 $$
 
 The matrix $A$ has $Ae_1$, $Ae_2$ and $Ae_3$ as its three columns. The scene opens with
 
-$$ A = \begin{bmatrix} 1.2 & -0.4 & 0.2 \\ 0.3 & 1 & 0.2 \\ 0 & 0.3 & 1.4 \end{bmatrix} $$
+$$ A = \begin{bmatrix} 1.2 & 0.4 & 0.2 \\ 0.3 & 1 & 0.2 \\ 0 & 0.3 & 1.4 \end{bmatrix} $$
 
-so the far corner $(1, 1, 1)$ of the cube lands on the sum of the columns, $(1, 1.5, 1.7)$.
+so the far corner $(1, 1, 1)$ of the cube lands on the sum of the columns, $(1.8, 1.5, 1.7)$.
 
 ## Volume: the determinant
 
-The unit cube lands on the slanted box with the columns as edges. Its volume is $\det A$, negative when the map turns space inside out, as a mirror does. Every volume is multiplied by $|\det A|$. Here $\det A = 1.794$.
+The unit cube lands on the slanted box with the columns as edges. Its volume is $\det A$, negative when the map turns space inside out, as a mirror does. Every volume is multiplied by $|\det A|$. Here $\det A = 1.458$.
 
 ## Stretches: singular values
 
@@ -26,11 +26,11 @@ The arrows of length 1, the unit ball, land on a stretched ball, an ellipsoid, w
 
 $$ A = QS $$
 
-Comparing volumes, $\sigma_1 \sigma_2 \sigma_3 = |\det A|$; here $1.536 \times 1.272 \times 0.918 \approx 1.794$.
+Comparing volumes, $\sigma_1 \sigma_2 \sigma_3 = |\det A|$; here $1.679 \times 1.224 \times 0.710 \approx 1.46$.
 
 ## Lines and planes that stay put
 
-An eigenvector is an arrow $e$, not $0$, that stays on its own line: $Ae = \lambda e$. The eigenvalues are the roots of a polynomial of degree 3 in $\lambda$, and such a polynomial always has a real root: every map of space keeps at least one line. The other two roots are real too, or a complex pair, which comes with a plane that the map sends onto itself and turns within itself. The matrix above has $\lambda = 1.528$ and a pair. A rotation is the plainest case: its axis is the line, with $\lambda = 1$, and the plane at right angles to it is turned.
+An eigenvector is an arrow $e$, not $0$, that stays on its own line: $Ae = \lambda e$. The eigenvalues are the roots of a polynomial of degree 3 in $\lambda$, and such a polynomial always has a real root: every map of space keeps at least one line. The other two roots are real too, or a complex pair, which comes with a plane that the map sends onto itself and turns within itself. The matrix above has three real ones: $1.655$, $1.227$, $0.718$. A rotation is the plainest case: its axis is the line, with $\lambda = 1$, and the plane at right angles to it is turned.
 
 ## Kinds of map
 

@@ -318,6 +318,12 @@ pub fn seen(text: &str) {
     });
 }
 
+/// Is anyone collecting the texts put on the screen? (A panel then lays out all of
+/// itself, the parts a visitor would find folded away too.)
+pub fn collecting() -> bool {
+    SEEN.with(|seen| seen.borrow().is_some())
+}
+
 /// Start (or stop) collecting the texts put on the screen, and return those collected
 /// so far.
 pub fn collect(on: bool) -> Vec<String> {

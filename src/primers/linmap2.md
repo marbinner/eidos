@@ -10,9 +10,9 @@ Write $\hat\imath = (1, 0)$ and $\hat\jmath = (0, 1)$. Every point is a walk alo
 
 $$ A \begin{bmatrix} x \\ y \end{bmatrix} = x \, \textcolor{pink}{A\hat\imath} + y \, \textcolor{green}{A\hat\jmath} $$
 
-The matrix has $A\hat\imath$ as its first column and $A\hat\jmath$ as its second. Example: the scene opens with $A\hat\imath = (1.5, 0.5)$, $A\hat\jmath = (-0.5, 1.2)$ and $v = (1, 1.5)$, so
+The matrix has $A\hat\imath$ as its first column and $A\hat\jmath$ as its second. Example: the scene opens with $A\hat\imath = (1.2, 0.3)$, $A\hat\jmath = (0.8, 1.4)$ and $v = (-0.5, 1.5)$, so
 
-$$ Av = 1 \times (1.5,\ 0.5) + 1.5 \times (-0.5,\ 1.2) = (0.75,\ 2.3) $$
+$$ Av = -0.5 \times (1.2,\ 0.3) + 1.5 \times (0.8,\ 1.4) = (0.6,\ 1.95) $$
 
 Any two arrows not along one line settle the map the same way.
 
@@ -22,7 +22,7 @@ The unit square lands on the parallelogram with sides $A\hat\imath$ and $A\hat\j
 
 $$ \det A = ad - bc \qquad \text{for} \qquad A = \begin{bmatrix} a & b \\ c & d \end{bmatrix} $$
 
-Every shape's area is multiplied by $|\det A|$. Here $\det A = 2.05$.
+Every shape's area is multiplied by $|\det A|$. Here $\det A = 1.44$.
 
 ## Stretches: singular values
 
@@ -30,7 +30,7 @@ The arrows of length 1, the unit circle, land on an ellipse. Its longest half-ax
 
 $$ A = QS $$
 
-with $S$ symmetric and $Q$ keeping lengths. Comparing areas, $\sigma_1 \sigma_2 = |\det A|$; here $1.590 \times 1.290 \approx 2.05$.
+with $S$ symmetric and $Q$ keeping lengths. Comparing areas, $\sigma_1 \sigma_2 = |\det A|$; here $1.883 \times 0.765 \approx 1.44$.
 
 ## Lines that stay put: eigenvectors
 
@@ -38,7 +38,7 @@ An eigenvector is an arrow $e$, not $0$, that stays on its own line: $Ae = \lamb
 
 $$ \lambda^2 - (\tr A)\,\lambda + \det A = 0 $$
 
-where $\tr A = a + d$. Two real roots give two such lines. A complex pair gives none: the map turns every direction (the scene opens that way, with $1.35 \pm 0.477i$). One root twice gives a single line as a rule, as for a shear.
+where $\tr A = a + d$. Two real roots give two such lines (the scene opens that way, with $1.8$ and $0.8$). A complex pair gives none: the map turns every direction. One root twice gives a single line as a rule, as for a shear.
 
 ## Kinds of map
 

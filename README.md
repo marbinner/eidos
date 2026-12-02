@@ -269,6 +269,8 @@ src/headless/       the application without a window: the command-line tools (sh
 src/background.rs   work off the main thread: a thread natively, a Web Worker in the browser
 src/clock.rs        a clock that works in the browser, time budgets, and pacing for work
                     that shares the frame
+src/keep.rs         a visitor's own choices of layout, kept between visits (the browser's
+                    local storage; nothing leaves the visitor's machine)
 src/frame.rs        what a scene sees each frame: drawing API, handles, axes, text
 src/ui.rs           the widgets the control panels are built from
 src/typeset/        mathematics between dollar signs, typeset as TeX does: the markup's
@@ -405,7 +407,12 @@ them (what each does comes up on hovering over it: `option`, `choice` and `about
 the reading matter at the foot: what the scene is, what each control does, the key and
 the words. A group "On the picture" fades or takes away the picture's furniture:
 grids, numbers, names, what is written over it; and each part of the panel folds away
-at a click on its heading (`bench::fold`). Each bench is a directory: `mod.rs` the scene,
+at a click on its heading (`bench::fold`: most parts start folded, and what a visitor
+opens is remembered between visits, `src/keep.rs`). Charts go through `bench::Charts`:
+on a wide picture of the plane they stand in a strip beside it (`pane::Layout` lays
+the plane out in what is left), elsewhere over the picture's corner, and each folds
+away to a bar. On a narrow screen the rows of tags fold into two buttons
+(`bench::overlay`). Each bench is a directory: `mod.rs` the scene,
 `steps.rs` the factorisations it can be taken apart by (on `src/math/factor.rs`),
 `theorems.rs` the theorems it can show, `gallery.rs` its list of named matrices, and
 the layers `stretch.rs`, `eigen.rs`, `undo.rs`; `linalg/spectrum.rs` (the chart of where

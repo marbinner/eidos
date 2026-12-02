@@ -8,7 +8,7 @@
 //! from its stretches, the visitor's way round. In the corner, charts of the stretch
 //! and of the turn for every direction.
 
-use super::eigen::{chart_room, clear_of_handles, fitting, follow, hold, path_in};
+use super::eigen::{clear_of_handles, fitting, follow, hold, path_in};
 use super::*;
 
 pub struct State {
@@ -333,7 +333,7 @@ fn apart(y: [f32; 2], least: f32) -> [f32; 2] {
 /// σ₁ and σ₂ marked on it and named down the right side.
 fn stretch_chart(f: &mut Frame, cx: &mut Cx, marks: &[(Vec2, Color, &str); 2]) {
     let facts = cx.facts;
-    let Some((min, max)) = chart_room(f, cx, CHART) else { return };
+    let Some((min, max)) = cx.chart(f, "stretched", CHART) else { return };
     hud_panel(f, min, max);
     let top = facts.sigma[0].max(1.0) * 1.3;
     let chart = plot::Plot::new((min + INSIDE.0, max - INSIDE.1), [0.0, 180.0], [0.0, top]);
@@ -368,7 +368,7 @@ fn stretch_chart(f: &mut Frame, cx: &mut Cx, marks: &[(Vec2, Color, &str); 2]) {
 /// it is 0 or half round.
 fn turn_chart(f: &mut Frame, cx: &mut Cx, marks: &[(Vec2, Color, &str); 2]) {
     let facts = cx.facts;
-    let Some((min, max)) = chart_room(f, cx, CHART) else { return };
+    let Some((min, max)) = cx.chart(f, "turned", CHART) else { return };
     hud_panel(f, min, max);
     let chart = plot::Plot::new((min + INSIDE.0, max - INSIDE.1), [0.0, 180.0], [-180.0, 180.0]);
     let room = max.x - min.x - 20.0;

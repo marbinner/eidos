@@ -679,6 +679,11 @@ fn noting(note: impl FnOnce(&mut PanelParts)) {
     });
 }
 
+/// Is anyone collecting what panels contain?
+pub fn collecting_panel() -> bool {
+    PARTS.with(|p| p.borrow().is_some())
+}
+
 /// Start (or stop) collecting what panels contain, and return what was collected so
 /// far: how the scene check finds a panel without its standard parts, and links that
 /// lead nowhere.

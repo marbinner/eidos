@@ -45,7 +45,7 @@ pub fn groups() -> &'static [(&'static str, Vec<Entry>)] {
                 vec![
                     e("the identity", [1.0, 0.0, 0.0, 1.0], &[Identity, Rotation, Symmetric]),
                     e("the zero map", [0.0, 0.0, 0.0, 0.0], &[Singular, Nilpotent]),
-                    e("the map this scene opens with", [1.5, -0.5, 0.5, 1.2], &[]),
+                    e("the map this scene opens with", [1.2, 0.8, 0.3, 1.4], &[]),
                 ],
             ),
             (

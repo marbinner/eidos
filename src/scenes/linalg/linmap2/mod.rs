@@ -62,6 +62,20 @@ const UNDO: Color = pal::CYAN;
 /// The largest entry dragging may give the matrix (typing allows the same).
 const ENTRY_MAX: f32 = 100.0;
 
+/// The scene's charts: the key each is asked for by, and what the bar of one folded
+/// away says.
+const CHARTS: [(&str, &str); 5] = [
+    ("trdet", r"$A$ by $\tr A$ and $\det A$"),
+    ("stretched", "how much each direction is stretched"),
+    ("turned", "how far each direction is turned"),
+    ("where", "where the eigenvalues can be"),
+    ("shift", r"$\det(A - cB)$ against $c$"),
+];
+
+/// The map the scene opens with: of no special kind, and with two eigenvector lines
+/// (it stretches along one by 1.8 and shrinks along the other to 0.8).
+const OPENING: Mat2 = Mat2::from_cols(Vec2::new(1.2, 0.3), Vec2::new(0.8, 1.4));
+
 // ----- what the visitor chooses ----------------------------------------------------------
 
 /// The shape whose area the map is seen to scale.
@@ -421,9 +435,8 @@ pub(super) struct Cx<'a> {
     pub wish: Option<Mat2>,
     room: &'a mut Room,
     asks: Vec<Ask>,
-    /// How much of the picture's right edge, from the bottom up, charts have taken,
-    /// and the boxes they lie in.
-    charts: f32,
+    /// The charts, and the boxes they and the plaques lie in.
+    charts: &'a mut bench::Charts,
     chart_boxes: Vec<(Vec2, Vec2)>,
     /// How much of the picture's left edge, from the bottom up, plaques have taken.
     feet: f32,
@@ -464,20 +477,24 @@ impl Cx<'_> {
         self.busy(f, plane, Vec2::ZERO, tip);
     }
 
-    /// Room for a chart `size` logical pixels across and down, in the picture's lower
-    /// right corner, above any chart placed before it: its top-left and bottom-right
-    /// corners, or nothing if the picture is too small to spare the room.
-    pub fn chart(&mut self, f: &Frame, size: Vec2) -> Option<plot::Rect> {
+    /// Room for the chart `key` (one of [`CHARTS`]), of up to `want` logical pixels
+    /// across and down: its top-left and bottom-right corners, or nothing, when the
+    /// chart is folded away or the picture cannot spare the room. Where it
+    /// stands is [`bench::Charts`]'s business: in a strip beside the planes, or in the
+    /// picture's lower right corner.
+    pub fn chart(&mut self, f: &mut Frame, key: &'static str, want: Vec2) -> Option<plot::Rect> {
+        let title = CHARTS.iter().find(|c| c.0 == key).map_or("a chart", |c| c.1);
+        let rect = self.charts.room(f, self.room, key, title, want)?;
+        self.chart_boxes.push(rect);
+        Some(rect)
+    }
+
+    /// How wide what stands at the foot of the picture, on the left, may be: under
+    /// half of what the planes have of the picture. Nothing, on a picture too small.
+    fn foot_width(&self, f: &Frame) -> Option<f32> {
         let view = f.view_size();
-        let max = Vec2::new(view.x - 16.0, view.y - 16.0 - self.charts);
-        let min = max - size;
-        if min.x < view.x * 0.45 || min.y < f.top_inset + 150.0 {
-            return None;
-        }
-        self.charts += size.y + 14.0;
-        self.room.wall(min - Vec2::splat(8.0), max + Vec2::splat(8.0));
-        self.chart_boxes.push((min, max));
-        Some((min, max))
+        let width = ((view.x - self.lay.strip) * 0.45 - 28.0).min(440.0);
+        (width >= 230.0 && view.y >= 420.0).then_some(width)
     }
 
     /// A plaque at the foot of the picture, on the left, above any placed before it: a
@@ -486,10 +503,7 @@ impl Cx<'_> {
     /// says the same).
     pub fn plaque(&mut self, f: &mut Frame, heading: (&str, Color), lines: &[(&str, Color)]) {
         let view = f.view_size();
-        let width = (view.x * 0.45 - 28.0).min(440.0);
-        if width < 230.0 || view.y < 420.0 {
-            return;
-        }
+        let Some(width) = self.foot_width(f) else { return };
         let corner = Vec2::new(12.0, view.y - 44.0 - self.feet);
         let height = bench::plaque(f, self.room, corner, width, heading, lines);
         self.chart_boxes.push((corner - Vec2::new(0.0, height), corner + Vec2::new(width, 0.0)));
@@ -500,10 +514,7 @@ impl Cx<'_> {
     /// factorisation.
     pub fn plaque_rows(&mut self, f: &mut Frame, heading: (&str, Color), rows: &[(&str, &str, Color)]) {
         let view = f.view_size();
-        let width = (view.x * 0.45 - 28.0).min(440.0);
-        if width < 230.0 || view.y < 420.0 {
-            return;
-        }
+        let Some(width) = self.foot_width(f) else { return };
         let corner = Vec2::new(12.0, view.y - 44.0 - self.feet);
         let height = bench::plaque_rows(f, self.room, corner, width, heading, rows);
         self.chart_boxes.push((corner - Vec2::new(0.0, height), corner + Vec2::new(width, 0.0)));
@@ -514,10 +525,7 @@ impl Cx<'_> {
     /// there before it; `lit` is the one drawn as chosen. Says which was clicked.
     pub fn strip(&mut self, f: &mut Frame, words: &[String], lit: Option<usize>) -> Option<usize> {
         let view = f.view_size();
-        let width = (view.x * 0.45 - 28.0).min(440.0);
-        if width < 230.0 || view.y < 420.0 {
-            return None;
-        }
+        let width = self.foot_width(f)?;
         let (boxes, bottom) = bench::flow(f, words, 12.0, 12.0 + width, 0.0, 22.0, 12.0);
         // (laid out from 0 down: moved to stand on what is there already)
         let lift = view.y - 44.0 - self.feet - bottom;
@@ -613,6 +621,8 @@ pub struct LinearMap2 {
     fitted: bool,
     /// The view is to be fitted again, once this frame has measured what is written.
     refit: bool,
+    /// The charts: where each stands, and which are folded away.
+    charts: bench::Charts,
 }
 
 impl LinearMap2 {
@@ -623,9 +633,10 @@ impl LinearMap2 {
     /// (Nothing here needs the graphics device, so the tests can make one too.)
     fn create() -> Self {
         LinearMap2 {
-            m: Mat2::from_cols(Vec2::new(1.5, 0.5), Vec2::new(-0.5, 1.2)),
-            v: Vec2::new(1.0, 1.5),
-            w: Vec2::new(2.0, 0.5),
+            m: OPENING,
+            // (the inputs: clear of where the basis arrows land, and of each other)
+            v: Vec2::new(-0.5, 1.5),
+            w: Vec2::new(1.5, -0.5),
             second: false,
             by_inputs: false,
             lock: Lock::Free,
@@ -638,14 +649,14 @@ impl LinearMap2 {
             glide: None,
             show_area: true,
             show_stretch: false,
-            show_eigen: true,
+            show_eigen: false,
             show_undo: false,
             show_repeat: false,
             show_parts: false,
             show_v: true,
             look: Look::FULL,
             moves: Default::default(),
-            recorded: Mat2::from_cols(Vec2::new(1.5, 0.5), Vec2::new(-0.5, 1.2)),
+            recorded: OPENING,
             done: Vec::new(),
             undone: Vec::new(),
             snap: true,
@@ -661,6 +672,7 @@ impl LinearMap2 {
             written: 150.0,
             fitted: false,
             refit: false,
+            charts: Default::default(),
         }
     }
 
@@ -965,7 +977,7 @@ impl LinearMap2 {
     /// show and hide the layers.
     /// Returns the bottom of what lies along the top (logical pixels), and the box
     /// all of it lies in.
-    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize) -> (f32, (Vec2, Vec2)) {
+    fn overlay(&mut self, f: &mut Frame, room: &mut Room, stage: usize, right: f32) -> (f32, (Vec2, Vec2)) {
         let facts = Facts2::of(self.m.as_dmat2());
         // the sentence (while a staged animation plays: what this stage is)
         let moving = steps::moving(self.route, facts.m);
@@ -995,7 +1007,7 @@ impl LinearMap2 {
             ("repeat", self.show_repeat),
             ("side by side", self.split),
         ];
-        let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show });
+        let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show }, right);
         if let Some(kind) = clicked.go {
             self.go_to(KINDS2[kind].nearest(facts.m).as_mat2());
         }
@@ -1095,7 +1107,7 @@ impl LinearMap2 {
             self.draw_outer(f, cx, base);
         }
         let height = if f.view_size().x < 700.0 { 200.0 } else { 226.0 };
-        let Some(rect) = eigen::chart_room(f, cx, Vec2::new(300.0, height)) else { return };
+        let Some(rect) = cx.chart(f, "shift", Vec2::new(300.0, height)) else { return };
         let (base, b) = (base.as_dmat2(), b.as_dmat2());
         let det = |x: f64| (base - b * x).determinant();
         let flat = shift::roots(&det, -shift::RANGE as f64, shift::RANGE as f64);
@@ -1317,7 +1329,7 @@ impl Scene for LinearMap2 {
     }
 
     fn animated(&self) -> bool {
-        self.playing || self.glide.is_some() || self.shift.moving()
+        self.playing || self.glide.is_some() || self.shift.moving() || self.charts.moving()
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
@@ -1410,7 +1422,7 @@ impl Scene for LinearMap2 {
         let facts = Facts2::of(self.m.as_dmat2());
         let (v, w) = (self.v.as_dvec2(), self.w.as_dvec2());
         let shown = [self.v_shown(), self.second];
-        if bench::fold(ui, "Take a multiple of a matrix off") {
+        if bench::fold(ui, "Take a multiple of a matrix off", false, if self.shift.on { "on" } else { "" }) {
         bench::option(ui, &mut self.shift.on, shift::OPT_SHIFT);
         if self.shift.on {
             let names: Vec<&str> = shift::SPECIAL2.iter().map(|s| s.0).collect();
@@ -1486,7 +1498,7 @@ impl Scene for LinearMap2 {
 
         // every thing on the picture, each with a switch of its own
         }
-        if bench::fold(ui, "On the picture") {
+        if bench::fold(ui, "On the picture", true, "") {
         bench::fade(ui, &mut self.look.paper_on, &mut self.look.paper, OPT_PAPER);
         bench::fade(ui, &mut self.look.grid_on, &mut self.look.grid, OPT_GRID);
         bench::option(ui, &mut self.look.numbers, OPT_NUMBERS);
@@ -1526,7 +1538,8 @@ impl Scene for LinearMap2 {
         }
 
         }
-        if bench::fold(ui, "Layers") {
+        let layers: Vec<&str> = [(self.show_stretch, "stretch"), (self.show_eigen, "eigenvectors"), (self.show_undo, "undo"), (self.show_parts, "parts")].into_iter().filter_map(|(on, name)| on.then_some(name)).collect();
+        if bench::fold(ui, "Layers", false, &layers.join(", ")) {
         bench::option(ui, &mut self.show_stretch, OPT_STRETCH);
         if self.show_stretch {
             stretch::controls(&mut self.stretch, ui);
@@ -1542,12 +1555,12 @@ impl Scene for LinearMap2 {
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
         }
-        if bench::fold(ui, "Theorems") {
+        if bench::fold(ui, "Theorems", false, if self.theorems.which.is_some() { "one shown" } else { "" }) {
         theorems::controls(&mut self.theorems, ui);
 
         // the map taken apart into simpler maps, and put together again a factor at a time
         }
-        if bench::fold(ui, "Take it apart") {
+        if bench::fold(ui, "Take it apart", false, if self.route == Route::Straight { "" } else { "in steps" }) {
         let groups: Vec<(&str, Vec<&str>)> = steps::GROUPS.iter().map(|(heading, routes)| (*heading, routes.iter().map(|r| r.name()).collect())).collect();
         if let Some((g, e)) = bench::dropdown(ui, "routes", self.route.name(), &groups) {
             self.route = steps::GROUPS[g].1[e];
@@ -1602,7 +1615,7 @@ impl Scene for LinearMap2 {
         }
 
         }
-        if bench::fold(ui, "What kind of map it is") {
+        if bench::fold(ui, "What kind of map it is", false, "") {
         ui::note(ui, &words::describe(&facts).text);
         let offs: Vec<f64> = KINDS2.iter().map(|k| k.off(facts.m)).collect();
         let rows: Vec<(&str, &str, bool, f64)> = KINDS2.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
@@ -1611,7 +1624,7 @@ impl Scene for LinearMap2 {
         }
 
         }
-        if bench::fold(ui, "Numbers") {
+        if bench::fold(ui, "Numbers", false, "") {
         ui::readout(ui, r"$\det A$ (area scale)", format!("${}$", num(facts.det, 3)));
         ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
         ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
@@ -1676,15 +1689,16 @@ impl Scene for LinearMap2 {
 
         // ----- from here on, reading matter -----
         }
-        if bench::fold(ui, "About this scene") {
+        if bench::fold(ui, "About this scene", false, "") {
         ui::note(ui, r"A $2 \times 2$ matrix $A$ moves every point of the plane, and its two columns say where: the first is where the arrow $\textcolor{pink}{\hat\imath} = (1, 0)$ lands, the second where $\textcolor{green}{\hat\jmath} = (0, 1)$ lands. Every other point follows, since $(x, y) = x\hat\imath + y\hat\jmath$:");
         ui::equation(ui, r"A \begin{bmatrix} x \\ y \end{bmatrix} = x \, \textcolor{pink}{A\hat\imath} + y \, \textcolor{green}{A\hat\jmath}");
         ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds nearest to it. Click such a tag to go to the nearest map of that kind.");
         ui::note(ui, "In the list of kinds, \"away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the four differences. \"go\" takes it there.");
 
         }
-        if bench::fold(ui, "What the controls do") {
-        ui::note(ui, "Each control also says what it does when the pointer rests on it. A click on a heading with a small triangle before it folds that part of the panel away, and another brings it back.");
+        if bench::fold(ui, "What the controls do", false, "") {
+        ui::note(ui, bench::ABOUT_FOLDS);
+        ui::term(ui, "Charts:", bench::ABOUT_CHARTS[0]);
         ui::term(ui, "The matrix:", r"its first column is where $\hat\imath$ lands, its second where $\hat\jmath$ lands. Drag a number sideways, or click it and type. The buttons under it take the map to the identity and to a random matrix.");
         ui::term(ui, "The two lists:", "the first holds matrices worth knowing, by name: choose one and the map goes to it. The second holds things to do to the matrix as it stands (its transpose, its inverse, its square, and so on): choose one and the map goes to the result. Where there is no result (no inverse of a map that squashes the plane), nothing happens.");
         ui::term(ui, "Undo and redo:", "back to the map as it was before the last change, and on again.");
@@ -1720,7 +1734,7 @@ impl Scene for LinearMap2 {
         bench::about(ui, &[OPT_PAPER, OPT_GRID, OPT_BEFORE]);
 
         }
-        if bench::fold(ui, "Reading the picture") {
+        if bench::fold(ui, "Reading the picture", false, "") {
         let mut key: Vec<(Color, String)> = Vec::new();
         if self.look.grid_on {
             key.push((GRID, "blue grid: the square grid, after the map".to_string()));
@@ -1762,7 +1776,7 @@ impl Scene for LinearMap2 {
         ui::key(ui, &entries);
 
         }
-        if bench::fold(ui, "Words") {
+        if bench::fold(ui, "Words", false, "") {
         ui::term(ui, "Linear map:", "a way of moving every point of the plane that keeps $0$ in place and sends a sum of arrows to the sum of where they land, and a multiple of an arrow to the same multiple of where it lands. Grid lines stay straight, parallel and evenly spaced.");
         ui::term(ui, "Determinant:", "the area the unit square lands with, counted negative if the plane is turned over. Every area is scaled by it.");
         ui::term(ui, "Trace:", r"the sum of the diagonal entries; also the sum of the eigenvalues, as the determinant is their product.");
@@ -1800,9 +1814,11 @@ impl Scene for LinearMap2 {
         let (a, stage) = self.shown();
         let settled = self.morph >= 1.0 && self.glide.is_none();
         let mut room = Room::new(f);
+        // (the strip of charts, if any are open: the planes are laid out beside it)
+        let strip = self.charts.begin(f, true, self.split, 16.0);
         // what lies over the picture comes first: a click on a button is the button's
         let (under, written) = if self.look.tags {
-            self.overlay(f, &mut room, stage)
+            self.overlay(f, &mut room, stage, self.view_size.x - strip)
         } else {
             let top = f.top_inset + 10.0;
             (top, (Vec2::new(0.0, top), Vec2::new(0.0, top)))
@@ -1819,7 +1835,7 @@ impl Scene for LinearMap2 {
         if std::mem::take(&mut self.refit) {
             self.wanted = Some(self.fitting_view());
         }
-        let lay = Layout::now(f, self.split, self.written);
+        let lay = Layout::now(f, self.split, self.written, strip);
         if lay.wpp.is_finite() && lay.wpp > 0.0 {
             self.wpp = lay.wpp;
         }
@@ -1829,18 +1845,21 @@ impl Scene for LinearMap2 {
             lay.out.graph_paper(f, lay.wpp, self.look.paper_strength(), self.look.numbers);
             // the edge between the two planes, and which is which
             let (lo, hi) = f.cam.flat_bounds();
-            let mid = (lo + hi) * 0.5;
+            // (side by side, the edge runs down the middle of what the strip leaves)
+            let mid = (lo.x + hi.x - lay.strip * lay.wpp) * 0.5;
             let edge = lay.out.at(lay.out.max).y + 5.0 * lay.wpp;
-            let (from, to) = if lay.tall { (Vec2::new(lo.x, edge), Vec2::new(hi.x, edge)) } else { (Vec2::new(mid.x, lo.y), Vec2::new(mid.x, hi.y)) };
+            let (from, to) = if lay.tall { (Vec2::new(lo.x, edge), Vec2::new(hi.x, edge)) } else { (Vec2::new(mid, lo.y), Vec2::new(mid, hi.y)) };
             f.line(from, to, 1.5, pal::FAINT);
             let view = f.view_size();
-            let (before, after) = if lay.tall { (Vec2::new(14.0, under + 6.0), Vec2::new(14.0, (view.y + self.written) * 0.5 + 10.0)) } else { (Vec2::new(14.0, under + 6.0), Vec2::new(view.x * 0.5 + 12.0, under + 6.0)) };
+            let (before, after) = if lay.tall { (Vec2::new(14.0, under + 6.0), Vec2::new(14.0, (view.y + self.written) * 0.5 + 10.0)) } else { (Vec2::new(14.0, under + 6.0), Vec2::new((view.x - lay.strip) * 0.5 + 12.0, under + 6.0)) };
             f.caption_px(before, "before: the plane as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
             f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
         }
         warped_grid(f, &lay.out, a, GRID, self.look.grid_strength());
 
-        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, chart_boxes: Vec::new(), feet: 0.0, names: self.look.names };
+        // (the charts are the frame's while it is drawn, and the scene's again after)
+        let mut charts = std::mem::take(&mut self.charts);
+        let mut cx = Cx { lay, a, facts: Facts2::of(a.as_dmat2()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: &mut charts, chart_boxes: Vec::new(), feet: 0.0, names: self.look.names };
         // (the route's buttons before the planes' handles: a click on a button is the button's)
         self.draw_steps(f, &mut cx, stage);
         if self.show_area {
@@ -1883,9 +1902,11 @@ impl Scene for LinearMap2 {
         // (noted once the pointer is let go, wherever it was held: on the picture, or
         // on a slider or a number in the panel)
         self.record(!f.ptr.down && !f.ctx.input(|i| i.pointer.any_down()));
-        if !cx.lay.split && self.look.names && self.look.grid_on {
+        if !lay.split && self.look.names && self.look.grid_on {
             bottom_caption(f, &["blue grid: the square grid, after the map"], 12.0);
         }
+        charts.finish();
+        self.charts = charts;
     }
 }
 
@@ -1896,6 +1917,32 @@ mod tests {
 
     fn random(rng: &mut Rng) -> Mat2 {
         Mat2::from_cols(Vec2::new(rng.normal(), rng.normal()), Vec2::new(rng.normal(), rng.normal())) * 1.3
+    }
+
+    /// The scene opens on the map its list calls the one it opens with: of no special
+    /// kind (the gallery's own test holds it to that), with two eigenvector lines,
+    /// stretching along one by 1.8 and shrinking along the other to 0.8; with the
+    /// eigenvector layer off; and with its inputs clear of where the basis arrows land.
+    /// And the bars of charts folded away are set as they should be.
+    #[test]
+    fn the_scene_opens_on_a_plain_map_with_two_eigenvector_lines() {
+        let scene = LinearMap2::create();
+        assert_eq!(gallery::name_of(scene.m.as_dmat2()), Some("the map this scene opens with"));
+        assert!(scene.m == OPENING && scene.recorded == OPENING && !scene.show_eigen && !scene.shift.on);
+        let facts = Facts2::of(OPENING.as_dmat2());
+        let Eigen2::Two { l, v } = facts.eigen else { panic!("{:?}", facts.eigen) };
+        let (hi, lo) = (l[0].max(l[1]), l[0].min(l[1]));
+        assert!((hi - 1.8).abs() < 1e-6 && (lo - 0.8).abs() < 1e-6 && (facts.det - 1.44).abs() < 1e-6 && (facts.trace - 2.6).abs() < 1e-6, "{l:?}");
+        assert!(v[0].perp_dot(v[1]).abs() > 0.5 && KINDS2.iter().all(|k| !facts.is(*k)));
+        // (the inputs: no nearer than a quarter turn of a sixth to a column's direction)
+        for x in [scene.v, scene.w] {
+            for column in [OPENING.x_axis, OPENING.y_axis] {
+                assert!(x.angle_to(column).abs() > 0.25 && (OPENING * x).angle_to(column).abs() > 0.2, "{x} {column}");
+            }
+        }
+        for (key, title) in CHARTS {
+            assert!(crate::typeset::inspect(title).error.is_none() && crate::headless::mathlint::lint("linmap2", title).is_empty(), "{key}: {title}");
+        }
     }
 
     /// The things to do to the matrix are what the list calls them, and the list's

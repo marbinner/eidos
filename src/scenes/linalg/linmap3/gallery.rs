@@ -42,7 +42,7 @@ pub fn groups() -> &'static [(&'static str, Vec<Entry>)] {
                 vec![
                     matrix("the identity", id, &[Identity, Rotation, Symmetric]),
                     matrix("the zero map", DMat3::ZERO, &[Singular]),
-                    e("the map this scene opens with", [[1.2, -0.4, 0.2], [0.3, 1.0, 0.2], [0.0, 0.3, 1.4]], &[]),
+                    e("the map this scene opens with", [[1.2, 0.4, 0.2], [0.3, 1.0, 0.2], [0.0, 0.3, 1.4]], &[]),
                 ],
             ),
             (

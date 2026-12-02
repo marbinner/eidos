@@ -30,43 +30,52 @@ pub struct Layout {
     pub tall: bool,
     /// The plane's units to a logical pixel.
     pub wpp: f32,
+    /// How much of the picture's right side (logical pixels) is a strip of charts,
+    /// which the planes keep out of.
+    pub strip: f32,
 }
 
 impl Layout {
     /// The layout for a view showing the plane from `lo` to `hi`, `view` logical
     /// pixels across and down, of which the top `top` are taken by what is written
-    /// over the picture. (That strip is kept clear only where the planes lie one
-    /// above the other: side by side, and on top of each other, it lies over a
-    /// corner of the picture.)
-    pub fn of(lo: Vec2, hi: Vec2, view: Vec2, split: bool, top: f32) -> Layout {
+    /// over the picture, and the right `strip` by a strip of charts. (The top is kept
+    /// clear only where the planes lie one above the other: side by side, and on top
+    /// of each other, what is written lies over a corner of the picture. The strip is
+    /// kept clear always: a plane's own middle is drawn in the middle of what is left
+    /// for it.)
+    pub fn of(lo: Vec2, hi: Vec2, view: Vec2, split: bool, top: f32, strip: f32) -> Layout {
         let wpp = (hi.y - lo.y) / view.y.max(1.0);
-        let whole = Pane { shift: Vec2::ZERO, min: lo, max: hi };
-        if !split {
-            return Layout { inp: whole, out: whole, split, tall: false, wpp };
-        }
-        let tall = upright(view);
+        let tall = split && upright(view);
+        let strip = if tall { 0.0 } else { strip.max(0.0).min(view.x * 0.6) };
         let centre = (lo + hi) * 0.5;
-        // (the planes stop a little short of each other)
-        let gap = 5.0 * wpp;
+        // (what is left of the picture beside the strip)
+        let hi = Vec2::new(hi.x - strip * wpp, hi.y);
         // A plane in a box of the picture: the camera's own middle of the plane is
         // drawn in the middle of the box.
         let pane = |min: Vec2, max: Vec2| {
             let shift = (min + max) * 0.5 - centre;
             Pane { shift, min: min - shift, max: max - shift }
         };
+        if !split {
+            let whole = pane(lo, hi);
+            return Layout { inp: whole, out: whole, split, tall: false, wpp, strip };
+        }
+        // (the planes stop a little short of each other)
+        let gap = 5.0 * wpp;
         let (inp, out) = if tall {
             let ceiling = hi.y - top.clamp(0.0, view.y * 0.5) * wpp;
             let mid = (lo.y + ceiling) * 0.5;
             (pane(Vec2::new(lo.x, mid + gap), Vec2::new(hi.x, ceiling)), pane(lo, Vec2::new(hi.x, mid - gap)))
         } else {
-            (pane(lo, Vec2::new(centre.x - gap, hi.y)), pane(Vec2::new(centre.x + gap, lo.y), hi))
+            let mid = (lo.x + hi.x) * 0.5;
+            (pane(lo, Vec2::new(mid - gap, hi.y)), pane(Vec2::new(mid + gap, lo.y), hi))
         };
-        Layout { inp, out, split, tall, wpp }
+        Layout { inp, out, split, tall, wpp, strip }
     }
 
-    pub fn now(f: &Frame, split: bool, top: f32) -> Layout {
+    pub fn now(f: &Frame, split: bool, top: f32, strip: f32) -> Layout {
         let (lo, hi) = f.cam.flat_bounds();
-        Layout::of(lo, hi, f.view_size(), split, top)
+        Layout::of(lo, hi, f.view_size(), split, top, strip)
     }
 }
 
@@ -346,9 +355,9 @@ mod tests {
     #[test]
     fn side_by_side_each_plane_has_its_own_half_and_its_origin_in_the_middle_of_it() {
         let (lo, hi, view) = (Vec2::new(-6.0, -4.0), Vec2::new(6.0, 4.0), Vec2::new(900.0, 600.0));
-        let one = Layout::of(lo, hi, view, false, 0.0);
+        let one = Layout::of(lo, hi, view, false, 0.0, 0.0);
         assert!(one.inp == one.out && one.inp.shift == Vec2::ZERO && one.inp.min == lo && one.inp.max == hi && !one.tall);
-        let two = Layout::of(lo, hi, view, true, 100.0);
+        let two = Layout::of(lo, hi, view, true, 100.0, 0.0);
         assert!(two.split && !two.tall);
         // The origin of each plane is drawn in the middle of its half (of what is left of
         // its half, a gap of 10 pixels being kept between the two), and each shows as
@@ -365,14 +374,38 @@ mod tests {
         }
         assert!(!two.inp.sees(Vec2::new(3.2, 0.0)) && !two.out.sees(Vec2::new(-3.2, 0.0)));
         // an upright window: the plane before the map on top
-        let tall = Layout::of(Vec2::new(-3.0, -6.0), Vec2::new(3.0, 6.0), Vec2::new(390.0, 780.0), true, 0.0);
+        let tall = Layout::of(Vec2::new(-3.0, -6.0), Vec2::new(3.0, 6.0), Vec2::new(390.0, 780.0), true, 0.0, 0.0);
         let gap = 5.0 * 12.0 / 780.0;
         assert!(tall.tall && (tall.inp.at(Vec2::ZERO) - Vec3::new(0.0, 3.0 + gap * 0.5, 0.0)).length() < 1e-5 && (tall.out.at(Vec2::ZERO) - Vec3::new(0.0, -3.0 - gap * 0.5, 0.0)).length() < 1e-5);
         // with the top 130 pixels (2 units) written over, the two planes share what is left below
-        let under = Layout::of(Vec2::new(-3.0, -6.0), Vec2::new(3.0, 6.0), Vec2::new(390.0, 780.0), true, 130.0);
+        let under = Layout::of(Vec2::new(-3.0, -6.0), Vec2::new(3.0, 6.0), Vec2::new(390.0, 780.0), true, 130.0, 0.0);
         assert!((under.inp.at(Vec2::ZERO) - Vec3::new(0.0, 1.5 + gap * 0.5, 0.0)).length() < 1e-5 && (under.out.at(Vec2::ZERO) - Vec3::new(0.0, -3.5 - gap * 0.5, 0.0)).length() < 1e-5);
         assert!((under.inp.at(under.inp.max).y - 4.0).abs() < 1e-5 && (under.out.at(under.out.min).y + 6.0).abs() < 1e-5);
         assert!((under.inp.max.y - under.inp.min.y - (under.out.max.y - under.out.min.y)).abs() < 1e-5);
+    }
+
+    /// A strip of charts down the right side: the planes keep out of it, each with
+    /// its own middle in the middle of what is left for it; an upright window, whose
+    /// planes lie one above the other, has no strip.
+    #[test]
+    fn the_planes_keep_out_of_a_strip_of_charts() {
+        let (lo, hi, view) = (Vec2::new(-6.0, -4.0), Vec2::new(6.0, 4.0), Vec2::new(900.0, 600.0));
+        // 300 pixels of 900: 4 of the 12 units across
+        let one = Layout::of(lo, hi, view, false, 0.0, 300.0);
+        assert!(one.inp == one.out && (one.strip - 300.0).abs() < 1e-6);
+        assert!((one.out.at(Vec2::ZERO) - Vec3::new(-2.0, 0.0, 0.0)).length() < 1e-5);
+        assert!((one.out.at(one.out.max).x - 2.0).abs() < 1e-5 && (one.out.at(one.out.min).x + 6.0).abs() < 1e-5);
+        assert!(one.out.sees(Vec2::new(3.9, 0.0)) && !one.out.sees(Vec2::new(4.1, 0.0)) && one.out.sees(Vec2::new(-3.9, 3.9)));
+        let two = Layout::of(lo, hi, view, true, 0.0, 300.0);
+        let gap = 5.0 * 8.0 / 600.0;
+        assert!((two.inp.at(Vec2::ZERO).x - (-4.0 - gap * 0.5)).abs() < 1e-5 && (two.out.at(Vec2::ZERO).x - (0.0 + gap * 0.5)).abs() < 1e-5);
+        for pane in [two.inp, two.out] {
+            assert!(pane.at(pane.max).x <= 2.0 + 1e-5 && pane.at(pane.min).x >= -6.0 - 1e-5 && (pane.max.x + pane.min.x).abs() < 1e-5);
+        }
+        let tall = Layout::of(Vec2::new(-3.0, -6.0), Vec2::new(3.0, 6.0), Vec2::new(390.0, 780.0), true, 0.0, 300.0);
+        assert!(tall.tall && tall.strip == 0.0 && (tall.inp.at(tall.inp.max).x - 3.0).abs() < 1e-5);
+        // no strip: as before
+        assert_eq!(Layout::of(lo, hi, view, false, 0.0, 0.0).out, Pane { shift: Vec2::ZERO, min: lo, max: hi });
     }
 
     #[test]

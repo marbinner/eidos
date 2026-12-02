@@ -635,22 +635,6 @@ fn fitting<'t>(f: &Frame, texts: &[&'t str], size: f32, room: f32) -> &'t str {
     texts.iter().find(|t| f.text_size(t, size).x <= room).or(texts.last()).copied().unwrap_or("")
 }
 
-/// Room for a chart of up to `want` (logical pixels), narrower on a narrow picture: and
-/// on one too narrow for charts side by side with the picture (a phone), only if no
-/// other chart has been placed.
-pub(super) fn chart_room(f: &Frame, cx: &mut Cx, want: Vec2) -> Option<plot::Rect> {
-    let view = f.view_size();
-    if view.x < 700.0 && cx.charts > 0.0 {
-        return None;
-    }
-    // (`Cx::chart` keeps a chart to the right 55% of the picture, 16 pixels in)
-    let width = want.x.min(view.x * 0.55 - 17.0);
-    if width < 170.0 {
-        return None;
-    }
-    cx.chart(f, Vec2::new(width, want.y))
-}
-
 const CHART_TITLE: [&str; 2] = [r"the eigenvalues $\lambda$, in the complex plane", r"the eigenvalues $\lambda$"];
 const CHART_CIRCLE: [&str; 2] = [r"inside $|\lambda| = 1$: shrinks; outside: stretches", r"inside $|\lambda| = 1$: shrinks"];
 
@@ -663,7 +647,7 @@ fn draw_chart(f: &mut Frame, cx: &mut Cx) {
     if narrow && cx.split {
         return;
     }
-    let Some((min, max)) = chart_room(f, cx, Vec2::new(250.0, if narrow { 206.0 } else { 240.0 })) else { return };
+    let Some((min, max)) = cx.chart(f, "eigenvalues", Vec2::new(250.0, if narrow { 206.0 } else { 240.0 })) else { return };
     hud_panel(f, min, max);
     let rect = (min + Vec2::new(34.0, 50.0), max - Vec2::new(14.0, 40.0));
     let (x, y) = chart_ranges(facts.spectral_radius(), rect.1.x - rect.0.x, rect.1.y - rect.0.y);

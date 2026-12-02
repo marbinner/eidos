@@ -1390,7 +1390,7 @@ pub fn draw(state: &mut State, f: &mut Frame, cx: &mut Cx) {
                 _ => [Bound::Rows, Bound::Columns, Bound::Both][state.discs.min(2)],
             };
             let height = if f.view_size().x < 700.0 { 214.0 } else { 250.0 };
-            let Some(rect) = eigen::chart_room(f, cx, Vec2::new(300.0, height)) else { return };
+            let Some(rect) = cx.chart(f, "where", Vec2::new(300.0, height)) else { return };
             spectrum::draw(f, rect, &Spectrum::of2(&cx.facts), bound, THEOREM, bench::THEOREM_OTHER, EIGEN.mix(pal::WHITE, 0.45));
         }
         Which::CayleyHamilton => cayley(f, cx),

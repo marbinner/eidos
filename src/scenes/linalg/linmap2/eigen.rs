@@ -601,31 +601,6 @@ pub(super) fn fitting<'t>(f: &Frame, texts: &[&'t str], size: f32, room: f32) ->
     texts.iter().find(|t| f.text_size(t, size).x <= room).or(texts.last()).copied().unwrap_or("")
 }
 
-/// Room for a chart of up to `want` (logical pixels), narrower on a narrow picture. On
-/// one too narrow for charts beside the planes (a phone) a chart lies over the plane:
-/// there is room for one, and none when the planes are one above the other, each
-/// half the height. With the planes side by side, charts keep to the lower half.
-pub(super) fn chart_room(f: &Frame, cx: &mut Cx, want: Vec2) -> Option<plot::Rect> {
-    let view = f.view_size();
-    if view.x < 700.0 && (cx.charts > 0.0 || cx.lay.split) {
-        return None;
-    }
-    // (`Cx::chart` keeps a chart to the right 55% of the picture, 16 pixels in)
-    let width = want.x.min(view.x * 0.55 - 17.0);
-    if width < 170.0 {
-        return None;
-    }
-    // (and on a narrow picture the caption along the bottom reaches under it: the
-    // chart stands on a strip kept free above it)
-    let strip = if view.x < 700.0 { 20.0 } else { 0.0 };
-    // Side by side, the plane after the map is half the picture and the charts lie
-    // over it: they keep to the lower half of the picture (two of them, on a desktop).
-    if cx.lay.split && view.y - 16.0 - cx.charts - want.y - strip < view.y * 0.5 {
-        return None;
-    }
-    cx.chart(f, Vec2::new(width, want.y + strip)).map(|(min, max)| (min, max - Vec2::new(0.0, strip)))
-}
-
 /// The chart: trace across, determinant up, the parabola and the line det = 0, the
 /// areas named, and A on it.
 fn draw_chart(state: &mut State, f: &mut Frame, cx: &mut Cx) {
@@ -635,7 +610,7 @@ fn draw_chart(state: &mut State, f: &mut Frame, cx: &mut Cx) {
     }
     // (shorter on a phone, where it lies over the plane)
     let height = if f.view_size().x < 700.0 { 214.0 } else { 246.0 };
-    let Some((min, max)) = chart_room(f, cx, Vec2::new(300.0, height)) else { return };
+    let Some((min, max)) = cx.chart(f, "trdet", Vec2::new(300.0, height)) else { return };
     hud_panel(f, min, max);
     // (while the dot is held the chart keeps the ranges it had: one that grew as the
     // dot was dragged outwards would run away from under the pointer)

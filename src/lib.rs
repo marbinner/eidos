@@ -8,6 +8,7 @@ pub mod gfx;
 pub mod glossary;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod headless;
+pub mod keep;
 pub mod math;
 pub mod primer;
 pub mod scenes;

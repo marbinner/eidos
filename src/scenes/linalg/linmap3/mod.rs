@@ -55,6 +55,20 @@ const UNDO: Color = pal::CYAN;
 
 /// The largest entry dragging may give the matrix (typing allows the same).
 const ENTRY_MAX: f32 = 100.0;
+
+/// The scene's charts: the key each is asked for by, and what the bar of one folded
+/// away says.
+const CHARTS: [(&str, &str); 5] = [
+    ("eigenvalues", r"the eigenvalues $\lambda$"),
+    ("lands", "how long each arrow of length 1 lands"),
+    ("where", "where the eigenvalues can be"),
+    ("poly", r"$\det(A - xI)$ against $x$"),
+    ("shift", r"$\det(A - cB)$ against $c$"),
+];
+
+/// The map the scene opens with: of no special kind, and with three eigenvector lines
+/// (three real eigenvalues, about 1.65, 1.23 and 0.72).
+const OPENING: Mat3 = Mat3::from_cols(Vec3::new(1.2, 0.3, 0.0), Vec3::new(0.4, 1.0, 0.3), Vec3::new(0.2, 0.2, 1.4));
 /// How near (in logical pixels) a dragged tip must come to a special place to be
 /// drawn to it.
 const SNAP_PIXELS: f32 = 8.0;
@@ -506,8 +520,8 @@ pub(super) struct Cx<'a> {
     pub wish: Option<Mat3>,
     room: &'a mut Room,
     asks: Vec<Ask>,
-    /// How much of the picture's right edge, from the bottom up, charts have taken.
-    charts: f32,
+    /// The charts.
+    charts: &'a mut bench::Charts,
     /// How much of the picture's left edge, from the bottom up, plaques have taken.
     feet: f32,
     /// Names are written at all (the visitor may have asked for none).
@@ -536,21 +550,14 @@ impl Cx<'_> {
         }
     }
 
-    /// Room for a chart `size` logical pixels across and down, in the picture's lower
-    /// right corner, above any chart placed before it: its top-left and bottom-right
-    /// corners, or nothing if the picture is too small to spare the room. (Charts are
-    /// drawn in the picture's own pixels, with `crate::scenes::stats::plot`.)
-    #[allow(dead_code)] // (for the layers)
-    pub fn chart(&mut self, f: &Frame, size: Vec2) -> Option<(Vec2, Vec2)> {
-        let view = f.view_size();
-        let max = Vec2::new(view.x - 16.0, view.y - 44.0 - self.charts);
-        let min = max - size;
-        if min.x < view.x * 0.45 || min.y < f.top_inset + 150.0 {
-            return None;
-        }
-        self.charts += size.y + 14.0;
-        self.room.wall(min - Vec2::splat(8.0), max + Vec2::splat(8.0));
-        Some((min, max))
+    /// Room for the chart `key` (one of [`CHARTS`]), of up to `want` logical pixels
+    /// across and down, in the picture's lower right corner, above any placed before
+    /// it: its top-left and bottom-right corners, or nothing, when the chart is folded
+    /// away or the picture cannot spare the room ([`bench::Charts`]). (Charts are drawn
+    /// in the picture's own pixels, with `crate::scenes::stats::plot`.)
+    pub fn chart(&mut self, f: &mut Frame, key: &'static str, want: Vec2) -> Option<(Vec2, Vec2)> {
+        let title = CHARTS.iter().find(|c| c.0 == key).map_or("a chart", |c| c.1);
+        self.charts.room(f, self.room, key, title, want)
     }
 
     /// A plaque at the foot of the picture, on the left, above any placed before it: a
@@ -720,6 +727,8 @@ pub struct LinearMap3 {
     /// Space's units to a logical pixel at the origin, in the last frame (for how
     /// close a dragged tip must come to a special place).
     wpp: f32,
+    /// The charts: where each stands, and which are folded away.
+    charts: bench::Charts,
 }
 
 impl LinearMap3 {
@@ -730,7 +739,7 @@ impl LinearMap3 {
     /// (Nothing here needs the graphics device, so the tests can make one too.)
     fn create() -> Self {
         LinearMap3 {
-            m: Mat3::from_cols(Vec3::new(1.2, 0.3, 0.0), Vec3::new(-0.4, 1.0, 0.3), Vec3::new(0.2, 0.2, 1.4)),
+            m: OPENING,
             v: Vec3::new(1.0, 1.4, 0.8),
             w: Vec3::new(1.6, -0.4, 0.6),
             second: false,
@@ -745,14 +754,14 @@ impl LinearMap3 {
             glide: None,
             show_volume: true,
             show_stretch: false,
-            show_eigen: true,
+            show_eigen: false,
             show_undo: false,
             show_repeat: false,
             show_parts: false,
             show_v: true,
             look: Look::FULL,
             moves: Default::default(),
-            recorded: Mat3::from_cols(Vec3::new(1.2, 0.3, 0.0), Vec3::new(-0.4, 1.0, 0.3), Vec3::new(0.2, 0.2, 1.4)),
+            recorded: OPENING,
             done: Vec::new(),
             undone: Vec::new(),
             split: false,
@@ -765,6 +774,7 @@ impl LinearMap3 {
             shift: shift::State { p: Vec3::new(0.48, 0.6, 0.64), q: Vec3::new(0.8, 0.36, -0.48), ..Default::default() },
             rolls: 0,
             wpp: 0.012,
+            charts: Default::default(),
         }
     }
 
@@ -1015,7 +1025,7 @@ impl LinearMap3 {
             ("repeat", self.show_repeat),
             ("side by side", self.split),
         ];
-        let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show });
+        let clicked = bench::overlay(f, room, &Overlay { sentence: &told, keeps, is, nearest, show: &show }, f.view_size().x);
         if let Some(kind) = clicked.go {
             self.go_to(KINDS3[kind].nearest(facts.m).as_mat3());
         }
@@ -1121,7 +1131,7 @@ impl LinearMap3 {
         if narrow && cx.split {
             return;
         }
-        let Some(rect) = eigen::chart_room(f, cx, Vec2::new(300.0, if narrow { 200.0 } else { 226.0 })) else { return };
+        let Some(rect) = cx.chart(f, "shift", Vec2::new(300.0, if narrow { 200.0 } else { 226.0 })) else { return };
         let (base, b) = (base.as_dmat3(), b.as_dmat3());
         let det = |x: f64| (base - b * x).determinant();
         let flat = shift::roots(&det, -shift::RANGE as f64, shift::RANGE as f64);
@@ -1453,7 +1463,7 @@ impl Scene for LinearMap3 {
         let facts = Facts3::of(self.m.as_dmat3());
         let shown = [self.show_v || self.by_inputs, self.second || self.by_inputs, self.by_inputs];
         let [e1, e2, e3] = [0, 1, 2].map(|k| tint(pal::AXIS[k], &format!("e_{}", k + 1)));
-        if bench::fold(ui, "Take a multiple of a matrix off") {
+        if bench::fold(ui, "Take a multiple of a matrix off", false, if self.shift.on { "on" } else { "" }) {
         bench::option(ui, &mut self.shift.on, shift::OPT_SHIFT);
         if self.shift.on {
             let names: Vec<&str> = shift::SPECIAL3.iter().map(|s| s.0).collect();
@@ -1526,7 +1536,7 @@ impl Scene for LinearMap3 {
 
         // every thing on the picture, each with a switch of its own
         }
-        if bench::fold(ui, "On the picture") {
+        if bench::fold(ui, "On the picture", true, "") {
         bench::fade(ui, &mut self.look.floor_on, &mut self.look.floor, OPT_FLOOR);
         bench::fade(ui, &mut self.show_volume, &mut self.look.solid, OPT_VOLUME);
         if self.show_volume {
@@ -1563,7 +1573,8 @@ impl Scene for LinearMap3 {
         }
 
         }
-        if bench::fold(ui, "Layers") {
+        let layers: Vec<&str> = [(self.show_stretch, "stretch"), (self.show_eigen, "eigenvectors"), (self.show_undo, "undo"), (self.show_parts, "parts")].into_iter().filter_map(|(on, name)| on.then_some(name)).collect();
+        if bench::fold(ui, "Layers", false, &layers.join(", ")) {
         bench::option(ui, &mut self.show_stretch, OPT_STRETCH);
         if self.show_stretch {
             stretch::controls(&mut self.stretch, ui);
@@ -1579,12 +1590,12 @@ impl Scene for LinearMap3 {
         bench::option(ui, &mut self.show_parts, OPT_PARTS);
 
         }
-        if bench::fold(ui, "Theorems") {
+        if bench::fold(ui, "Theorems", false, if self.theorems.which.is_some() { "one shown" } else { "" }) {
         theorems::controls(&mut self.theorems, ui);
 
         // the map taken apart into simpler maps, and put together again a factor at a time
         }
-        if bench::fold(ui, "Take it apart") {
+        if bench::fold(ui, "Take it apart", false, if self.route == Route::Straight { "" } else { "in steps" }) {
         let groups: Vec<(&str, Vec<&str>)> = steps::GROUPS.iter().map(|(heading, routes)| (*heading, routes.iter().map(|r| r.name()).collect())).collect();
         if let Some((g, e)) = bench::dropdown(ui, "routes", self.route.name(), &groups) {
             self.route = steps::GROUPS[g].1[e];
@@ -1639,7 +1650,7 @@ impl Scene for LinearMap3 {
         }
 
         }
-        if bench::fold(ui, "What kind of map it is") {
+        if bench::fold(ui, "What kind of map it is", false, "") {
         ui::note(ui, &words::describe(&facts).text);
         let offs: Vec<f64> = KINDS3.iter().map(|k| k.off(facts.m)).collect();
         let rows: Vec<(&str, &str, bool, f64)> = KINDS3.iter().enumerate().map(|(i, k)| (words::name(*k), words::means(*k), facts.is(*k), offs[i])).collect();
@@ -1648,7 +1659,7 @@ impl Scene for LinearMap3 {
         }
 
         }
-        if bench::fold(ui, "Numbers") {
+        if bench::fold(ui, "Numbers", false, "") {
         ui::readout(ui, r"$\det A$ (volume scale)", format!("${}$", num(facts.det, 3)));
         ui::readout(ui, r"$\tr A$", format!("${}$", num(facts.trace, 3)));
         ui::readout(ui, r"$\rank A$", format!("${}$", facts.rank));
@@ -1725,15 +1736,16 @@ impl Scene for LinearMap3 {
 
         }
         // ----- from here on, reading matter -----
-        if bench::fold(ui, "About this scene") {
+        if bench::fold(ui, "About this scene", false, "") {
         ui::note(ui, &format!(r"A $3 \times 3$ matrix $A$ moves every point of space. Its three columns say where: they are where the arrows ${e1}, {e2}, {e3}$ (one step along each axis) land, and every other point follows, since $(x, y, z) = x e_1 + y e_2 + z e_3$:"));
         ui::equation(ui, &format!(r"A \begin{{bmatrix}} x \\ y \\ z \end{{bmatrix}} = x \, A{e1} + y \, A{e2} + z \, A{e3}"));
         ui::note(ui, "This scene is a bench: set any map you like, and it says what kind of map you have made. The line over the picture says what the map does; the tags under it light up for each kind the map is, and show how far it is from the kinds nearest to it. Click such a tag to go to the nearest map of that kind. Drag the background to turn the view.");
         ui::note(ui, "In the list of kinds, \"away\" is how far the matrix is from the nearest matrix of that kind: the root of the summed squares of the nine differences. \"go\" takes it there.");
 
         }
-        if bench::fold(ui, "What the controls do") {
-        ui::note(ui, "Each control also says what it does when the pointer rests on it. A click on a heading with a small triangle before it folds that part of the panel away, and another brings it back.");
+        if bench::fold(ui, "What the controls do", false, "") {
+        ui::note(ui, bench::ABOUT_FOLDS);
+        ui::term(ui, "Charts:", bench::ABOUT_CHARTS[1]);
         ui::term(ui, "The matrix:", "each column is where one arrow lands: the first is $e_1$, the second $e_2$, the third $e_3$. Drag a number sideways, or click it and type. The buttons under it take the map to the identity and to a random matrix.");
         ui::term(ui, "The two lists:", "the first holds matrices worth knowing, by name: choose one and the map goes to it. The second holds things to do to the matrix as it stands (its transpose, its inverse, its square, and so on): choose one and the map goes to the result. Where there is no result (no inverse of a map that squashes space), nothing happens.");
         ui::term(ui, "Undo and redo:", "back to the map as it was before the last change, and on again.");
@@ -1769,7 +1781,7 @@ impl Scene for LinearMap3 {
         bench::about(ui, &[OPT_FLOOR, OPT_BEFORE]);
 
         }
-        if bench::fold(ui, "Reading the picture") {
+        if bench::fold(ui, "Reading the picture", false, "") {
         let mut key: Vec<(Color, String)> =
             vec![(pal::AXIS[0], format!("$A{e1}, A{e2}, A{e3}$ (red, green, blue arrows): where one step along each axis lands, the columns of $A$; the faint arrows are $e_1$, $e_2$, $e_3$ themselves"))];
         if shown[0] {
@@ -1810,7 +1822,7 @@ impl Scene for LinearMap3 {
         ui::key(ui, &entries);
 
         }
-        if bench::fold(ui, "Words") {
+        if bench::fold(ui, "Words", false, "") {
         ui::term(ui, "Determinant:", "the volume the unit cube lands with, counted negative if space is turned inside out (as a mirror does: a right hand comes out a left hand). Every volume is scaled by it.");
         ui::term(ui, "Rank:", "how many dimensions space keeps: 3, or 2 if it is squashed onto a plane, 1 if onto a line, 0 if onto a single point.");
         ui::term(ui, "A direction $(a, b, c)$:", "the arrow from $0$ to that point, here always of length 1; \"the line along\" it is the line through $0$ and that point.");
@@ -1857,7 +1869,11 @@ impl Scene for LinearMap3 {
             f.caption_px(before, "before: space as it was", 12.0, pal::DIM, Align2::LEFT_TOP);
             f.caption_px(after, "after: where the map sends it", 12.0, pal::DIM, Align2::LEFT_TOP);
         }
-        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: 0.0, feet: 0.0, names: self.look.names };
+        // (the charts are the frame's while it is drawn, and the scene's again after; in
+        // space they stand over the picture's corner, with the caption's line kept free)
+        let mut charts = std::mem::take(&mut self.charts);
+        charts.begin(f, false, false, 44.0);
+        let mut cx = Cx { was, now, split: self.split, a, facts: Facts3::of(a.as_dmat3()), settled, v: self.v, w: self.second.then_some(self.w), wish: None, room: &mut room, asks: Vec::new(), charts: &mut charts, feet: 0.0, names: self.look.names };
         // (the route's buttons before the handles in space: a click on a button is the button's)
         self.draw_steps(f, &mut cx, stage);
         if self.show_volume {
@@ -1890,6 +1906,8 @@ impl Scene for LinearMap3 {
         // (noted once the pointer is let go, wherever it was held: on the picture, or
         // on a slider or a number in the panel)
         self.record(!f.ptr.down && !f.ctx.input(|i| i.pointer.any_down()));
+        charts.finish();
+        self.charts = charts;
         if self.look.names {
             let wire = self.show_volume && self.shape == Shape::Cube && (self.split || self.look.before);
             let said: &[&str] = if wire { &["faint wire cube: the unit cube before the map", "drag the background to turn the view"] } else { &["drag the background to turn the view"] };
@@ -1986,6 +2004,26 @@ mod tests {
                 }
                 None => assert!(a.length() > 7.0 && b.length() > 7.0),
             }
+        }
+    }
+
+    /// The scene opens on the map its list calls the one it opens with: of no special
+    /// kind (the gallery's own test holds it to that), with three eigenvector lines
+    /// (three real eigenvalues, well apart) and no complex pair; and with the
+    /// eigenvector layer off. And the bars of charts folded away are set as they
+    /// should be.
+    #[test]
+    fn the_scene_opens_on_a_plain_map_with_three_eigenvector_lines() {
+        let scene = LinearMap3::create();
+        assert_eq!(gallery::name_of(scene.m.as_dmat3()), Some("the map this scene opens with"));
+        assert!(scene.m == OPENING && scene.recorded == OPENING && !scene.show_eigen && !scene.shift.on);
+        let facts = Facts3::of(OPENING.as_dmat3());
+        assert!(facts.eigen.pair.is_none() && facts.eigen.real.len() == 3 && KINDS3.iter().all(|k| !facts.is(*k)));
+        let mut l: Vec<f64> = facts.eigen.real.iter().map(|r| r.l).collect();
+        l.sort_by(|a, b| b.total_cmp(a));
+        assert!((l[0] - 1.6548).abs() < 1e-3 && (l[1] - 1.2274).abs() < 1e-3 && (l[2] - 0.7179).abs() < 1e-3 && (facts.det - 1.458).abs() < 1e-6, "{l:?}");
+        for (key, title) in CHARTS {
+            assert!(crate::typeset::inspect(title).error.is_none() && crate::headless::mathlint::lint("linmap3", title).is_empty(), "{key}: {title}");
         }
     }
 

@@ -477,7 +477,7 @@ fn on_circle(v1: DVec3, v3: DVec3, degrees: f64) -> DVec3 {
 /// it lands; with σ₂ and the stretch of v, which the curve meets.
 fn draw_chart(f: &mut Frame, cx: &mut Cx, v: [DVec3; 3], order: [usize; 3]) {
     let facts = cx.facts.clone();
-    let Some((min, max)) = super::eigen::chart_room(f, cx, Vec2::new(288.0, 196.0)) else { return };
+    let Some((min, max)) = cx.chart(f, "lands", Vec2::new(288.0, 196.0)) else { return };
     let (place, m) = (|k: usize| (0..3).find(|j| order[*j] == k).unwrap_or(k), facts.m);
     let (v1, v3) = (v[place(0)], v[place(2)]);
     let top = facts.sigma[0].max(1.0) * 1.3;
