@@ -59,7 +59,8 @@ needs its brackets (`sin(x)`, not `sin x`).
   independence; linear maps in 2D and 3D, as benches (drag where the basis arrows land, or
   any two arrows and their landing places, and read off what kind of map that makes: what
   it keeps, what it stretches, which lines stay put, how it is undone; pick a matrix
-  worth knowing from a list, take a multiple of a special matrix off it on a slider,
+  worth knowing from a list, take a multiple of a special matrix or of an outer product
+  ($pp^\top$, $pq^\top$, their arrows dragged on the picture) off it on a slider,
   watch it taken apart a factor at a time ($LU$, $QR$, Cholesky, eigenvectors, Schur,
   columns times rows, ...) and see theorems hold as it is dragged: Gershgorin's circles,
   Cayley-Hamilton and others); one map after
@@ -408,7 +409,7 @@ at a click on its heading (`bench::fold`). Each bench is a directory: `mod.rs` t
 `steps.rs` the factorisations it can be taken apart by (on `src/math/factor.rs`),
 `theorems.rs` the theorems it can show, `gallery.rs` its list of named matrices, and
 the layers `stretch.rs`, `eigen.rs`, `undo.rs`; `linalg/spectrum.rs` (the chart of where
-the eigenvalues can be) and `linalg/shift.rs` (the slider for $A - cB$) are shared by
+the eigenvalues can be) and `linalg/shift.rs` (the slider for $A - cB$, and the outer products it can take off) are shared by
 both.) `src/scenes/neural/fit1d.rs` is a small scene
 to copy the order and tone from.
 

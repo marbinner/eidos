@@ -56,7 +56,7 @@ as does every multiple of it: space is squashed onto the plane of the first two 
 - The white dot is $v$, the arrow $Av$.
 - The line over the picture says what the map does; the tags under it, what it keeps and the kinds it is of or near. Click one to go there.
 - "Show" turns layers on: stretch (purple), eigenvectors (orange), undo (cyan).
-- In the panel: take the map apart a factor at a time ($LU$, $QR$, eigenvectors), take a multiple of $I$ off it, or watch a theorem hold.
+- In the panel: take the map apart factor by factor ($LU$, $QR$, eigenvectors), take a multiple of $I$ or $pp^\top$ off it, or watch a theorem hold.
 
 > Try first pressing "the identity", choosing "lengths" under "While dragging, keep", and dragging an arrow tip: every map you make is a rotation, the dashed orange line its axis.
 

@@ -13,6 +13,7 @@
 
 use super::bench::{self, Overlay, Tag as Chip};
 use super::shift;
+use super::spectrum;
 use super::*;
 use crate::math::maps::{self, Eigen2, Facts2, Kind2, KINDS2};
 use crate::scenes::stats::plot;
@@ -663,19 +664,80 @@ impl LinearMap2 {
         }
     }
 
-    /// The special matrix the slider takes multiples of off the map.
+    /// The matrix the slider takes multiples of off the map.
     fn special(&self) -> Mat2 {
-        let rows = shift::SPECIAL2[self.shift.b.min(shift::SPECIAL2.len() - 1)].1;
+        Self::taken(&self.shift)
+    }
+
+    /// The matrix a slider in that state takes multiples of: one of the special ones,
+    /// or the outer product of its arrows.
+    fn taken(shift: &shift::State) -> Mat2 {
+        if shift.of != shift::Of::Special {
+            return Mat2::from_mat3(shift.outer());
+        }
+        let rows = shift::SPECIAL2[shift.b.min(shift::SPECIAL2.len() - 1)].1;
         Mat2::from_cols(Vec2::new(rows[0][0], rows[1][0]), Vec2::new(rows[0][1], rows[1][1]))
+    }
+
+    /// Change how many are taken off, or the arrows of the outer product that is: the
+    /// matrix changes with it, so that `A`, the matrix at `c = 0`, stays what it was.
+    /// Refused, and nothing changes, if that is a matrix the bench cannot hold.
+    fn retake(&mut self, to: shift::State) -> bool {
+        let wish = self.m + self.special() * self.shift.c - Self::taken(&to) * to.c;
+        let held = wish.is_finite() && wish.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX);
+        if held {
+            (self.m, self.shift) = (wish, to);
+        }
+        held
+    }
+
+    /// An arrow of the outer product (0 for `p`, 1 for `q`) has been dragged to `at`:
+    /// it goes there, or to a special place close by (an axis, an eigenvector line of
+    /// `A`, the other arrow's line and the line across it, length 1).
+    fn drag_arrow(&mut self, which: usize, at: Vec2) {
+        let base = self.m + self.special() * self.shift.c;
+        let mut lines = vec![Vec3::X, Vec3::Y];
+        // (p onto an eigenvector of A; q onto p's line or across it)
+        if which == 0 {
+            match Facts2::of(base.as_dmat2()).eigen {
+                Eigen2::Two { v, .. } => lines.extend(v.map(|d| d.as_vec2().extend(0.0))),
+                Eigen2::One { v, .. } => lines.push(v.as_vec2().extend(0.0)),
+                _ => {}
+            }
+        } else {
+            let p = self.shift.p.truncate();
+            lines.extend([p.extend(0.0), p.perp().extend(0.0)]);
+        }
+        let to = shift::snap(at.extend(0.0), &lines, self.reach());
+        let mut state = self.shift;
+        *(if which == 0 { &mut state.p } else { &mut state.q }) = to;
+        self.retake(state);
+    }
+
+    /// What the panel says of the outer product taken off.
+    fn outer_numbers(&self) -> shift::Outer {
+        let (b, c) = (self.special(), self.shift.c);
+        let base = self.m + b * c;
+        let (facts, now) = (Facts2::of(base.as_dmat2()), Facts2::of(self.m.as_dmat2()));
+        let (p, reads) = (self.shift.p, self.shift.reads());
+        shift::Outer {
+            det: [facts.det, (base - b).as_dmat2().determinant()],
+            trace: now.trace,
+            eigen: [spectrum::Spectrum::of2(&facts).eigen, spectrum::Spectrum::of2(&now).eigen],
+            symmetric: (base.x_axis.y - base.y_axis.x).abs() <= 1e-4 * maps::size(base.as_dmat2()).max(1.0) as f32,
+            along: shift::eigenvalue_along(p, (base * p.truncate()).extend(0.0), maps::size(base.as_dmat2()) as f32),
+            dot: reads.dot(p) as f64,
+            reads_v: self.v_shown().then(|| reads.truncate().dot(self.v) as f64),
+        }
     }
 
     /// Move the animations on by `dt` seconds of scene time.
     fn advance(&mut self, dt: f32) {
-        // (the slider on its way to where a button sent it: that many more taken off)
-        let moved = shift::advance(&mut self.shift, dt);
-        if moved != 0.0 {
-            let to = self.m - self.special() * moved;
-            self.set(to);
+        // (the slider or the arrows on their way to where a button sent them: the
+        // matrix follows, and if it cannot they stop where they are)
+        let mut shift = self.shift;
+        if shift::advance(&mut shift, dt) && !self.retake(shift) {
+            (self.shift.to, self.shift.arrows) = (None, None);
         }
         if self.playing {
             // (a second and a half for each step of the route, and a little to begin with)
@@ -1008,22 +1070,29 @@ impl LinearMap2 {
         }
     }
 
-    /// The slider's chart, and the tracks the arrow tips move along as it is moved.
+    /// The slider's chart, the tracks the arrow tips move along as it is moved, and the
+    /// arrows of an outer product.
     fn draw_shift(&mut self, f: &mut Frame, cx: &mut Cx) {
         if !self.shift.on {
             return;
         }
         let (b, c) = (self.special(), self.shift.c);
         let base = self.m + b * c;
-        // the tracks: the tip of column j is the base's tip less c times B's column j
+        // the tracks: the tip of column j is the base's tip less c times B's column j,
+        // and an input lands at where the base sends it less c times where B does
         if cx.settled {
             let out = cx.lay.out;
-            for (tip, along) in [(base.x_axis, b.x_axis), (base.y_axis, b.y_axis)] {
+            let mut tips = vec![(base.x_axis, b.x_axis), (base.y_axis, b.y_axis)];
+            tips.extend([(self.v, self.v_shown()), (self.w, self.second)].into_iter().filter(|i| i.1).map(|(x, _)| (base * x, b * x)));
+            for (tip, along) in tips {
                 if along.length_squared() > 0.0 {
                     out.through(f, tip, along, 1.1, shift::SHIFT.a(0.55), true);
                     out.dot(f, tip, 5.0, shift::SHIFT.a(0.8));
                 }
             }
+        }
+        if self.shift.of != shift::Of::Special {
+            self.draw_outer(f, cx, base);
         }
         let height = if f.view_size().x < 700.0 { 200.0 } else { 226.0 };
         let Some(rect) = eigen::chart_room(f, cx, Vec2::new(300.0, height)) else { return };
@@ -1031,14 +1100,62 @@ impl LinearMap2 {
         let det = |x: f64| (base - b * x).determinant();
         let flat = shift::roots(&det, -shift::RANGE as f64, shift::RANGE as f64);
         // (the dot can be dragged while the picture shows the map itself)
-        let handle = (cx.settled && self.shift.to.is_none()).then_some(63);
-        if let Some(to) = shift::chart(f, rect, &det, c as f64, &flat, self.shift.b == 0, handle) {
-            let to = to as f32;
-            let wish = self.m - self.special() * (to - c);
-            if wish.is_finite() && wish.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
-                (self.shift.c, cx.wish) = (to, Some(wish));
+        let handle = (cx.settled && !self.shift.moving()).then_some(63);
+        if let Some(to) = shift::chart(f, rect, &det, c as f64, &flat, &self.shift.titles(), handle) {
+            self.retake(shift::State { c: to as f32, ..self.shift });
+        }
+    }
+
+    /// The arrows of an outer product taken off: `p`, along which what lands is moved,
+    /// on the plane after the map; the arrow that reads the input (`q`, or `p` again)
+    /// on the plane before it, with the inputs it reads as 0; and where those land,
+    /// which is the same for every `c`. `base` is the matrix at `c = 0`.
+    fn draw_outer(&mut self, f: &mut Frame, cx: &mut Cx, base: Mat2) {
+        let (inp, out, split) = (cx.lay.inp, cx.lay.out, cx.lay.split);
+        let pair = self.shift.of == shift::Of::Pair;
+        let (p, reads) = (self.shift.p.truncate(), self.shift.reads().truncate());
+        let (lime, pale) = (shift::SHIFT, shift::READS);
+        let across = reads.perp();
+        if reads.length_squared() > 1e-8 {
+            if split || self.look.before {
+                inp.through(f, Vec2::ZERO, across, 1.1, pale.a(0.6), true);
+            }
+            let kept = base * across;
+            if cx.settled && kept.length_squared() > 1e-8 {
+                out.through(f, Vec2::ZERO, kept, 1.3, pale.a(0.75), false);
+                // (named where it leaves the middle of the picture, on the side away from p)
+                let far = kept.normalize() * (2.2 * if kept.dot(p) > 0.0 { -1.0 } else { 1.0 });
+                cx.name(Plane::Out, "kept", far, "the same for every $c$", 12.0, pale, far.perp());
             }
         }
+        let live = cx.settled && !self.shift.moving();
+        // the arrow that reads, on the plane before the map: q, or (on a plane of its
+        // own) p a second time
+        if pair || split {
+            let name = if pair { "$q$" } else { "$p$" };
+            inp.arrow(f, Vec2::ZERO, reads, 2.4, pale);
+            cx.busy(f, Plane::In, Vec2::ZERO, reads);
+            let mut at = reads;
+            if live {
+                if inp.drag(f, 65, &mut at, pale) {
+                    self.drag_arrow(pair as usize, at);
+                }
+            } else {
+                inp.dot(f, at, 7.0, pale);
+            }
+            cx.name(Plane::In, "reads", reads, name, 15.0, pale, reads);
+        }
+        out.arrow(f, Vec2::ZERO, p, 2.8, lime);
+        cx.busy(f, Plane::Out, Vec2::ZERO, p);
+        let mut at = p;
+        if live {
+            if out.drag(f, 64, &mut at, lime) {
+                self.drag_arrow(0, at);
+            }
+        } else {
+            out.dot(f, at, 7.0, lime);
+        }
+        cx.name(Plane::Out, "outer", p, "$p$", 15.0, lime, p);
     }
 
     /// The shape before the map and after it, and the area it has then.
@@ -1200,7 +1317,7 @@ impl Scene for LinearMap2 {
     }
 
     fn animated(&self) -> bool {
-        self.playing || self.glide.is_some() || self.shift.to.is_some()
+        self.playing || self.glide.is_some() || self.shift.moving()
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
@@ -1297,22 +1414,36 @@ impl Scene for LinearMap2 {
         bench::option(ui, &mut self.shift.on, shift::OPT_SHIFT);
         if self.shift.on {
             let names: Vec<&str> = shift::SPECIAL2.iter().map(|s| s.0).collect();
-            let chosen = shift::SPECIAL2[self.shift.b.min(shift::SPECIAL2.len() - 1)].0;
-            if let Some((_, k)) = bench::dropdown(ui, "special", chosen, &[("the matrix taken off", names)]) {
+            let outers: Vec<&str> = shift::OUTERS.iter().map(|o| o.0).collect();
+            let chosen = match self.shift.of {
+                shift::Of::Special => shift::SPECIAL2[self.shift.b.min(shift::SPECIAL2.len() - 1)].0,
+                of => shift::OUTERS.iter().find(|o| o.1 == of).map_or("", |o| o.0),
+            };
+            if let Some((g, k)) = bench::dropdown(ui, "special", chosen, &[("an outer product: drag its arrows", outers), ("a special matrix", names)]) {
                 // (from here: the matrix as it stands is the one at c = 0)
-                self.shift = shift::State { on: true, b: k, c: 0.0, to: None };
+                let (of, b) = if g == 1 { (shift::Of::Special, k) } else { (shift::OUTERS[k].1, self.shift.b) };
+                self.shift = shift::State { on: true, of, b, c: 0.0, to: None, arrows: None, ..self.shift };
             }
-            let b = self.special();
-            let before = self.shift.c;
-            ui::slider(ui, "$c$", &mut self.shift.c, -shift::RANGE..=shift::RANGE);
-            if self.shift.c != before {
-                (self.shift.to, self.glide) = (None, None);
-                let to = self.m - b * (self.shift.c - before);
-                self.set(to);
+            let outer = self.shift.of != shift::Of::Special;
+            if outer {
+                if let Some((p, q)) = shift::arrows_edit(&self.shift, ui, 2) {
+                    self.glide = None;
+                    self.retake(shift::State { p, q, arrows: None, ..self.shift });
+                }
+            }
+            let mut c = self.shift.c;
+            ui::slider(ui, "$c$", &mut c, -shift::RANGE..=shift::RANGE);
+            if c != self.shift.c {
+                self.glide = None;
+                self.retake(shift::State { c, to: None, ..self.shift });
             }
             // A, the matrix at c = 0, and where A − cB is flat
+            let b = self.special();
             let base = (self.m + b * self.shift.c).as_dmat2();
             ui::equation(ui, &format!("A = {}", bmatrix(&[[base.x_axis.x, base.y_axis.x], [base.x_axis.y, base.y_axis.y]], 2)));
+            if outer {
+                ui::equation(ui, &format!("{} = {}", self.shift.tex(), bmatrix(&[[b.x_axis.x as f64, b.y_axis.x as f64], [b.x_axis.y as f64, b.y_axis.y as f64]], 2)));
+            }
             let flat = shift::roots(&|x| (base - b.as_dmat2() * x).determinant(), -shift::RANGE as f64, shift::RANGE as f64);
             let mut labels = vec!["back to $c = 0$".to_string(), "call this $c = 0$".to_string()];
             labels.extend(flat.iter().take(3).map(|r| format!("flat at $c = {}$", num(*r, 2))));
@@ -1326,6 +1457,30 @@ impl Scene for LinearMap2 {
                     }
                 }
                 None => {}
+            }
+            if outer {
+                // the arrows made 1 long, and p laid along an eigenvector of A
+                let lines: Vec<(f64, DVec2)> = match Facts2::of(base).eigen {
+                    Eigen2::Two { l, v } => vec![(l[0], v[0]), (l[1], v[1])],
+                    Eigen2::One { l, v } => vec![(l, v)],
+                    _ => Vec::new(),
+                };
+                let mut labels = vec![if self.shift.of == shift::Of::Pair { "make $p$ and $q$ 1 long".to_string() } else { "make $p$ 1 long".to_string() }];
+                labels.extend(lines.iter().map(|(l, _)| format!(r"$p$ onto the eigenvector for $\lambda = {}$", num(*l, 2))));
+                let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let (p, q) = (self.shift.p, self.shift.q);
+                match ui::buttons(ui, &labels) {
+                    Some(0) => self.shift.send_arrows(p.try_normalize().unwrap_or(p), q.try_normalize().unwrap_or(q)),
+                    Some(k) => {
+                        if let Some((_, v)) = lines.get(k - 1) {
+                            // (the way p points already, of the two ways along the line)
+                            let v = v.as_vec2().extend(0.0);
+                            self.shift.send_arrows(if v.dot(p) < 0.0 { -v } else { v }, q);
+                        }
+                    }
+                    None => {}
+                }
+                shift::numbers(&self.shift, &self.outer_numbers(), ui);
             }
         }
 
@@ -1557,6 +1712,10 @@ impl Scene for LinearMap2 {
         ui::term(ui, "The slider's buttons:", "\"back to $c = 0$\" puts back all that was taken off; \"call this $c = 0$\" keeps the matrix as it stands and starts counting from it; and there is a button for each place where the map goes flat.");
         ui::term(ui, "Of the identity:", shift::OF_IDENTITY);
         ui::term(ui, "Of any other matrix:", shift::OF_ANOTHER);
+        ui::term(ui, "Of an outer product:", shift::OF_OUTER);
+        ui::term(ui, "An outer product and the eigenvalues:", shift::OF_OUTER_EIGEN);
+        ui::term(ui, "An outer product off the identity:", shift::OF_OUTER_IDENTITY);
+        ui::note(ui, shift::ARROW_BUTTONS);
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own, and the two grids a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
         bench::about(ui, &[OPT_PAPER, OPT_GRID, OPT_BEFORE]);
 
@@ -1589,7 +1748,15 @@ impl Scene for LinearMap2 {
         }
         key.extend(theorems::key(&self.theorems));
         if self.shift.on {
-            key.push((shift::SHIFT, "lime: the determinant of $A - cB$ on the chart, and dashed, the tracks the arrow tips move along as $c$ changes".to_string()));
+            key.push((shift::SHIFT, shift::KEY_TRACKS.to_string()));
+            if self.shift.of != shift::Of::Special {
+                let pair = self.shift.of == shift::Of::Pair;
+                key.push((shift::SHIFT, shift::KEY_P.to_string()));
+                if pair {
+                    key.push((shift::READS, shift::KEY_Q.to_string()));
+                }
+                key.push((shift::READS, shift::KEY_KEPT[pair as usize].to_string()));
+            }
         }
         let entries: Vec<(Color, &str)> = key.iter().map(|(c, t)| (*c, t.as_str())).collect();
         ui::key(ui, &entries);
@@ -1924,6 +2091,77 @@ mod tests {
         let before = (scene.m, scene.v);
         scene.drag_input(0, scene.w * 0.7);
         assert_eq!((scene.m, scene.v), before);
+    }
+
+    /// However the slider is moved (to another `c`, an arrow of an outer product
+    /// dragged, both sent somewhere by a button), the matrix at `c = 0` stays what it
+    /// was, and the panel's numbers are those of the matrices. What the bench cannot
+    /// hold is refused whole.
+    #[test]
+    fn the_matrix_at_c_0_stays_while_the_slider_and_the_arrows_move() {
+        let mut rng = Rng::new(31);
+        let ofs = [shift::Of::Special, shift::Of::Square, shift::Of::Pair];
+        for round in 0..300 {
+            let mut scene = LinearMap2::create();
+            scene.m = random(&mut rng);
+            scene.shift = shift::State { on: true, of: ofs[round % 3], b: round % shift::SPECIAL2.len(), ..scene.shift };
+            let base = scene.m.as_dmat2();
+            let held = |scene: &LinearMap2| apart((scene.m + scene.special() * scene.shift.c).as_dmat2(), base) < 2e-4;
+            assert!(scene.retake(shift::State { c: rng.range(-4.0, 4.0), ..scene.shift }) && held(&scene));
+            let before = scene.shift;
+            scene.drag_arrow(round % 2, Vec2::new(rng.normal(), rng.normal()) * 1.5);
+            assert!(held(&scene) && scene.shift.c == before.c && (scene.shift.p != before.p || scene.shift.q != before.q));
+            assert!(scene.shift.p.z == 0.0 && scene.shift.q.z == 0.0 && scene.shift.p.length() <= shift::ARROW_MAX + 1e-5);
+            scene.shift.send(rng.range(-4.0, 4.0));
+            scene.shift.send_arrows(Vec3::new(rng.normal(), rng.normal(), 0.0), Vec3::new(rng.normal(), rng.normal(), 0.0));
+            let mut frames = 0;
+            while scene.shift.moving() {
+                scene.advance(1.0 / 60.0);
+                assert!(held(&scene), "{round} {frames}");
+                frames += 1;
+                assert!(frames < 100);
+            }
+            if scene.shift.of != shift::Of::Special {
+                // the panel's numbers: the determinant's line passes through the
+                // bench's own, the trace is its own, and the arrows' product is theirs
+                let (o, c) = (scene.outer_numbers(), scene.shift.c as f64);
+                let m = scene.m.as_dmat2();
+                assert!((o.det[0] + c * (o.det[1] - o.det[0]) - m.determinant()).abs() < 1e-3 * (1.0 + m.determinant().abs()), "{round}");
+                assert!((o.trace - (m.x_axis.x + m.y_axis.y)).abs() < 1e-9 && (o.dot - scene.shift.reads().dot(scene.shift.p) as f64).abs() < 1e-9);
+                assert!((o.trace - (base.x_axis.x + base.y_axis.y - c * o.dot)).abs() < 1e-3);
+                assert_eq!(o.reads_v.is_some(), scene.v_shown());
+                assert!(apart(scene.special().as_dmat2(), DMat2::from_cols(scene.shift.p.truncate().as_dvec2() * scene.shift.reads().x as f64, scene.shift.p.truncate().as_dvec2() * scene.shift.reads().y as f64)) < 1e-5);
+            }
+        }
+        // p dragged close to an eigenvector line of A goes onto it, and the panel says so
+        let mut scene = LinearMap2::create();
+        scene.m = Mat2::from_cols(Vec2::new(2.0, 1.0), Vec2::new(1.0, 2.0));
+        scene.shift = shift::State { on: true, of: shift::Of::Square, ..scene.shift };
+        assert!(scene.retake(shift::State { c: 0.7, ..scene.shift }));
+        let before = (scene.m + scene.special() * 0.7).as_dmat2();
+        assert!(apart(before, rows(2.0, 1.0, 1.0, 2.0)) < 1e-6);
+        scene.drag_arrow(0, Vec2::new(0.72, 0.69));
+        let unit = Vec2::splat(0.5f32.sqrt());
+        assert!(scene.shift.p.truncate().distance(unit) < 1e-5, "{}", scene.shift.p);
+        let o = scene.outer_numbers();
+        assert!(o.symmetric && o.along.is_some_and(|l| (l - 3.0).abs() < 1e-4), "{o:?}");
+        assert!(apart((scene.m + scene.special() * 0.7).as_dmat2(), before) < 1e-5);
+        // (that eigenvalue is down by c |p|², the other where it was)
+        let eigen = &o.eigen[1];
+        assert!((eigen[0].0 - 2.3).abs() < 1e-4 && (eigen[1].0 - 1.0).abs() < 1e-4, "{eigen:?}");
+        // a matrix the bench cannot hold: nothing changes
+        scene.m = Mat2::from_cols(Vec2::new(99.0, 0.0), Vec2::new(0.0, 1.0));
+        scene.shift = shift::State { on: true, ..Default::default() };
+        let before = (scene.m, scene.shift);
+        assert!(!scene.retake(shift::State { c: -3.0, ..scene.shift }));
+        assert_eq!((scene.m, scene.shift), before);
+        // (and on its way to one, the slider stops where the bench still can)
+        scene.shift.send(-3.0);
+        for _ in 0..60 {
+            scene.advance(1.0 / 60.0);
+        }
+        assert!(!scene.shift.moving() && scene.shift.c < 0.0 && scene.shift.c > -1.01 && scene.m.x_axis.x <= ENTRY_MAX, "{:?}", scene.shift);
+        assert!(apart((scene.m + scene.special() * scene.shift.c).as_dmat2(), before.0.as_dmat2()) < 1e-4);
     }
 
     /// The shapes have the areas the panel gives them, and the letter's boxes are the letter.
