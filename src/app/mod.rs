@@ -211,6 +211,26 @@ impl App {
         (self.gfx.drawn, self.gfx.reused)
     }
 
+    /// What a link to the picture as it is now says after the `#`: the scene's name,
+    /// and after a `?` the state the scene is in, if it is not as it opens.
+    pub fn link(&self) -> String {
+        match self.scene.link() {
+            Some(state) if !state.is_empty() => format!("{}?{state}", self.current_id()),
+            _ => self.current_id().to_string(),
+        }
+    }
+
+    /// Open what a link names: the scene, and the state the link carries for it, if
+    /// any. False if there is no such scene.
+    pub fn open_link(&mut self, link: &str) -> bool {
+        let (id, state) = link.split_once('?').unwrap_or((link, ""));
+        let found = self.select(id);
+        if found && !state.is_empty() {
+            self.scene.open_link(state);
+        }
+        found
+    }
+
     pub fn scene_ids(&self) -> Vec<&'static str> {
         self.defs.iter().map(|d| d.id).collect()
     }

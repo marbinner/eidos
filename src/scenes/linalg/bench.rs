@@ -329,7 +329,7 @@ pub fn matrix_edit<const N: usize>(ui: &mut egui::Ui, a: &mut [[f32; N]; N], col
                 let response = ui
                     .scope(|ui| {
                         ui.visuals_mut().override_text_color = Some(colors[j].mix(pal::WHITE, 0.2).egui());
-                        ui.add(egui::DragValue::new(v).speed(0.01).fixed_decimals(2).range(-max..=max))
+                        ui.add(egui::DragValue::new(v).speed(0.01).fixed_decimals(2).range(-max..=max).custom_parser(typed_number))
                     })
                     .inner;
                 changed |= response.changed();
@@ -341,6 +341,94 @@ pub fn matrix_edit<const N: usize>(ui: &mut egui::Ui, a: &mut [[f32; N]; N], col
         }
     });
     (changed, over)
+}
+
+/// A number as a visitor types it: plain, or as arithmetic with the usual functions
+/// and constants ("1/3", "sqrt(2)/2", "cos(pi/6)"), an angle in degrees marked as one
+/// ("cos(30°)"). Nothing, for what is not a finite number.
+pub fn typed_number(text: &str) -> Option<f64> {
+    let text = text.trim().replace('−', "-").replace('×', "*").replace('°', "*(pi/180)");
+    if text.is_empty() {
+        return None;
+    }
+    let value = Expr::parse(&text, &[]).ok()?.eval(&[]);
+    value.is_finite().then_some(value as f64)
+}
+
+/// The pieces of `text` between the `cuts` that lie outside every pair of brackets,
+/// trimmed, the empty ones left out.
+fn pieces(text: &str, cuts: impl Fn(char) -> bool) -> Vec<&str> {
+    let (mut depth, mut from, mut out) = (0i32, 0usize, Vec::new());
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            c if depth <= 0 && cuts(c) => {
+                out.push(text[from..at].trim());
+                from = at + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    out.push(text[from..].trim());
+    out.retain(|piece| !piece.is_empty());
+    out
+}
+
+/// An `n` by `n` matrix as a visitor types or pastes it, row by row: "1 2; 3 4",
+/// "1, 2, 3, 4", "[[1, 2], [3, 4]]", rows on lines of their own, or the body of a
+/// matrix in LaTeX ("1 & 2 \\ 3 & 4"); each entry a number as [`typed_number`] reads
+/// it. The entries row by row, or what is wrong with the text.
+pub fn typed_matrix(text: &str, n: usize) -> Result<Vec<f32>, String> {
+    // (rows and entries are both ends of an entry; square brackets only group)
+    let plain = text.replace("\\\\", ";").replace(['[', ']', '{', '}'], " ").replace(['&', '\n', '\r', '\t'], ";");
+    /// (The numbers, or the first piece that is not one.)
+    fn entries<'t>(parts: &[&'t str]) -> Result<Vec<f32>, &'t str> {
+        parts.iter().map(|part| typed_number(part).map(|v| v as f32).ok_or(*part)).collect()
+    }
+    // entries marked off by commas and semicolons; or, failing that, by spaces too
+    // (so that "1 - 2" between commas is one number, and "1 -2; 3 4" is four)
+    let marked = pieces(&plain, |c| c == ',' || c == ';');
+    if marked.is_empty() {
+        return Err(format!("Type the {} numbers, row by row.", n * n));
+    }
+    if marked.len() == n * n {
+        if let Ok(numbers) = entries(&marked) {
+            return Ok(numbers);
+        }
+    }
+    let spaced: Vec<&str> = marked.iter().flat_map(|part| pieces(part, char::is_whitespace)).collect();
+    match entries(&spaced) {
+        Ok(numbers) if numbers.len() == n * n => Ok(numbers),
+        Ok(numbers) => Err(format!("That is {} numbers: a matrix of {n} rows and {n} columns has {}.", numbers.len(), n * n)),
+        Err(part) => Err(format!("\"{part}\" is not a number I can read.")),
+    }
+}
+
+/// A line to type or paste a whole matrix into, under the panel's matrix: `text` is
+/// what is in it, `wrong` what was wrong with it when it was last entered (shown
+/// under it until it is typed in again). On Enter, says the matrix typed, row by row.
+pub fn matrix_line(ui: &mut egui::Ui, text: &mut String, wrong: &mut Option<String>, n: usize) -> Option<Vec<f32>> {
+    let hint = if n == 2 { "or type it: 1 2; 3 4" } else { "or type it: 1 0 0; 0 1 0; 0 0 1" };
+    let line = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(ui.available_width().min(250.0)).font(egui::FontId::proportional(12.5)));
+    let line = ui::hover(line, "The whole matrix at once, row by row: numbers apart by spaces or commas, rows by semicolons. A number may be arithmetic: $1/3$, sqrt(2)/2, cos(30°). So may any single entry above. Enter takes it.");
+    if line.changed() {
+        *wrong = None;
+    }
+    let mut typed = None;
+    if line.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        match typed_matrix(text, n) {
+            Ok(numbers) => {
+                typed = Some(numbers);
+                text.clear();
+            }
+            Err(why) => *wrong = Some(why),
+        }
+    }
+    if let Some(why) = wrong {
+        ui::note(ui, why);
+    }
+    typed
 }
 
 /// A read-out that says whether the pointer rests on it: for one the picture answers.
@@ -577,6 +665,86 @@ pub const ABOUT_CHARTS: [&str; 2] = [
 /// What the foot of a bench's panel says of how the picture answers the pointer.
 pub const ABOUT_POINTING: &str = "the picture answers what the pointer rests on. On an entry of the matrix in the panel: the arrow it belongs to, and that coordinate of its tip. On a tag of a kind the map is not of, or on that kind's row in the list: where the basis arrows would land under the nearest map of the kind (a click goes there). On a \"show\" button that is off: a look at that layer for as long as the pointer rests there. On the sentence: the stretch it speaks of. On the determinant: the shape. On an input's numbers: the input, where it lands, and the turn between them.";
 
+// ----- a handle moved by the keyboard -------------------------------------------------------
+
+/// The arrow keys pressed in this frame, as a step across and a step up (each −1, 0
+/// or 1), and how long a step is: a tenth, or a hundredth with Shift held. Nothing
+/// while something in the interface has the keyboard (a number being typed, a button
+/// that was clicked), or while Ctrl, Alt or Cmd is held (those are the browser's).
+pub fn arrow_keys(f: &Frame) -> Option<(Vec2, f32)> {
+    if f.ctx.egui_wants_keyboard_input() || f.ctx.memory(|m| m.focused().is_some()) {
+        return None;
+    }
+    let (dir, step) = f.ctx.input(|i| {
+        if i.modifiers.ctrl || i.modifiers.alt || i.modifiers.command {
+            return (Vec2::ZERO, 0.1);
+        }
+        let key = |k: egui::Key| i.key_pressed(k) as i32 as f32;
+        let dir = Vec2::new(key(egui::Key::ArrowRight) - key(egui::Key::ArrowLeft), key(egui::Key::ArrowUp) - key(egui::Key::ArrowDown));
+        (dir, if i.modifiers.shift { 0.01 } else { 0.1 })
+    });
+    (dir != Vec2::ZERO).then_some((dir, step))
+}
+
+/// A coordinate a step on (`by` is the step, with its sign), at a whole number of
+/// steps: so that a handle moved by the keys comes to stand on round numbers.
+pub fn stepped(x: f32, by: f32) -> f32 {
+    if by == 0.0 || !by.is_finite() {
+        return x;
+    }
+    let step = by.abs() as f64;
+    // (first to the grid, then a step on if that did not already move it the right way)
+    let on_grid = (x as f64 / step).round() * step;
+    let moved = if (on_grid - x as f64) * by as f64 > step * 1e-3 { on_grid } else { on_grid + by as f64 };
+    ((moved / step).round() * step) as f32
+}
+
+/// A ring round the point `at` of the picture (logical pixels): the mark of the
+/// handle the keyboard moves.
+pub fn ring(f: &mut Frame, at: Vec2, radius: f32, color: Color) {
+    let round: Vec<Vec2> = (0..=28).map(|k| at + Vec2::from_angle(std::f32::consts::TAU * k as f32 / 28.0) * radius).collect();
+    plot::path_of(f, plot::BUTTONS, &round, 1.4, color);
+}
+
+/// What the foot of a bench's panel says of the keyboard (in the plane; in space).
+pub const ABOUT_KEYS: [&str; 2] = [
+    "the handle last taken hold of (a basis arrow's tip, an input, an arrow of an outer product) wears a ring, and the arrow keys move it: a tenth a press, a hundredth with Shift held, to round numbers. Click on the picture first if a button or a number in the panel was the last thing used.",
+    "the handle last taken hold of (a basis arrow's tip, an input, an arrow of an outer product) wears a ring and three short grips along the axes. Drag a grip's dot to move the handle along that axis alone. The keys X, Y and Z choose an axis, and the arrow keys move the handle along it: a tenth a press, a hundredth with Shift held, to round numbers. Click on the picture first if a button or a number in the panel was the last thing used.",
+];
+
+// ----- a bench's state in a link ------------------------------------------------------------
+
+/// A number as a link carries it: to four decimals at most, with no noughts on its end.
+pub fn link_number(x: f32) -> String {
+    let text = format!("{x:.4}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text.is_empty() || text == "-0" {
+        "0".to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// Several, with commas between.
+pub fn link_numbers(xs: &[f32]) -> String {
+    xs.iter().map(|x| link_number(*x)).collect::<Vec<_>>().join(",")
+}
+
+/// The numbers of a value in a link: exactly `n` of them, each finite and no further
+/// from 0 than `max`. Nothing otherwise: a link is typed and mistyped by hand too.
+pub fn linked_numbers(value: &str, n: usize, max: f32) -> Option<Vec<f32>> {
+    let numbers: Vec<f32> = value.split(',').map(|part| part.trim().parse::<f32>().ok().filter(|x| x.is_finite() && x.abs() <= max)).collect::<Option<_>>()?;
+    (numbers.len() == n).then_some(numbers)
+}
+
+/// The parts of the state in a link, each a name and a value: `m=1,0,0,1&on=ga`.
+pub fn link_parts(state: &str) -> impl Iterator<Item = (&str, &str)> {
+    state.split('&').filter_map(|part| part.split_once('='))
+}
+
+/// What the foot of a bench's panel says of the page's address.
+pub const ABOUT_LINK: &str = "the address of the page holds the map and what is switched on, a moment after either changes: copy it to come back to this very picture, or to send it to someone.";
+
 // ----- charts on the picture ----------------------------------------------------------------
 
 /// How wide the strip of charts beside the plane is (logical pixels), how much of
@@ -806,6 +974,106 @@ pub fn knob(f: &mut Frame, id: u32, at: Vec2, color: Color) -> Option<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A key's step takes a coordinate to the next round number that way: from a
+    /// round number a whole step, from between two of them to the nearer one ahead.
+    #[test]
+    fn a_step_of_the_keys_lands_on_round_numbers() {
+        let near = |x: f32, by: f32, want: f32| assert!((stepped(x, by) - want).abs() < 1e-5, "{x} by {by}: {}", stepped(x, by));
+        near(1.2, 0.1, 1.3);
+        near(1.2, -0.1, 1.1);
+        near(1.23, 0.1, 1.3);
+        near(1.23, -0.1, 1.2);
+        near(1.27, 0.1, 1.3);
+        near(1.27, -0.1, 1.2);
+        near(-0.5, 0.1, -0.4);
+        near(-0.5, -0.1, -0.6);
+        near(0.0, -0.1, -0.1);
+        near(0.3, 0.01, 0.31);
+        near(0.304, 0.01, 0.31);
+        near(0.304, -0.01, 0.3);
+        near(2.0, 0.0, 2.0);
+        // many steps one way and as many back: where it began
+        let mut x = 0.7f32;
+        for _ in 0..25 {
+            x = stepped(x, 0.1);
+        }
+        near(x, 0.0, 3.2);
+        for _ in 0..25 {
+            x = stepped(x, -0.1);
+        }
+        near(x, 0.0, 0.7);
+    }
+
+    /// Numbers go into a link short and come out of it as they went in (to four
+    /// decimals); what is not as many finite numbers as asked for, within the
+    /// bounds, is not read at all.
+    #[test]
+    fn numbers_go_into_a_link_and_come_out() {
+        for (x, text) in [
+            (1.2f32, "1.2"),
+            (0.0, "0"),
+            (-0.0, "0"),
+            (-0.00001, "0"),
+            (3.0, "3"),
+            (-0.5, "-0.5"),
+            (1.0 / 3.0, "0.3333"),
+            (100.0, "100"),
+            (-12.345_68, "-12.3457"),
+        ] {
+            assert_eq!(link_number(x), text);
+            assert!((linked_numbers(text, 1, 100.0).unwrap()[0] - x).abs() < 6e-5);
+        }
+        assert_eq!(link_numbers(&[1.5, -0.25, 0.0]), "1.5,-0.25,0");
+        assert_eq!(linked_numbers("1.5,-0.25,0", 3, 100.0), Some(vec![1.5, -0.25, 0.0]));
+        for bad in ["1.5,-0.25", "1,2,3,4", "1,two,3", "1,,3", "1,2,inf", "1,2,NaN", "1,2,101", ""] {
+            assert!(linked_numbers(bad, 3, 100.0).is_none(), "{bad}");
+        }
+        let parts: Vec<(&str, &str)> = link_parts("m=1,0,0,1&on=ga&&junk&c=0.5").collect();
+        assert_eq!(parts, [("m", "1,0,0,1"), ("on", "ga"), ("c", "0.5")]);
+    }
+
+    /// Numbers and matrices as a visitor types them.
+    #[test]
+    fn numbers_and_matrices_are_read_as_typed() {
+        let near = |text: &str, value: f64| assert!(typed_number(text).is_some_and(|v| (v - value).abs() < 1e-6), "{text}: {:?}", typed_number(text));
+        near("1.5", 1.5);
+        near(" -0.25 ", -0.25);
+        near("−2", -2.0);
+        near("1/3", 1.0 / 3.0);
+        near("sqrt(2)/2", std::f64::consts::FRAC_1_SQRT_2);
+        near("cos(pi/6)", (std::f64::consts::PI / 6.0).cos());
+        near("cos(30°)", (std::f64::consts::PI / 6.0).cos());
+        near("2^0.5", std::f64::consts::SQRT_2);
+        near("2×3", 6.0);
+        for bad in ["", "  ", "one", "1/0", "sqrt(-1)", "2 +", "x"] {
+            assert!(typed_number(bad).is_none(), "{bad}");
+        }
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        let same = |text: &str, n: usize, want: &[f32]| {
+            let got = typed_matrix(text, n).unwrap_or_else(|why| panic!("{text}: {why}"));
+            assert!(got.len() == want.len() && got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{text}: {got:?}");
+        };
+        for text in ["1 2; 3 4", "1, 2, 3, 4", "[[1, 2], [3, 4]]", "1 2\n3 4", "1 & 2 \\\\ 3 & 4", " 1  2 ;3 4 ; ", "[1 2; 3 4]", "1\t2\n3\t4"] {
+            same(text, 2, &[1.0, 2.0, 3.0, 4.0]);
+        }
+        same("cos(45°), -sin(45°); sin(45°), cos(45°)", 2, &[h, -h, h, h]);
+        // between commas an entry may have spaces in it; with none, a space ends an entry
+        same("1 - 2, 3, 4, 5 * 2", 2, &[-1.0, 3.0, 4.0, 10.0]);
+        same("1 -2; 3 4", 2, &[1.0, -2.0, 3.0, 4.0]);
+        same("max(1, 2) 0; 0 1", 2, &[2.0, 0.0, 0.0, 1.0]);
+        same("1 0 0; 0 1/2 0; 0 0 sqrt(4)", 3, &[1.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 2.0]);
+        // what is wrong is said, in words that are set as they should be
+        for (text, n, says) in [
+            ("1 2 3", 2, "That is 3 numbers"),
+            ("1 2; 3 four", 2, "\"four\" is not a number"),
+            ("", 2, "Type the 4 numbers"),
+            ("1 2; 3 4", 3, "That is 4 numbers"),
+        ] {
+            let why = typed_matrix(text, n).unwrap_err();
+            assert!(why.starts_with(says) && crate::typeset::inspect(&why).error.is_none(), "{text}: {why}");
+        }
+    }
 
     /// The picture answers what the pointer has rested on for a moment, not what it
     /// passes over; starts counting afresh when the pointer moves to something else;

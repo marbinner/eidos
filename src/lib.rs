@@ -18,8 +18,11 @@ pub mod ui;
 /// Adapter between the application and eframe (window / browser canvas).
 pub struct EframeApp {
     app: app::App,
-    /// The scene the address bar currently names (browser only).
+    /// What the address bar currently says after the `#` (browser only): a scene's
+    /// name and, for some scenes, its state.
     linked: String,
+    /// A state of the same scene that is not yet in the address, and since when.
+    waiting: Option<(String, f64)>,
 }
 
 impl EframeApp {
@@ -31,7 +34,7 @@ impl EframeApp {
         // (a visitor is watching: text below what is in sight may be set a frame late)
         ui::defer_unseen_text(true);
         let app = app::App::new(rs.device.clone(), rs.queue.clone(), &rs.adapter, rs.renderer.clone());
-        Ok(EframeApp { app, linked: String::new() })
+        Ok(EframeApp { app, linked: String::new(), waiting: None })
     }
 
     /// Start on a particular scene (`eidos --scene <id>`).
@@ -40,41 +43,72 @@ impl EframeApp {
         self
     }
 
-    /// Keep the page address and the current scene in step: `.../#hermite_orth` opens
-    /// that scene, and switching scenes updates the address, so links can be shared
-    /// and Back and Forward walk through the scenes visited.
+    /// Keep the page address and the picture in step: `.../#hermite_orth` opens that
+    /// scene, and switching scenes updates the address, so links can be shared and
+    /// Back and Forward walk through the scenes visited. A scene that says what state
+    /// it is in ([`scenes::Scene::link`]) has it in the address too, after a `?`: such
+    /// a link leads back to that very state. A change of state within a scene
+    /// replaces the address (Back still leads to the scene before), and only once
+    /// the state has stood still for a moment: browsers allow an address to be
+    /// rewritten only so often, and a dragged handle changes the state every frame.
     #[cfg(target_arch = "wasm32")]
-    fn sync_link(&mut self) {
+    fn sync_link(&mut self, ctx: &egui::Context) {
         let Some(location) = web_sys::window().map(|w| w.location()) else { return };
         let hash = location.hash().unwrap_or_default();
         let named = hash.trim_start_matches('#');
         if named != self.linked {
             // the address changed (first load, a link, or back / forward)
             self.linked = named.to_string();
+            self.waiting = None;
             if !named.is_empty() {
-                self.app.select(named);
+                self.app.open_link(named);
             }
         }
-        let current = self.app.current_id();
-        if current != self.linked {
-            // An address that named no scene (the bare address, a mistyped one) is
-            // replaced, not added to: otherwise Back would lead to it, and from it
-            // straight back here, and the visitor could never leave.
-            let named_a_scene = self.app.scene_ids().contains(&self.linked.as_str());
-            self.linked = current.to_string();
-            let _ = if named_a_scene { location.set_hash(current) } else { location.replace(&format!("#{current}")) };
+        let current = self.app.link();
+        if current == self.linked {
+            self.waiting = None;
+            return;
+        }
+        let scene_of = |link: &str| link.split('?').next().unwrap_or("").to_string();
+        let was = scene_of(&self.linked);
+        if was != self.app.current_id() {
+            // another scene. An address that named no scene (the bare address, a
+            // mistyped one) is replaced, not added to: otherwise Back would lead to
+            // it, and from it straight back here, and the visitor could never leave.
+            let named_a_scene = self.app.scene_ids().contains(&was.as_str());
+            self.linked = current.clone();
+            self.waiting = None;
+            let _ = if named_a_scene { location.set_hash(&current) } else { location.replace(&format!("#{current}")) };
+            return;
+        }
+        // the same scene in another state: written once it has stood still
+        let now = ctx.input(|i| i.time);
+        match &self.waiting {
+            Some((link, since)) if *link == current => {
+                if now - since >= 0.5 {
+                    self.linked = current.clone();
+                    self.waiting = None;
+                    let _ = location.replace(&format!("#{current}"));
+                } else {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(120));
+                }
+            }
+            _ => {
+                self.waiting = Some((current, now));
+                ctx.request_repaint_after(std::time::Duration::from_millis(520));
+            }
         }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn sync_link(&mut self) {
-        let _ = &self.linked;
+    fn sync_link(&mut self, _: &egui::Context) {
+        let _ = (&self.linked, &self.waiting);
     }
 }
 
 impl eframe::App for EframeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.sync_link();
+        self.sync_link(ui.ctx());
         self.app.ui(ui);
     }
 

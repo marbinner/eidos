@@ -26,6 +26,8 @@ pub fn shot(args: &[String]) -> Res<()> {
     let bare = options.flag("--bare");
     // (the scene's primer open over it)
     let primer = options.flag("--primer");
+    // (the state a link to the scene would carry: what follows the `?` in it)
+    let link: Option<String> = options.value("--link")?;
     options.done("shot")?;
 
     // Scripted input. Each action moves the pointer only in its own frames, so that
@@ -58,6 +60,9 @@ pub fn shot(args: &[String]) -> Res<()> {
     crate::clock::set_reproducible(!realtime);
     crate::ui::defer_unseen_text(realtime);
     let mut stage = Stage::showing(&scene)?;
+    if let Some(state) = &link {
+        stage.app.open_link(&format!("{scene}?{state}"));
+    }
     let (device, queue, format) = (stage.device.clone(), stage.queue.clone(), FORMAT);
     let app = &mut stage.app;
     app.set_panels(panels);

@@ -416,7 +416,13 @@ away to a bar. On a narrow screen the rows of tags fold into two buttons
 panel's matrix shows as a coordinate of its arrow, a tag as ghost arrows of the
 nearest map of that kind, a "show" button as a look at its layer; a probe follows
 the pointer with where the point under it lands; and the matrix stands on the
-picture, its columns in the arrows' colours. Each bench is a directory: `mod.rs` the scene,
+picture, its columns in the arrows' colours. An entry may be typed as arithmetic and
+a whole matrix typed or pasted (`bench::typed_number`, `typed_matrix`); undo covers
+what is taken off the map as well as the matrix; the page's address carries the
+bench's state (`Scene::link` and `open_link`, written by `src/lib.rs` once the state
+has stood still; `eidos shot <scene> out.png --link "<state>"` opens one); and the
+arrow keys move the handle last taken hold of, which in space also wears grips that
+move it along one axis. Each bench is a directory: `mod.rs` the scene,
 `steps.rs` the factorisations it can be taken apart by (on `src/math/factor.rs`),
 `theorems.rs` the theorems it can show, `gallery.rs` its list of named matrices, and
 the layers `stretch.rs`, `eigen.rs`, `undo.rs`; `linalg/spectrum.rs` (the chart of where

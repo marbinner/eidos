@@ -342,7 +342,7 @@ pub fn arrows_edit(state: &State, ui: &mut egui::Ui, dims: usize) -> Option<(Vec
         ui.horizontal(|ui| {
             ui.label(ui::label_text(ui, name, 13.0, Some(color), false));
             for k in 0..dims {
-                ui.add(egui::DragValue::new(&mut a[k]).speed(0.01).fixed_decimals(2).range(-ARROW_MAX..=ARROW_MAX));
+                ui.add(egui::DragValue::new(&mut a[k]).speed(0.01).fixed_decimals(2).range(-ARROW_MAX..=ARROW_MAX).custom_parser(super::bench::typed_number));
             }
         });
     };

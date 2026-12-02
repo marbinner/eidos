@@ -373,6 +373,9 @@ impl Look {
     const BARE: Look = Look { floor_on: false, floor: 1.0, solid: 1.0, names: false, before: false, tags: false, matrix: false, probe: false };
 }
 
+/// What the scene notes to go back to: the matrix, and what is taken off it.
+type Kept = (Mat3, shift::State);
+
 /// The matrix on its way to another, after a tag was clicked.
 #[derive(Clone, Copy, Debug)]
 struct Glide {
@@ -735,9 +738,9 @@ pub struct LinearMap3 {
     moves: moves::State,
     /// The map as last noted, the maps before it (to go back to) and those gone back
     /// from (to go on to again).
-    recorded: Mat3,
-    done: Vec<Mat3>,
-    undone: Vec<Mat3>,
+    recorded: Kept,
+    done: Vec<Kept>,
+    undone: Vec<Kept>,
     /// Space as it was and space after the map side by side, not on top of each other.
     split: bool,
     /// A new view to glide to: asked for when the two are set side by side or brought
@@ -760,6 +763,18 @@ pub struct LinearMap3 {
     lit: Option<Lit>,
     lit_drawn: Option<Lit>,
     over: Option<(Lit, f64)>,
+    /// What is typed in the line under the matrix, and what was wrong with it when
+    /// it was last entered.
+    typed: String,
+    typed_wrong: Option<String>,
+    /// The state as a link carries it: as the scene opened, and as it was when the
+    /// last frame was drawn.
+    opened: String,
+    linked: String,
+    /// The handle the arrow keys move, which wears the grips: the last one taken hold
+    /// of (by its number); and the axis the keys move it along.
+    picked: Option<u32>,
+    axis: usize,
 }
 
 impl LinearMap3 {
@@ -769,7 +784,7 @@ impl LinearMap3 {
 
     /// (Nothing here needs the graphics device, so the tests can make one too.)
     fn create() -> Self {
-        LinearMap3 {
+        let mut scene = LinearMap3 {
             m: OPENING,
             v: Vec3::new(1.0, 1.4, 0.8),
             w: Vec3::new(1.6, -0.4, 0.6),
@@ -792,7 +807,7 @@ impl LinearMap3 {
             show_v: true,
             look: Look::FULL,
             moves: Default::default(),
-            recorded: OPENING,
+            recorded: (OPENING, Default::default()),
             done: Vec::new(),
             undone: Vec::new(),
             split: false,
@@ -809,7 +824,18 @@ impl LinearMap3 {
             lit: None,
             lit_drawn: None,
             over: None,
-        }
+            typed: String::new(),
+            typed_wrong: None,
+            opened: String::new(),
+            linked: String::new(),
+            picked: None,
+            axis: 0,
+        };
+        // (what an undo goes back to first: the scene as it opens)
+        scene.recorded = scene.kept();
+        scene.opened = scene.state();
+        scene.linked = scene.opened.clone();
+        scene
     }
 
     /// The matrix the slider takes multiples of off the map.
@@ -909,24 +935,239 @@ impl LinearMap3 {
     /// Note the map as it stands, once it has come to rest somewhere new, so that the
     /// change can be undone. (`at_rest`: no knob is held and nothing is on its way.)
     fn record(&mut self, at_rest: bool) {
-        if at_rest && self.glide.is_none() && self.m != self.recorded {
+        let now = self.kept();
+        if at_rest && self.glide.is_none() && !self.shift.moving() && now != self.recorded {
             self.undone.clear();
             self.done.push(self.recorded);
             if self.done.len() > 200 {
                 self.done.remove(0);
             }
-            self.recorded = self.m;
+            self.recorded = now;
         }
     }
 
     /// Back to the map before the last change (`back`), or on again to the one after.
     fn step_history(&mut self, back: bool) {
         let (from, to) = if back { (&mut self.done, &mut self.undone) } else { (&mut self.undone, &mut self.done) };
-        if let Some(m) = from.pop() {
+        if let Some((m, shift)) = from.pop() {
             to.push(self.recorded);
-            self.recorded = m;
+            self.recorded = (m, shift);
+            // (what is taken off the map is as it was at once; the matrix glides there)
+            self.shift = shift;
             self.glide = Some(Glide { from: self.m, to: m, t: 0.0, by: None });
         }
+    }
+
+    /// The switches a link carries, each by a letter.
+    fn switches(&mut self) -> Vec<(char, &mut bool)> {
+        vec![
+            ('g', &mut self.look.floor_on),
+            ('n', &mut self.look.names),
+            ('f', &mut self.look.before),
+            ('t', &mut self.look.tags),
+            ('m', &mut self.look.matrix),
+            ('o', &mut self.look.probe),
+            ('a', &mut self.show_volume),
+            ('s', &mut self.show_stretch),
+            ('e', &mut self.show_eigen),
+            ('u', &mut self.show_undo),
+            ('r', &mut self.show_repeat),
+            ('p', &mut self.show_parts),
+            ('v', &mut self.show_v),
+            ('2', &mut self.second),
+            ('x', &mut self.split),
+        ]
+    }
+
+    /// The scene's state as a link carries it: the matrix row by row, the inputs,
+    /// a letter for each thing switched on, and then, where there is one, what is
+    /// taken off the map, the way it is taken apart, and the theorem shown.
+    fn state(&mut self) -> String {
+        let entries: [f32; 9] = self.m.transpose().to_cols_array();
+        let mut parts = vec![format!("m={}", bench::link_numbers(&entries))];
+        for (name, x) in [("v", self.v), ("w", self.w), ("u", self.u)] {
+            parts.push(format!("{name}={}", bench::link_numbers(&[x.x, x.y, x.z])));
+        }
+        let on: String = self.switches().into_iter().filter(|(_, on)| **on).map(|(letter, _)| letter).collect();
+        parts.push(format!("on={on}"));
+        if self.shift.on {
+            let of = match self.shift.of {
+                shift::Of::Special => format!("s{}", self.shift.b),
+                shift::Of::Square => "pp".to_string(),
+                shift::Of::Pair => "pq".to_string(),
+            };
+            parts.push(format!("sub={of}&c={}", bench::link_number(self.shift.c)));
+            if self.shift.of != shift::Of::Special {
+                for (name, a) in [("p", self.shift.p), ("q", self.shift.q)] {
+                    parts.push(format!("{name}={}", bench::link_numbers(&[a.x, a.y, a.z])));
+                }
+            }
+        }
+        if self.route != Route::Straight {
+            parts.push(format!("by={}", format!("{:?}", self.route).to_lowercase()));
+        }
+        if let Some(which) = self.theorems.which {
+            parts.push(format!("thm={}", format!("{which:?}").to_lowercase()));
+        }
+        parts.join("&")
+    }
+
+    /// Take up a state as [`Self::state`] writes it. What a link leaves out is as the
+    /// scene opens (nothing taken off, the map shown in one go, no theorem); what it
+    /// says that cannot be read is left as it is.
+    fn take_state(&mut self, state: &str) {
+        (self.shift.on, self.route, self.theorems.which, self.glide) = (false, Route::Straight, None, None);
+        let split = self.split;
+        for (key, value) in bench::link_parts(state) {
+            match key {
+                "m" => {
+                    if let Some(n) = bench::linked_numbers(value, 9, ENTRY_MAX) {
+                        self.m = Mat3::from_cols_slice(&n).transpose();
+                    }
+                }
+                "v" | "w" | "u" => {
+                    if let Some(n) = bench::linked_numbers(value, 3, 50.0) {
+                        *(match key {
+                            "v" => &mut self.v,
+                            "w" => &mut self.w,
+                            _ => &mut self.u,
+                        }) = Vec3::new(n[0], n[1], n[2]);
+                    }
+                }
+                "on" => {
+                    for (letter, on) in self.switches() {
+                        *on = value.contains(letter);
+                    }
+                }
+                "sub" => {
+                    let of = match value {
+                        "pp" => Some((shift::Of::Square, self.shift.b)),
+                        "pq" => Some((shift::Of::Pair, self.shift.b)),
+                        _ => value.strip_prefix('s').and_then(|k| k.parse::<usize>().ok()).filter(|k| *k < shift::SPECIAL3.len()).map(|k| (shift::Of::Special, k)),
+                    };
+                    if let Some((of, b)) = of {
+                        self.shift = shift::State { on: true, of, b, to: None, arrows: None, ..self.shift };
+                    }
+                }
+                "c" => {
+                    if let Some(n) = bench::linked_numbers(value, 1, shift::RANGE) {
+                        self.shift.c = n[0];
+                    }
+                }
+                "p" | "q" => {
+                    if let Some(n) = bench::linked_numbers(value, 3, shift::ARROW_MAX) {
+                        *(if key == "p" { &mut self.shift.p } else { &mut self.shift.q }) = Vec3::new(n[0], n[1], n[2]);
+                    }
+                }
+                "by" => {
+                    if let Some(route) = steps::routes().find(|r| format!("{r:?}").to_lowercase() == value) {
+                        self.route = route;
+                    }
+                }
+                "thm" => {
+                    self.theorems.which = theorems::GROUPS.iter().flat_map(|g| g.1.iter()).map(|t| t.which).find(|w| format!("{w:?}").to_lowercase() == value);
+                }
+                _ => {}
+            }
+        }
+        // (the picture shows the map itself, and an undo has nothing to go back to)
+        (self.morph, self.playing) = (1.0, false);
+        if self.split != split {
+            self.wanted = Some(self.fitting_view());
+        }
+        self.recorded = self.kept();
+        self.done.clear();
+        self.undone.clear();
+    }
+
+    /// Where the handle the keyboard moves is, in its own space (true: space after
+    /// the map), if that handle is on the picture: the tip of a basis arrow's landing
+    /// place (10 to 12), an input (20 to 22), an arrow of an outer product (64, 65).
+    fn picked_point(&self) -> Option<(bool, Vec3)> {
+        let outer = self.shift.on && self.shift.of != shift::Of::Special;
+        let shown = [self.show_v || self.by_inputs || theorems::needs_v(&self.theorems), self.second || self.by_inputs, self.by_inputs];
+        match self.picked? {
+            id @ 10..=12 if !self.by_inputs && !self.moves.on && self.morph >= 1.0 && self.glide.is_none() => Some((true, columns(self.m)[id as usize - 10])),
+            id @ 20..=22 if shown[id as usize - 20] => Some((false, self.inputs()[id as usize - 20])),
+            64 if outer => Some((true, self.shift.p)),
+            65 if outer && (self.shift.of == shift::Of::Pair || self.split) => Some((false, self.shift.reads())),
+            _ => None,
+        }
+    }
+
+    /// The handle the keyboard moves goes to `to`: as if dragged there, but exactly
+    /// there (no special place close by draws it aside).
+    fn move_picked(&mut self, to: Vec3) {
+        if !to.is_finite() {
+            return;
+        }
+        match self.picked {
+            Some(id @ 10..=12) => self.set(locked(self.lock, self.m, id as usize - 10, to)),
+            Some(id @ 20..=22) if self.by_inputs => self.drag_input(id as usize - 20, to),
+            Some(id @ 20..=22) => *self.input_mut(id as usize - 20) = to,
+            Some(id @ (64 | 65)) => {
+                let mut state = self.shift;
+                let arrow = if id == 65 && self.shift.of == shift::Of::Pair { &mut state.q } else { &mut state.p };
+                *arrow = to.clamp_length_max(shift::ARROW_MAX);
+                self.retake(state);
+            }
+            _ => {}
+        }
+    }
+
+    /// The arrow keys: the handle last taken hold of goes a step on along the chosen
+    /// axis (right and up: forwards), to a round number.
+    fn nudge(&mut self, dir: Vec2, step: f32) {
+        let Some((_, mut at)) = self.picked_point() else { return };
+        let way = if dir.x != 0.0 { dir.x } else { dir.y };
+        at[self.axis.min(2)] = bench::stepped(at[self.axis.min(2)], way * step);
+        self.move_picked(at);
+    }
+
+    /// The grips of the handle the keyboard moves: a short line through it along each
+    /// axis (the chosen one stronger), with a dot on its end that moves the handle
+    /// along that axis alone. A grip nearly end-on to the viewer has no dot.
+    fn draw_grips(&mut self, f: &mut Frame, cx: &Cx) {
+        let Some((after, at)) = self.picked_point() else { return };
+        let space = if after { cx.now } else { cx.was };
+        const REACH: f32 = 0.45;
+        let mut moved = None;
+        for i in 0..3 {
+            let mut e = Vec3::ZERO;
+            e[i] = 1.0;
+            let chosen = i == self.axis;
+            space.line(f, at - e * REACH, at + e * REACH, if chosen { 2.2 } else { 1.2 }, pal::AXIS[i].a(if chosen { 0.95 } else { 0.5 }));
+            // (dragged within the plane through the axis that most faces the viewer)
+            let facing = -f.cam.fwd - e * (-f.cam.fwd).dot(e);
+            if facing.length() < 0.3 || !cx.settled {
+                continue;
+            }
+            let mut knob = space.at(at + e * REACH);
+            if f.drag3_sized(90 + i as u32, &mut knob, Some(facing.normalize()), pal::AXIS[i], 9.0) {
+                let mut to = at;
+                to[i] = (knob - space.shift).dot(e) - REACH;
+                // (to a round tenth, if that is within reach)
+                let round = (to[i] * 10.0).round() / 10.0;
+                if self.snap && (round - to[i]).abs() < SNAP_PIXELS * self.wpp {
+                    to[i] = round;
+                }
+                moved = Some((i, to));
+            }
+        }
+        if let Some(px) = on_screen(f, space.at(at)) {
+            bench::ring(f, px, 12.5, pal::WHITE.a(0.75));
+        }
+        if let Some((i, to)) = moved {
+            self.axis = i;
+            self.move_picked(to);
+        }
+    }
+
+    /// What an undo goes back to: the matrix, and what is taken off it (the multiple
+    /// and the arrows of an outer product, as they stand: not where a button has sent
+    /// them and they have yet to arrive).
+    fn kept(&self) -> Kept {
+        (self.m, shift::State { to: None, arrows: None, ..self.shift })
     }
 
     /// Go by a move, to be watched: a turn turning, a mirror flipping through.
@@ -1501,6 +1742,15 @@ impl Scene for LinearMap3 {
         self.wanted.take()
     }
 
+    fn link(&self) -> Option<String> {
+        (self.linked != self.opened).then(|| self.linked.clone())
+    }
+
+    fn open_link(&mut self, state: &str) {
+        self.take_state(state);
+        self.linked = self.state();
+    }
+
     fn animated(&self) -> bool {
         self.playing || self.glide.is_some() || self.shift.moving()
     }
@@ -1531,6 +1781,14 @@ impl Scene for LinearMap3 {
         }
         if let Some((i, j)) = over {
             self.lit = Some(Lit::Entry(i, j));
+        }
+        if let Some(numbers) = bench::matrix_line(ui, &mut self.typed, &mut self.typed_wrong, 3) {
+            let to = Mat3::from_cols_slice(&numbers).transpose();
+            if to.to_cols_array().iter().all(|e| e.abs() <= ENTRY_MAX) {
+                self.go_to(to);
+            } else {
+                self.typed_wrong = Some(format!("No entry may be beyond {ENTRY_MAX}."));
+            }
         }
         match ui::buttons(ui, &["the identity", "a random matrix"]) {
             Some(0) => self.go_to(Mat3::IDENTITY),
@@ -1931,6 +2189,8 @@ impl Scene for LinearMap3 {
         ui::term(ui, "On the picture:", "every thing drawn has a switch of its own; the grid on the floor and the solid have a slider beside theirs that makes them fainter. The button \"a bare picture\" leaves the map's own arrows and what the layers draw; \"everything\" brings the rest back.");
         bench::about(ui, &[OPT_FLOOR, OPT_BEFORE, OPT_MATRIX, OPT_PROBE]);
         ui::term(ui, "Pointing:", bench::ABOUT_POINTING);
+        ui::term(ui, "A link to this picture:", bench::ABOUT_LINK);
+        ui::term(ui, "The keyboard, and moving along one axis:", bench::ABOUT_KEYS[1]);
 
         }
         if bench::fold(ui, "Reading the picture", false, "") {
@@ -2009,6 +2269,17 @@ impl Scene for LinearMap3 {
 
     fn frame(&mut self, f: &mut Frame) {
         self.advance(f.dt);
+        // (the keys first: the picture drawn in this frame is the one they leave. X, Y
+        // and Z choose the axis the arrow keys move the ringed handle along.)
+        if !f.ctx.egui_wants_keyboard_input() && f.ctx.memory(|m| m.focused().is_none()) {
+            let chosen = f.ctx.input(|i| [egui::Key::X, egui::Key::Y, egui::Key::Z].iter().position(|k| i.key_pressed(*k) && !i.modifiers.ctrl && !i.modifiers.command && !i.modifiers.alt));
+            if let Some(axis) = chosen {
+                self.axis = axis;
+            }
+        }
+        if let Some((dir, step)) = bench::arrow_keys(f) {
+            self.nudge(dir, step);
+        }
         let (a, stage) = self.shown();
         let settled = self.morph >= 1.0 && self.glide.is_none();
         let mut room = Room::new(f);
@@ -2082,6 +2353,14 @@ impl Scene for LinearMap3 {
         self.draw_inputs(f, &mut cx);
         self.show_repeat = repeat;
         self.draw_lit(f, &mut cx, lit);
+        // the handle the keyboard moves: the last one taken hold of, with its grips
+        // (a grip taken hold of leaves it the one, and chooses its axis)
+        match f.handles.held() {
+            Some(id @ 90..=92) => self.axis = id as usize - 90,
+            Some(id) => self.picked = (matches!(id, 10..=12 | 20..=22 | 64 | 65)).then_some(id),
+            None => {}
+        }
+        self.draw_grips(f, &cx);
         self.draw_probe(f, &cx);
         if self.moves.on && !self.by_inputs {
             match moves::draw(&mut self.moves, f, &mut cx, self.m, self.snap) {
@@ -2097,12 +2376,20 @@ impl Scene for LinearMap3 {
         // (noted once the pointer is let go, wherever it was held: on the picture, or
         // on a slider or a number in the panel)
         self.record(!f.ptr.down && !f.ctx.input(|i| i.pointer.any_down()));
+        self.linked = self.state();
         charts.finish();
         self.charts = charts;
         if self.look.names {
             let wire = self.show_volume && self.shape == Shape::Cube && (self.split || self.look.before);
-            let said: &[&str] = if wire { &["faint wire cube: the unit cube before the map", "drag the background to turn the view"] } else { &["drag the background to turn the view"] };
-            bottom_caption(f, said, 12.0);
+            let mut said: Vec<&str> = Vec::new();
+            if wire {
+                said.push("faint wire cube: the unit cube before the map");
+            }
+            said.push("drag the background to turn the view");
+            if self.picked_point().is_some() {
+                said.push(["arrow keys: the ringed handle along $x$ (Y, Z: another axis)", "arrow keys: the ringed handle along $y$ (X, Z: another axis)", "arrow keys: the ringed handle along $z$ (X, Y: another axis)"][self.axis.min(2)]);
+            }
+            bottom_caption(f, &said, 12.0);
         }
     }
 }
@@ -2207,7 +2494,7 @@ mod tests {
     fn the_scene_opens_on_a_plain_map_with_three_eigenvector_lines() {
         let scene = LinearMap3::create();
         assert_eq!(gallery::name_of(scene.m.as_dmat3()), Some("the map this scene opens with"));
-        assert!(scene.m == OPENING && scene.recorded == OPENING && !scene.show_eigen && !scene.shift.on);
+        assert!(scene.m == OPENING && scene.recorded == scene.kept() && !scene.show_eigen && !scene.shift.on);
         let facts = Facts3::of(OPENING.as_dmat3());
         assert!(facts.eigen.pair.is_none() && facts.eigen.real.len() == 3 && KINDS3.iter().all(|k| !facts.is(*k)));
         let mut l: Vec<f64> = facts.eigen.real.iter().map(|r| r.l).collect();
@@ -2223,6 +2510,150 @@ mod tests {
             lint(&format!("the nearest: {}", words::name(kind)));
         }
         lint(&format!(r"$A - c\,{} =$", shift::State { of: shift::Of::Square, ..Default::default() }.tex()));
+    }
+
+    /// The arrow keys move the handle last taken hold of, and no other, a step on
+    /// along the chosen axis to a round number: a basis arrow's landing place, an
+    /// input (the map staying as it is), an arrow of an outer product (the matrix at
+    /// $c = 0$ staying as it is). With nothing picked, or the picked handle not on the
+    /// picture, nothing moves.
+    #[test]
+    fn the_arrow_keys_move_the_handle_last_taken_hold_of() {
+        let near = |a: Vec3, b: Vec3| (a - b).length() < 1e-5;
+        let mut scene = LinearMap3::create();
+        scene.morph = 1.0;
+        scene.nudge(Vec2::X, 0.1);
+        assert!(scene.m == OPENING && scene.picked_point().is_none());
+        scene.picked = Some(11);
+        scene.nudge(Vec2::X, 0.1);
+        scene.axis = 2;
+        scene.nudge(Vec2::new(0.0, -1.0), 0.01);
+        scene.axis = 1;
+        scene.nudge(Vec2::new(-1.0, 0.0), 0.1);
+        assert!(near(scene.m.y_axis, Vec3::new(0.5, 0.9, 0.29)) && scene.m.x_axis == OPENING.x_axis && scene.m.z_axis == OPENING.z_axis, "{}", scene.m);
+        // an input: the map stays
+        let m = scene.m;
+        scene.picked = Some(20);
+        scene.axis = 2;
+        scene.nudge(Vec2::Y, 0.1);
+        assert!(near(scene.v, Vec3::new(1.0, 1.4, 0.9)) && scene.m == m);
+        // an arrow of an outer product: the matrix at c = 0 stays
+        scene.picked = Some(64);
+        scene.nudge(Vec2::X, 0.1);
+        assert!(scene.m == m && scene.picked_point().is_none());
+        scene.shift = shift::State { on: true, of: shift::Of::Pair, ..scene.shift };
+        assert!(scene.retake(shift::State { c: 0.5, ..scene.shift }));
+        let base = scene.m + scene.special() * scene.shift.c;
+        scene.axis = 0;
+        scene.nudge(Vec2::X, 0.1);
+        assert!(near(scene.shift.p, Vec3::new(0.5, 0.6, 0.64)) && (scene.m + scene.special() * scene.shift.c - base).to_cols_array().iter().all(|d| d.abs() < 1e-5), "{}", scene.shift.p);
+        scene.picked = Some(65);
+        scene.axis = 1;
+        scene.nudge(Vec2::new(0.0, -1.0), 0.1);
+        assert!(near(scene.shift.q, Vec3::new(0.8, 0.3, -0.48)) && (scene.m + scene.special() * scene.shift.c - base).to_cols_array().iter().all(|d| d.abs() < 1e-5), "{}", scene.shift.q);
+    }
+
+    /// A link leads back to the state it was made in. The scene as it opens needs
+    /// none; any other state, written into a link and taken up by a scene just
+    /// opened, is that state again (to the four decimals a link carries, and so
+    /// exactly, once taken up); a link written by hand is read the same way; and one
+    /// that cannot be read changes nothing but what a link always resets.
+    #[test]
+    fn a_link_leads_back_to_the_state_it_was_made_in() {
+        let mut scene = LinearMap3::create();
+        assert!(scene.link().is_none() && scene.state() == scene.opened);
+        let routes: Vec<Route> = steps::routes().collect();
+        let theorems: Vec<theorems::Which> = theorems::GROUPS.iter().flat_map(|g| g.1.iter()).map(|t| t.which).collect();
+        let ofs = [shift::Of::Special, shift::Of::Square, shift::Of::Pair];
+        let mut rng = Rng::new(77);
+        for round in 0..200 {
+            let mut scene = LinearMap3::create();
+            scene.m = random(&mut rng);
+            scene.v = Vec3::new(rng.normal(), rng.normal(), rng.normal());
+            scene.w = Vec3::new(rng.normal(), rng.normal(), rng.normal());
+            scene.u = Vec3::new(rng.normal(), rng.normal(), rng.normal());
+            (scene.show_stretch, scene.show_eigen, scene.second, scene.look.probe, scene.look.floor_on) = (round % 2 == 0, round % 3 == 0, round % 5 == 0, round % 7 != 0, round % 4 != 0);
+            scene.route = routes[round % routes.len()];
+            scene.theorems.which = (round % 3 == 1).then(|| theorems[round % theorems.len()]);
+            if round % 2 == 1 {
+                scene.shift = shift::State { on: true, of: ofs[round % 3], b: round % shift::SPECIAL3.len(), c: rng.range(-3.0, 3.0), ..scene.shift };
+                scene.shift.p = Vec3::new(rng.range(-1.5, 1.5), rng.range(-1.5, 1.5), rng.range(-1.5, 1.5));
+                scene.shift.q = Vec3::new(rng.range(-1.5, 1.5), rng.range(-1.5, 1.5), rng.range(-1.5, 1.5));
+            }
+            let link = scene.state();
+            assert!(link.chars().all(|c| c.is_ascii_alphanumeric() || "-.,=&".contains(c)), "{link}");
+            // (taken up once: the state to four decimals; and that state is a fixed point)
+            let mut other = LinearMap3::create();
+            other.open_link(&link);
+            let again = other.state();
+            assert_eq!(again, link);
+            assert!((other.m - scene.m).to_cols_array().iter().all(|d| d.abs() < 6e-5) && (other.v - scene.v).length() < 1e-4);
+            assert!(other.route == scene.route && other.theorems.which == scene.theorems.which && other.shift.on == scene.shift.on);
+            assert!(!scene.shift.on || (other.shift.of == scene.shift.of && (other.shift.c - scene.shift.c).abs() < 6e-5));
+            assert!(other.link().as_deref() == Some(link.as_str()) && other.done.is_empty() && other.morph == 1.0 && !other.playing);
+            // back to the scene as it opens: nothing in the address but its name
+            other.open_link(&LinearMap3::create().opened.clone());
+            assert!(other.link().is_none(), "{:?}", other.link());
+        }
+        // one written by hand
+        let mut scene = LinearMap3::create();
+        scene.open_link("m=2,0,0,0,0.5,0,0,0,1&on=gax&sub=s1&c=0.5&by=qr&thm=gershgorin");
+        assert!(scene.m == Mat3::from_diagonal(Vec3::new(2.0, 0.5, 1.0)) && scene.split && scene.show_volume && scene.look.floor_on && !scene.show_v);
+        assert!(scene.shift.on && scene.shift.of == shift::Of::Special && scene.shift.b == 1 && scene.shift.c == 0.5);
+        assert!(scene.route == Route::Qr && scene.theorems.which == Some(theorems::Which::Gershgorin));
+        // one that cannot be read: the matrix and the inputs stay
+        let before = (scene.m, scene.v, scene.w);
+        scene.open_link("m=1,2,3&v=x,y&on=&sub=zz&c=99&p=1&by=nothing&thm=nothing&&=&m");
+        assert!((scene.m, scene.v, scene.w) == before && !scene.shift.on && scene.route == Route::Straight && scene.theorems.which.is_none());
+        assert!(scene.m.is_finite() && scene.state().len() > 10);
+    }
+
+    /// Undo goes back over what is taken off the map as well as over the matrix: an
+    /// outer product chosen, its multiple slid, an arrow of it dragged are three
+    /// changes, each undone and done again as a whole (the matrix gliding to where it
+    /// was); and nothing is noted while something is still on its way.
+    #[test]
+    fn undo_puts_back_what_is_taken_off_as_well() {
+        let mut scene = LinearMap3::create();
+        scene.record(true);
+        assert!(scene.done.is_empty());
+        let opened = scene.kept();
+        scene.shift = shift::State { on: true, of: shift::Of::Pair, ..scene.shift };
+        scene.record(true);
+        assert!(scene.retake(shift::State { c: 0.7, ..scene.shift }));
+        scene.record(true);
+        let slid = scene.kept();
+        scene.drag_arrow(0, Vec3::new(1.3, -0.4, 0.6));
+        scene.record(true);
+        let dragged = scene.kept();
+        assert!(scene.done.len() == 3 && dragged.0 != slid.0 && dragged.1.p != slid.1.p && slid.1.c == 0.7);
+        scene.shift.send(0.0);
+        scene.record(true);
+        assert_eq!(scene.done.len(), 3);
+        scene.shift.to = None;
+        let settle = |scene: &mut LinearMap3| {
+            for _ in 0..60 {
+                scene.advance(1.0 / 60.0);
+            }
+            assert!(scene.glide.is_none());
+        };
+        // back by one: the arrow as it was at once, and the matrix once it has glided
+        scene.step_history(true);
+        assert_eq!(scene.shift, slid.1);
+        settle(&mut scene);
+        assert_eq!(scene.kept(), slid);
+        scene.record(true);
+        assert!(scene.done.len() == 2 && scene.undone.len() == 1);
+        // back to how the scene opened, and forward again to the last change
+        scene.step_history(true);
+        scene.step_history(true);
+        settle(&mut scene);
+        assert!(scene.kept() == opened && scene.done.is_empty());
+        for _ in 0..3 {
+            scene.step_history(false);
+        }
+        settle(&mut scene);
+        assert!(scene.kept() == dragged && scene.undone.is_empty());
     }
 
     /// The things to do to the matrix are what the list calls them, and the list's

@@ -59,6 +59,18 @@ pub trait Scene {
         None
     }
 
+    /// The scene as the visitor has set it, in a few characters fit for a page's
+    /// address (letters, digits and `-._,=&`), or nothing when it is as it opens: what
+    /// a link to the scene carries after the scene's name, so that the link leads back
+    /// to this very state. Asked every frame.
+    fn link(&self) -> Option<String> {
+        None
+    }
+
+    /// Take up the state a link carries (what [`Scene::link`] gave). Whatever of it
+    /// cannot be read is left as it is.
+    fn open_link(&mut self, _state: &str) {}
+
     /// How strongly the renderer's own grid (the floor of a view of space, the squared
     /// paper of a flat one) is drawn just now, as a share of the look in force: for a
     /// scene with a control of its own for it. Asked every frame; 1 leaves the look as

@@ -120,6 +120,11 @@ impl Handles {
     pub fn dragging(&self) -> bool {
         self.active.is_some()
     }
+
+    /// The handle being dragged (or just pressed), if one is: its id.
+    pub fn held(&self) -> Option<u32> {
+        self.active
+    }
 }
 
 /// How long a label takes to glide to a new place: the time in which it covers about
