@@ -31,7 +31,7 @@ pub const DEF: SceneDef = SceneDef {
     id: "heavytails",
     title: "Heavy tails: Cauchy and Pareto",
     group: EACH,
-    blurb: "Distributions whose rare large values decide everything: a mean that averaging does not settle, one draw that outweighs the rest together, and the straight line on logarithmic axes.",
+    blurb: "Distributions whose rare large values decide everything: a mean that averaging does not settle, one draw that can outweigh the rest together, and the straight line on logarithmic axes.",
     make: |_| Box::new(HeavyTails::create()),
 };
 
@@ -988,7 +988,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "averaging does not help",
-        caption: r"Forty runs of 10 000 draws, the spinner's in bold. The mean of $n$ Cauchy numbers is again a Cauchy number, as spread out as one: at every $n$, half of the runs' means lie between $-1$ and 1 (a middle half 2 wide). In these 40 runs it is 2.1 wide at $n = 100$ and 1.6 at 10 000 (the yellow band). The medians' middle half (orange) is 0.18 wide at 100 and 0.020 at 10 000: it narrows like $1/\sqrt n$, about $2.1/\sqrt n$, as the bell's mean does ($2/\sqrt n$; on the right, 0.18 and 0.018).",
+        caption: r"Forty runs of 10 000 draws, the spinner's in bold. The mean of $n$ independent Cauchy numbers is again a Cauchy number, as spread out as one: at every $n$, a run's mean lies between $-1$ and 1 with chance one half (a middle half 2 wide). In these 40 runs it is 2.1 wide at $n = 100$ and 1.6 at 10 000 (the yellow band). The medians' middle half (orange) is 0.18 wide at 100 and 0.020 at 10 000: it narrows like $1/\sqrt n$, about $2.1/\sqrt n$, as the bell's mean does ($2/\sqrt n$; on the right, 0.18 and 0.018).",
         lens: Lens::Averages,
         alpha: 1.5,
         c: 4.0,

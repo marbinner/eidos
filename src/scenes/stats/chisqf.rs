@@ -806,7 +806,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "one degree lost to the mean",
-        caption: r"The same draws, each value measured from the three's own mean $\bar x$ instead of the true mean $\mu$. Those distances add up to 0, so the point is projected into the plane $z_1 + z_2 + z_3 = 0$: the cloud is flat (drag it round to look along the plane). Its squared length is chi-square with 2, not 3, and the pile sits under the green curve, not the orange one: these 3 000 sums average 1.96, against 2.92 measured from $\mu$. What is lost is the orange piece $n(\bar x - \mu)^2$, the squared drop from the point to the plane. It is chi-square with 1 and independent of the rest, since for normal values pieces at right angles to each other are independent.",
+        caption: r"The same draws, each value measured from the three's own mean $\bar x$ instead of the true mean $\mu$. Those distances add up to 0, so the point is projected into the plane $z_1 + z_2 + z_3 = 0$: the cloud is flat (drag it round to look along the plane). Its squared length is chi-square with 2, not 3, and the pile sits under the green curve, not the orange one: these 3 000 sums average 1.96, against 2.92 measured from $\mu$. What is lost is the orange piece $n(\bar x - \mu)^2$, the squared drop from the point to the plane. It is chi-square with 1 and independent of the rest, since for independent normal values of one spread, pieces at right angles to each other are independent.",
         setup: Setup { from_mean: true, ..BASE },
     },
     Trial {
@@ -826,7 +826,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "data that are not normal",
-        caption: r"Ten values a draw from a two-sided exponential, variance 1 like the bell's but with heavier tails (excess kurtosis 3), measured from their mean. The pile is far wider than the chi-square with 9: 16.6 % of these 3 000 sums fall outside its middle 95 % (pink), and the 95 % limits for $\sigma^2$ miss the truth that often. The spread of $s^2$ is 1.53 times a bell's. In the table (10 000 samples each) the limits cover 84.5 % at $n = 10$ and 79.8 % at 50: worse with more data, not better (the $t$ limits for a mean come right as $n$ grows; these do not), since $\operatorname{var}(s^2) = \sigma^4 (2/(n - 1) + \kappa/n)$ keeps the kurtosis $\kappa$. The $F$ test of two equal variances raises 15.6 % and 19.8 % false alarms instead of 5 %. Flat data err the other way (99.5 % covered).",
+        caption: r"Ten values a draw from a two-sided exponential, variance 1 like the bell's but with heavier tails (excess kurtosis 3), measured from their mean. The pile is far wider than the chi-square with 9: 16.6 % of these 3 000 sums fall outside its middle 95 % (pink), and the 95 % limits for $\sigma^2$ miss the truth that often. The spread of $s^2$ is 1.53 times a bell's. In the table (10 000 samples each) the limits cover 84.5 % at $n = 10$ and 79.8 % at 50: worse with more data, not better. The $t$ limits for a mean come right as $n$ grows; these do not, since $\operatorname{var}(s^2) = \sigma^4 (2/(n - 1) + \kappa/n)$ keeps the kurtosis $\kappa$: $s^2$ stays about $\sqrt{1 + \kappa/2} = 1.58$ times as spread as the chi-square assumes, and the coverage sinks towards 78.5 %. The $F$ test of two equal variances raises 15.6 % and 19.8 % false alarms instead of 5 %. Flat data err the other way (in the table, 99.5 % covered at $n = 10$).",
         setup: Setup { n: 10, from_mean: true, shape: Shape::TwoSided, limits: true, ..BASE },
     },
     Trial {
@@ -1341,7 +1341,7 @@ impl Scene for ChiSqF {
         ui::equation(ui, r"\chi^2_\nu = Z_1^2 + Z_2^2 + \cdots + Z_\nu^2");
         ui::note(
             ui,
-            r"Measure $n$ values from their own mean $\bar x$ instead of the true mean and one degree of freedom is lost, because those distances must add up to 0. In general a standard normal point's shadow in a flat space of $d$ dimensions through the centre has a squared length that is chi-square with $d$, and its shadows in perpendicular spaces are independent: that one fact gives the $n - 1$ of a sample's variance, the cells less one of a set of counts, and the parts between and within groups of an analysis of variance.",
+            r"Measure $n$ values from their own mean $\bar x$ instead of the true mean and one degree of freedom is lost, because those distances must add up to 0. In general a standard normal point's shadow in a flat space of $d$ dimensions through the centre has a squared length that is chi-square with $d$, and its shadows in perpendicular spaces are independent: that one fact gives the $n - 1$ of a sample's variance, the cells less one of a set of counts (nearly, for large counts), and the parts between and within groups of an analysis of variance.",
         );
         ui::note(
             ui,
@@ -3307,7 +3307,15 @@ mod tests {
         let cell = |s: usize, j: usize| c.shares(s, j).unwrap_or((f64::NAN, f64::NAN));
         says(5, &format!("the limits cover {} at $n = 10$ and {} at 50", percent(cell(2, 0).0), percent(cell(2, 1).0)));
         says(5, &format!("raises {} and {} false alarms", percent(cell(2, 0).1), percent(cell(2, 1).1)));
-        says(5, &format!("({} covered)", percent(cell(1, 0).0)));
+        says(5, &format!("{} covered at $n = 10$", percent(cell(1, 0).0)));
+        // (what the caption says of large samples: the spread ratio's limit, and the coverage
+        // it leaves the chi-square limits with)
+        let kappa = 3.0f64;
+        says(5, &format!(r"= {}$ times as spread", num_sig((1.0 + kappa / 2.0).sqrt(), 3)));
+        assert!((s2_spread_ratio(1_000_000, kappa) - (1.0 + kappa / 2.0).sqrt()).abs() < 1e-3);
+        let sinks_to = 2.0 * st::normal_cdf(st::normal_quantile(0.975) * (2.0 / (2.0 + kappa)).sqrt()) - 1.0;
+        says(5, &format!("sinks towards {}", percent(sinks_to)));
+        assert!(cell(2, 1).0 < cell(2, 0).0 && cell(2, 1).0 > sinks_to);
         says(5, &format!("In the table ({} samples each)", num_count(COVER_RUNS)));
         assert!(cell(2, 1).0 < cell(2, 0).0 && cell(2, 1).1 > cell(2, 0).1 && cell(1, 0).0 > 0.99);
         // the pile and the table say the same, within their noise

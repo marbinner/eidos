@@ -1,6 +1,6 @@
 # The idea
 
-Square independent standard normal numbers and add them: the total follows the chi-square distribution. It is the squared length of a random point; its degrees of freedom count the directions that point can move in, which is why a sample's variance divides by $n - 1$. The $F$ distribution, of the ratio of two such sums, compares two estimates of one variance. You need only the normal distribution and Pythagoras' theorem.
+Square independent standard normal numbers and add them: the total follows the chi-square distribution. It is the squared length of a random point; its degrees of freedom count the directions that point can move in, which is why a sample's variance divides by $n - 1$. The $F$ distribution, of the ratio of two such sums, compares two estimates of one variance. You need only the normal distribution and Pythagoras.
 
 # The mathematics
 
@@ -14,7 +14,7 @@ has the chi-square distribution with $\nu$ degrees of freedom. Each square has m
 
 ## Why one degree is lost
 
-Take $n$ values $x_i$ from a bell of mean $\mu$ and spread $\sigma$: $\sum (x_i - \mu)^2/\sigma^2$ is chi-square with $n$. From the sample's own mean $\bar x$ the sum is smaller:
+Take $n$ independent values $x_i$ from a bell of mean $\mu$ and spread $\sigma$: $\sum (x_i - \mu)^2/\sigma^2$ is chi-square with $n$. From the sample's own mean $\bar x$ the sum is smaller:
 
 $$ \sum (x_i - \mu)^2 = \sum (x_i - \bar x)^2 + n(\bar x - \mu)^2 $$
 
@@ -32,7 +32,7 @@ with the two chi-squares independent. Two samples from one bell give $s_1^2/s_2^
 
 ## Exact, and only nearly
 
-All of this needs bell-shaped data. For a shape with a fourth moment and excess kurtosis $\kappa$, $\operatorname{var}(s^2) = \sigma^4 \left(2/(n - 1) + \kappa/n\right)$: the $\kappa$ part shrinks no faster than the rest, so heavy tails keep the limits for $\sigma^2$ too narrow however large $n$ is. A table's $\sum (O - E)^2/E$, and twice a difference of log-likelihoods, are close to chi-square when the hypothesis tested is true and the counts are large.
+All of this needs bell-shaped data. For a shape with a fourth moment and excess kurtosis $\kappa$, $\operatorname{var}(s^2) = \sigma^4 \left(2/(n - 1) + \kappa/n\right)$: the $\kappa$ part shrinks no faster than the rest, so for $\kappa > 0$ the limits for $\sigma^2$ are too narrow for large $n$. A table's $\sum (O - E)^2/E$, and twice a difference of log-likelihoods, are close to chi-square when the hypothesis is true and every expected count is large.
 
 # In the picture
 

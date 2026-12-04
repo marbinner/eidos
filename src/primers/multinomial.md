@@ -18,9 +18,9 @@ Example: 4 rolls of the die $(0.5, 0.3, 0.2)$. The counts $(2, 1, 1)$ come in $4
 
 Each count alone is binomial$(n, p_i)$, with mean $n p_i$ and variance $n p_i (1 - p_i)$. Two counts share the rolls, and one roll cannot be both outcomes, so
 
-$$ \operatorname{cov}(x_i, x_j) = -n p_i p_j $$
+$$ \operatorname{cov}(x_i, x_j) = -n p_i p_j \quad \text{for } i \ne j $$
 
-Merging two outcomes gives a multinomial again, their chances added; with two outcomes left, the binomial.
+Merging two outcomes gives a multinomial again, their chances added; with two left, the binomial.
 
 ## Pearson's sum and the bell
 
@@ -34,11 +34,11 @@ A Dirichlet with numbers $\alpha_1, \alpha_2, \alpha_3 > 0$ has density
 
 $$ f(p) \propto p_1^{\alpha_1 - 1} p_2^{\alpha_2 - 1} p_3^{\alpha_3 - 1} $$
 
-Its mean is $\alpha_i / \alpha_0$, with $\alpha_0 = \alpha_1 + \alpha_2 + \alpha_3$; the larger $\alpha_0$, the more tightly it holds to that mean. All $\alpha_i = 1$ is flat, all large a peak, all below 1 piles the dice at the corners and edges. To draw one, divide three independent gamma numbers of shapes $\alpha_i$ by their sum. One chance alone is $\mathrm{Beta}(\alpha_i, \alpha_0 - \alpha_i)$.
+Its mean is $\alpha_i / \alpha_0$, with $\alpha_0 = \alpha_1 + \alpha_2 + \alpha_3$; the larger $\alpha_0$, the more tightly it holds to that mean. All $\alpha_i = 1$ is flat, all large a peak, all below 1 piles the dice at the corners and edges. To draw one, divide three independent gamma numbers of shapes $\alpha_i$ and rate 1 by their sum. One chance alone is $\mathrm{Beta}(\alpha_i, \alpha_0 - \alpha_i)$.
 
 ## Updating a belief
 
-Multiply a Dirichlet prior by the chance of the counts, $p_1^{x_1} p_2^{x_2} p_3^{x_3}$, and the powers add: the posterior is Dirichlet$(\alpha_i + x_i)$. Its mean, $(\alpha_i + x_i)/(\alpha_0 + n)$, treats the prior as $\alpha_i$ imagined rolls of each outcome. In the scene, $\mathrm{Dir}(2, 2, 2)$ and the counts $(56, 25, 19)$ give $\mathrm{Dir}(58, 27, 21)$, with mean $(0.55, 0.25, 0.20)$.
+Multiply a Dirichlet prior by the chance of the rolls, $p_1^{x_1} p_2^{x_2} p_3^{x_3}$, and the powers add: the posterior is Dirichlet$(\alpha_i + x_i)$. Its mean, $(\alpha_i + x_i)/(\alpha_0 + n)$, treats the prior as $\alpha_i$ imagined rolls of each outcome. In the scene, $\mathrm{Dir}(2, 2, 2)$ and the counts $(56, 25, 19)$ give $\mathrm{Dir}(58, 27, 21)$, with mean $(0.55, 0.25, 0.20)$.
 
 # In the picture
 

@@ -12,7 +12,7 @@ $$ P(X \le x) = \frac{1}{2} + \frac{\arctan x}{\pi}, \qquad f(x) = \frac{1}{\pi(
 
 This is the Cauchy density. Its quartiles are $\pm 1$ (the angles $\pm 45^\circ$), and it looks like a bell, but angles near $\pm 90^\circ$ throw $x$ very far: $P(|X| > 8) = \tfrac{2}{\pi}\arctan\tfrac{1}{8} \approx 0.079$. A bell with the same quartiles has standard deviation $1/0.674 \approx 1.48$ and puts less than one value in ten million beyond 8.
 
-It has no mean: far out $|x| f(x)$ is about $1/(\pi |x|)$, and the area under $1/x$ grows like $\ln x$ without end. Worse, the average of $n$ Cauchy numbers is a Cauchy number with the same quartiles: averaging a thousand tells no more than one. The median does settle: for large $n$ the middle half of the medians of $n$ draws is about $2.1/\sqrt{n}$ wide.
+It has no mean: far out $|x| f(x)$ is about $1/(\pi |x|)$, and the area under $1/x$ grows like $\ln x$ without end. The average of $n$ independent Cauchy numbers is a Cauchy number with the same quartiles: averaging a thousand tells no more than one. The median does settle: for large $n$ the middle half of the medians of $n$ draws is about $2.1/\sqrt{n}$ wide.
 
 ## The Pareto and its straight line
 
@@ -24,11 +24,11 @@ so $\log P(X > x) = -\alpha \log x$: on logarithmic axes, a straight line of slo
 
 Example: with $\alpha = 1.5$ the mean is $1.5/0.5 = 3$, the median $2^{1/1.5} \approx 1.59$, and $P(X > 100) = 100^{-1.5} = 0.001$. For the exponential of mean 1, $e^{-100} \approx 3.7 \times 10^{-44}$.
 
-Given that $X > c$, the chance of exceeding $x \ge c$ is $(x/c)^{-\alpha}$: a Pareto again, from $c$, with the same $\alpha$. So for $\alpha > 1$ the expected value given $X > c$ is $c\,\alpha/(\alpha - 1)$, and the further a value has gone, the further it is expected to go. An exponential of mean 1 is expected to go 1 further whatever it has passed; the size $|Z|$ of a bell number, less and less.
+Given that $X > c \ge 1$, the chance of exceeding $x \ge c$ is $(x/c)^{-\alpha}$: a Pareto again, from $c$, with the same $\alpha$. So for $\alpha > 1$ the expected value given $X > c$ is $c\,\alpha/(\alpha - 1)$, and the further a value has gone, the further it is expected to go. An exponential of mean 1 is expected to go 1 further whatever it has passed; the size $|Z|$ of a bell number, less and less.
 
 ## A few hold most
 
-Sort the values from the largest down. The largest share $p$ of them holds $p^{1 - 1/\alpha}$ of the total (for $\alpha > 1$). With $\alpha = 1.16$ the largest fifth holds $0.2^{0.14} \approx 0.80$ of it; for an exponential, $p(1 - \ln p)$, or 0.52.
+For $\alpha > 1$, the largest share $p$ of the distribution's values holds $p^{1 - 1/\alpha}$ of its total. With $\alpha = 1.16$ the largest fifth holds $0.2^{0.14} \approx 0.80$ of it (in samples of 1 000, typically 0.72); for an exponential, $p(1 - \ln p)$, or 0.52.
 
 The central limit theorem needs a finite variance, and the scene's sums for $\alpha = 1.5$ do not pile into a bell: they lean, with a long right tail.
 
@@ -42,7 +42,7 @@ A line fitted through the sample's dots on logarithmic axes also gives an $\alph
 
 # In the picture
 
-- The needle, its hits on the wall falling into the bars (cyan), the Cauchy's density (green) and the bell with the same quartiles (purple).
+- The needle, its hits falling into the bars (cyan), the Cauchy's density (green) and the bell with the same quartiles (purple).
 - $P(X > x)$ on logarithmic axes; the green dot sets $\alpha$.
 - Below them: running means (yellow) and medians (orange); in the sums, the largest value pink.
 
