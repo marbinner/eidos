@@ -259,6 +259,25 @@ needs its brackets (`sin(x)`, not `sin x`).
   spiral outwards without decay and settle on a circle with it. *The optimiser
   playground*: any two rules side by side on one network, with the loss, the steps, the
   sharpness, the noise scale, an update's singular values and the weights' sizes.
+- **Two linear layers**: three scenes on the smallest network with a hidden layer,
+  y = W₁W₂x with nothing nonlinear in it, and how it learns under gradient descent and
+  under gradient flow (the path of ever shorter steps): the two side by side, from the
+  same start, on one time axis. The arithmetic is in `src/math/product.rs`: for two
+  weights the flow in closed form; for matrices the gradients, the flow, the Hessian's
+  curvatures and the imbalance that the flow keeps. *Two weights in a row*: the plane
+  of the two weights with its valley of answers and its saddle; the slow start and its
+  S-curve; balanced starts against lopsided ones; how a longer step changes where a run
+  lands; and a map of where every start ends. *Two layers in the plane*: 2 × 2
+  matrices, the learned map drawn as an ellipse that grows one direction at a time,
+  with lenses on the layers pulling into line, each direction as a pair of numbers, the
+  stairs in the loss, the sharpness against the step, and what the flow keeps. *Two
+  layers of any size*: singular values switching on in turn, each beside the pair of
+  numbers that predicts it; the stairs in the loss; a narrow hidden layer; stopping
+  early; a step at the edge of what any minimum can hold; and a fit to noisy data in
+  which the signal is learned before the noise. These three are benches to explore
+  with: their panels have the controls first and the reading matter at the foot. Each
+  was read by an independent examiner, who recomputed its numbers with a model of
+  their own; the corrections are in the scenes.
 - **Interpretability**: opening a trained network up. *Superposition*: a toy model
   packing more features than it has dimensions (pairs, a pentagon, polyhedra), and what
   the overlap costs when one feature is switched on alone. *Sparse autoencoders*:
@@ -325,7 +344,9 @@ src/math/           formula compiler with automatic differentiation, linear alge
                     (small matrices, general SVD, orthonormalisation), complex numbers,
                     Hermite polynomials and quadrature, a dense neural network with
                     nine activations and seven optimisers, a small transformer with
-                    hand-written gradients and interventions, a seedable RNG
+                    hand-written gradients and interventions, a seedable RNG, the
+                    distributions of statistics (laws.rs), and two linear layers with
+                    their gradient flow (product.rs)
 src/glossary.rs     the words the network scenes use, each with the scene that shows it
 src/scenes/         the catalogue
   mod.rs            the Scene trait, SceneDef, the list of topics

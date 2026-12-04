@@ -2503,7 +2503,7 @@ impl Prod1 {
                 (FLOW, "white, dashed: gradient flow from the same start, and its point now"),
                 (TARGET, r"green: the slope $a$, in the data and on the charts"),
                 (CURVATURE, r"orange: the floor $w_1 w_2 = a$, brighter where it is sharper; on the maps, how sharp the floor is where a run ends"),
-                (LIMIT, r"yellow: the stretch of floor where descent can rest, $S < 2/\eta$, and the level $2/\eta$"),
+                (LIMIT, r"yellow: the stretch of floor where descent can rest, $S \le 2/\eta$, and the level $2/\eta$"),
                 (KEPT, r"purple, dashed: the curve $w_1^2 - w_2^2 = \text{its value at the start}$, which the flow never leaves; faint: descent's, where it is now"),
                 (OUTER, r"blue: $w_1$"),
                 (INNER, r"pink: $w_2$"),
@@ -2519,7 +2519,7 @@ impl Prod1 {
         ui::term(ui, "Imbalance:", r"$w_1^2 - w_2^2$. The flow keeps it; a step multiplies it by $1 - \eta^2 c^2 r^2$, which is below 0 where $|\eta c r| > 1$: the imbalance then changes sign, and descent jumps across one of the lines $w_1 = \pm w_2$ (across $w_1 = -w_2$ where $\eta c r > 1$, across $w_1 = w_2$ where $\eta c r < -1$; the factor chart dips below 0, the imbalance chart crosses it).");
         ui::term(ui, "Sharpness $S$:", r"the largest second derivative of the loss. On the floor $S = c(w_1^2 + w_2^2) = c\sqrt{(w_1^2 - w_2^2)^2 + 4a^2}$: least, $2c|a|$, where $|w_1| = |w_2|$.");
         ui::term(ui, "Half-way:", r"the moment the product $w_1 w_2$ reaches $a/2$.");
-        ui::term(ui, "Settles:", r"comes to rest: its steps shrink below $10^{-12}(1 + |w|)$. Near a point of the floor of sharpness $S$, each step multiplies the distance across the floor by about $1 - \eta S$, so descent can rest only where $\eta S < 2$.");
+        ui::term(ui, "Settles:", r"comes to rest: its steps shrink below $10^{-12}(1 + |w|)$. Near a point of the floor of sharpness $S$, each step multiplies the distance across the floor by about $1 - \eta S$, so descent can rest only where $\eta S \le 2$.");
         ui::term(ui, "Hops, thrown off:", "ends going back and forth between two points for ever; or its weights grow without bound.");
 
         ui::see_also(

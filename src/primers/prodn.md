@@ -1,6 +1,6 @@
 # The idea
 
-A network of two linear layers sends an input $x$ to $y = W_1W_2x$: the matrix $W_2$ acts first and $W_1$ second, so the whole network is one matrix, the product $P = W_1W_2$. Fitted to a target matrix $A$ by gradient descent from a small start, it learns the target's parts one at a time, the largest first, with pauses between them. This scene shows that, and why. It helps to know singular values and gradient descent.
+A network of two linear layers sends an input $x$ to $y = W_1W_2x$: $W_2$ acts first and $W_1$ second, so the whole network is one matrix, the product $P = W_1W_2$. Fitted to a target matrix $A$ by gradient descent from a small start, it learns the target's parts one at a time, the largest first, with pauses between them, if their sizes differ enough. The scene shows why. It helps to know singular values and gradient descent.
 
 # The mathematics
 
@@ -22,19 +22,19 @@ Suppose the start is lined up with the modes: mode $k$ goes in through $W_2$ wit
 
 $$ L = \tfrac12 \sum_k (a_k b_k - s_k)^2 $$
 
-Each mode is the two-weight problem of the scene on $y = w_1w_2x$, with slope $s_k$, and the modes never mix. For a balanced pair ($a_k = b_k$) gradient flow gives the product $p$ the rate $\dot p = 2p(s_k - p)$, so it follows a logistic curve (slow, fast, slow again), half way at
+Each mode is the two-weight problem of the scene on $y = w_1w_2x$, with slope $s_k$, and the modes never mix. For a balanced pair ($a_k = b_k$) gradient flow gives the product $p$ the rate $\dot p = 2p(s_k - p)$, so it follows a logistic curve, half way at
 
 $$ t_{1/2} = \frac{\ln(s_k/p_0 - 1)}{2 s_k} $$
 
-where $p_0$ is where it starts. Example: from $p_0 = 10^{-6}$, a mode with $s_k = 3$ is half learned at $t = \ln(2\,999\,999)/6 \approx 2.49$, and one with $s_k = 0.3$ only at about $21.0$. A start a hundred times smaller adds only about $\ln(100)/(2s_k)$ when $p_0$ is small. From other starts the modes are only nearly separate; the scene measures how nearly.
+where $p_0$ is where it starts. Example: from $p_0 = 10^{-6}$, a mode with $s_k = 3$ is half learned at $t = \ln(2\,999\,999)/6 \approx 2.49$, and one with $s_k = 0.3$ only at about $21.0$. A $p_0$ a hundred times smaller adds only about $\ln(100)/(2s_k)$ when $p_0$ is small. From other starts the modes can mix.
 
 ## Pauses at saddles
 
-The map that holds the first $k$ modes exactly and none of the rest is $A_k = \sum_{j \le k} s_j u_j v_j^\top$, the best map of rank $k$. Lined-up weights whose product is $A_k$ are a point where the gradient is 0, with the loss
+The map that holds the first $k$ modes exactly and none of the rest is $A_k = \sum_{j \le k} s_j u_j v_j^\top$, the best map of rank $k$. Lined-up weights whose product is $A_k$, with every other pair at $(0, 0)$, are a point where the gradient is 0, with the loss
 
 $$ \tfrac12 \sum_{j > k} s_j^2 $$
 
-It is no minimum: mode $k+1$'s pair sits at $(0, 0)$, a saddle, where the loss falls away in one direction. A run from a small start leaves it slowly: the loss comes down in stairs. With a hidden width $h$ below the number of modes, the product's rank is at most $h$, and the scene's runs end at $A_h$.
+If $k<h$ and $s_{k+1}>0$, it is no minimum: mode $k+1$'s pair sits at $(0, 0)$, a saddle, where the loss falls away in one direction. A run from a small start leaves it slowly: the loss comes down in stairs. With a hidden width $h$ below the number of modes, the product's rank is at most $h$, and from a random start the flow tends to $A_h$ if $s_h>s_{h+1}$.
 
 ## What the flow keeps, and what a step costs
 
@@ -44,17 +44,17 @@ At zero loss the sharpness $S$, the largest curvature of $L$, is $\sigma_1(W_1)^
 
 $$ S \ge 2 s_1 $$
 
-Descent can rest only where $\eta S < 2$, so with $\eta > 1/s_1$ no point of zero loss can hold it.
+Descent can rest only where $\eta S \le 2$, so with $\eta > 1/s_1$ no point of zero loss can hold it.
 
-From noisy data with a teacher of low rank, the loss is least at the least-squares fit, whose small singular values come from the noise: those switch on last.
+From noisy data with a teacher of low rank, the loss is least at the least-squares fit, whose small singular values, if the teacher's are large, come from the noise: those switch on last.
 
 # In the picture
 
-- The main chart: the singular values $\sigma_k(P)$ against time $t$, descent in cyan, flow dashed white, the levels $s_k$ in green (drag the bars beside it), each mode's pair in grey.
+- The main chart: the singular values $\sigma_k(P)$ against time $t$, descent in cyan, flow dashed white, the levels $s_k$ in green, each mode's pair in grey.
 - "loss": the stairs, with dashed levels $\tfrac12\sum_{j>k} s_j^2$ and pale green distances $\tfrac12\|P - A_k\|^2$.
 - "matrices": $W_1$, $W_2$, $P$, $A_k$ and $A$ as coloured cells.
 - "sharpness": $S$ in orange against $2/\eta$ in yellow; "kept": the change in $D$; "from data": the loss on fresh samples, red.
 
-> Try first "one singular value after another", then "stairs in the loss".
+> Try first "one singular value after another".
 
 see: prod1, prod2, lowrank, eos

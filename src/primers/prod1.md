@@ -36,11 +36,11 @@ On the floor the sharpness, the largest second derivative of $L$, is
 
 $$ S = c\,(w_1^2 + w_2^2) = c\sqrt{(w_1^2 - w_2^2)^2 + 4a^2} $$
 
-least, $2c|a|$, where $|w_1| = |w_2|$. So the flow lands somewhere flat from a balanced start (unless it goes into the saddle) and somewhere sharp from a lopsided one. Near the floor each step of descent multiplies the distance across it by about $1 - \eta S$, so descent can rest only where $\eta S < 2$. If no step lets the imbalance grow, it lands no sharper than the flow; a step too long for where the flow lands sends it elsewhere, and the scene measures where.
+least, $2c|a|$, where $|w_1| = |w_2|$. So the flow lands somewhere flat from a balanced start (unless it goes into the saddle) and somewhere sharp from a lopsided one. Near the floor each step of descent multiplies the distance across it by about $1 - \eta S$, so descent can rest only where $\eta S \le 2$. If no step lets the imbalance grow, it lands no sharper than the flow; a step too long for where the flow lands sends it elsewhere, and the scene measures where.
 
 # In the picture
 
-- The plane of the weights: the floor in orange, brighter where sharper; in yellow, where $\eta S < 2$; at the saddle, arrows along the way out and the way in.
+- The plane of the weights: the floor in orange, brighter where sharper; in yellow, where $\eta S \le 2$; at the saddle, arrows along the way out and the way in.
 - Cyan: descent, a dot at each step. White, dashed: the flow. Purple, dashed: the hyperbola the flow keeps to.
 - The data: the points, the slope $a$ in green, the lines of slope $w_1 w_2$.
 - The lenses: the product and the loss over time, the weights, the imbalance, the sharpness against $2/\eta$, where every start ends, how long starts of each size take.

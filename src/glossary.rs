@@ -435,6 +435,23 @@ pub const SECTIONS: &[(&str, &[Entry])] = &[
         ],
     ),
     (
+        "Two linear layers",
+        &[
+            e("linear network of two layers", r"$y = W_1 W_2 x$: an input multiplied by one matrix of weights and then by another, with nothing nonlinear between. It computes only what the one matrix $P = W_1 W_2$ does, yet its loss is not a bowl in the weights: for a target that is not 0 the origin is a saddle, the minima fill a whole floor, and how it learns depends on where it starts and on the length of the step.", "prod1"),
+            e("floor of a loss", r"The minima of a loss when they are not one point but a whole set: for $y = w_1 w_2 x$ fitted to a slope $a$, the curve $w_1 w_2 = a$. Every point of it fits equally well; they differ in sharpness.", "prod1"),
+            e("imbalance", r"$w_1^2 - w_2^2$ for two weights in a row; $W_1^\top W_1 - W_2 W_2^\top$ for two layers of matrices, $W_2$ acting first. Gradient flow keeps it exactly as it starts; a step of gradient descent on two weights multiplies it by $1 - \eta^2 c^2 r^2$, with $r = w_1 w_2 - a$ and $c$ the mean of $x^2$. On the floor of two weights, the smaller the imbalance in size, the flatter the place.", "prod1"),
+            e("balanced weights", r"Weights of two layers whose imbalance is 0: for two numbers, $|w_1| = |w_2|$. Of all the weights that fit, the balanced ones are the flattest: for two numbers fitted to a slope $a$, the points of the floor where the sharpness is least, $2c|a|$.", "prod1"),
+            e("half-way time", r"For two weights fitted to a slope $a$: when their product reaches $a/2$. From a start on $w_1 = w_2$ with a small product $p_0$, gradient flow takes $\ln(a/p_0 - 1)/(2ca)$, the product following a logistic curve: a start whose product is a thousand times smaller waits about $\ln(1000)/(2ca)$ longer, not a thousand times as long.", "prod1"),
+            e("mode of a map", r"One term $s_k u_k v_k^\top$ of a matrix's singular value decomposition: the map sends the unit direction $v_k$ to $s_k$ times the unit direction $u_k$.", "prod2"),
+            e("strength of a mode", r"$u_k^\top P v_k$: how much of a target's mode $k$ a map $P$ holds, measured in the target's own directions. It is $s_k$ once the mode is learned and can be negative; it is a singular value of $P$ only when $P$'s directions are the target's.", "prod2"),
+            e("lined-up start", r"Weights of two layers in which every mode of the target passes through a hidden unit of its own. With inputs of unit covariance each mode then learns apart from the others, exactly as two numbers $w_1 w_2$ fitted to the slope $s_k$, under gradient flow and under gradient descent alike.", "prod2"),
+            e("learning one mode at a time", r"What two linear layers do from a small random start when the target's singular values are well apart: its modes are learned one after another, the largest first, each after a wait that grows with the logarithm of how small the start is. Between two rises the loss rests near a saddle, at $\tfrac12 \sum_{j > k} s_j^2$ for inputs of unit covariance.", "prodn"),
+            e("narrow middle", r"A hidden layer with fewer units than the target has modes. The product of the two layers has rank at most the hidden width $h$, and the least loss within reach is that of the best map of rank $h$.", "prodn"),
+            e("sharpness at zero loss", r"For two linear layers fitted with inputs of unit covariance, at any weights of zero loss the sharpness is $\sigma_1(W_1)^2 + \sigma_1(W_2)^2$, the layers' largest singular values squared and added. It is at least $2s_1$, twice the target's largest singular value, and balanced weights reach that: so gradient descent with $\eta > 1/s_1$ can rest at no point of zero loss.", "prodn"),
+            e("early stopping", "Stopping training before the training loss is at its least. Two linear layers fitted to noisy data from a small start learn the large singular values of the least-squares fit first; when the small ones come mostly from the noise, the loss on fresh samples is least part of the way through, and stopping there beats training to the end.", "prodn"),
+        ],
+    ),
+    (
         "Looking inside a network",
         &[
             e("mechanistic interpretability", "Working out the algorithm a trained network runs, from its weights and activations, rather than only measuring what it outputs.", ""),

@@ -168,8 +168,8 @@ struct Problem {
     w2: Mat,
     d0: Mat,
     /// For each mode the pair of numbers of `prod1` it is compared with: (aₖ, bₖ) itself
-    /// for a lined-up start, otherwise the balanced pair whose product is the part of the
-    /// start that grows, |W₁ᵀuₖ + W₂vₖ|²/4.
+    /// for a lined-up start, otherwise the balanced pair whose product is what the start
+    /// leaves mode k to grow from (`left_to_grow`).
     pairs: Vec<[f64; 2]>,
     /// How long the runs go on (t), and the earliest time a logarithmic axis shows.
     end: f64,
@@ -244,15 +244,12 @@ impl Problem {
             Begin::Lined => product::aligned(&modes, &vec![out; r], &vec![inn; r], h),
         };
         let d0 = imbalance(&w1, &w2);
+        let left = left_to_grow(&w1, &w2, &modes, r);
         let pairs: Vec<[f64; 2]> = (0..r)
             .map(|k| match s.begin {
                 Begin::Lined if k < h => [out, inn],
                 Begin::Lined => [0.0, 0.0],
-                Begin::Random => {
-                    let (a, b) = (w1.t().times(&Mat { rows: m, cols: 1, at: modes.u.column(k) }), w2.times(&Mat { rows: n, cols: 1, at: modes.v.column(k) }));
-                    let grows = a.plus(&b, 1.0).square().sqrt() / 2.0;
-                    [grows, grows]
-                }
+                Begin::Random => [left[k], left[k]],
             })
             .collect();
         let sound = w1.finite() && w2.finite() && goal.finite() && modes.s.iter().all(|x| x.is_finite());
@@ -710,6 +707,40 @@ impl Sweep {
 
 // ----- what the scene measures ----------------------------------------------------------
 
+/// For a start that is not lined up: the weight of the balanced pair each of the first `r`
+/// modes is compared with. cₖ = ½(W₁ᵀuₖ + W₂vₖ) is the part of the start's hidden pattern
+/// for mode k that grows while the weights are small (the other part, ½(W₁ᵀuₖ − W₂vₖ),
+/// dies away). Once the modes before it are learned they hold hidden directions of their
+/// own, and what is left to mode k is cₖ's part at right angles to c₁ … cₖ₋₁: its length
+/// is the pair's weight, its square the product the pair starts from (nothing for a mode
+/// beyond the hidden width). Close for a small start and singular values well apart;
+/// with equal values the order, and so the split, is one choice of many.
+fn left_to_grow(w1: &Mat, w2: &Mat, modes: &Svd, r: usize) -> Vec<f64> {
+    let (m, n) = (w1.rows, w2.cols);
+    let mut held: Vec<Vec<f64>> = Vec::new();
+    let mut out = Vec::with_capacity(r);
+    for k in 0..r {
+        let (a, b) = (w1.t().times(&Mat { rows: m, cols: 1, at: modes.u.column(k) }), w2.times(&Mat { rows: n, cols: 1, at: modes.v.column(k) }));
+        let mut c: Vec<f64> = a.at.iter().zip(&b.at).map(|(x, y)| 0.5 * (x + y)).collect();
+        let whole = c.iter().map(|x| x * x).sum::<f64>().sqrt();
+        for e in &held {
+            let along: f64 = c.iter().zip(e).map(|(x, y)| x * y).sum();
+            for (x, y) in c.iter_mut().zip(e) {
+                *x -= along * y;
+            }
+        }
+        let left = c.iter().map(|x| x * x).sum::<f64>().sqrt();
+        // (a part that is nothing but rounding is nothing)
+        if left > 1e-9 * whole && left.is_finite() {
+            held.push(c.iter().map(|x| x / left).collect());
+            out.push(left);
+        } else {
+            out.push(0.0);
+        }
+    }
+    out
+}
+
 /// The share of a mode's value at which it is "half learned".
 const HALF: f64 = 0.5;
 
@@ -768,13 +799,22 @@ impl Run {
     }
 
     /// For how long the loss stays within a tenth of `level`: from when it first comes
-    /// that near to when it last is.
+    /// that near to when it last is, each on the straight line between the samples
+    /// either side of the crossing.
     #[cfg(test)]
     fn dwell(&self, level: f64) -> Option<(f64, f64)> {
-        let near = |s: &&Sample| (s.loss - level).abs() <= 0.1 * level;
-        let first = self.samples.iter().find(near)?;
-        let last = self.samples.iter().rev().find(near)?;
-        Some((first.t, last.t))
+        let off = |s: &Sample| (s.loss - level).abs() - 0.1 * level;
+        let n = self.samples.len();
+        let first = (0..n).find(|&i| off(&self.samples[i]) <= 0.0)?;
+        let last = (0..n).rev().find(|&i| off(&self.samples[i]) <= 0.0)?;
+        let cross = |out: usize, inside: usize| {
+            let (a, b) = (&self.samples[out], &self.samples[inside]);
+            let (fa, fb) = (off(a), off(b));
+            a.t + (b.t - a.t) * fa / (fa - fb)
+        };
+        let from = if first > 0 { cross(first - 1, first) } else { self.samples[0].t };
+        let to = if last + 1 < n { cross(last + 1, last) } else { self.samples[n - 1].t };
+        Some((from, to))
     }
 
     /// The least loss on fresh samples along the run, and when.
@@ -891,19 +931,19 @@ const BASE: Setup = Setup {
 const LOOK: Looking = Looking { lens: Lens::Loss, lines: Lines::Values, log: false };
 
 const TRIALS: [Trial; 8] = [
-    Trial { button: "one singular value after another", caption: r"From a start of size 0.001, the product's five singular values rise one after another, largest first, each slowly, then fast, then slowly again to its green level $s_k$. The flow (white) is half way at $t = 2.23$, 3.66, 6.66, 12.6 and 21.0; descent with $\eta = 0.1$ (cyan) 0.27 to 0.36 later. Those times are 6.5 to 8.2 times $1/s_k$. Grey: each mode's own pair of numbers from the scene on two weights, started from the part of the start that grows in that mode: the first two modes keep to theirs (half way within 0.004 of it), the last three fall behind, by 0.55, 2.2 and 3.3. On a logarithmic time axis (“log $t$” over the chart) the rises come 0.21 to 0.28 decades apart.", setup: BASE, looking: LOOK, stop: None },
+    Trial { button: "one singular value after another", caption: r"From a start of size 0.001, the product's five singular values rise one after another, largest first, each slowly, then fast, then slowly again to its green level $s_k$. The flow (white) is half way at $t = 2.23$, 3.66, 6.66, 12.6 and 21.0; descent with $\eta = 0.1$ (cyan) 0.27 to 0.36 later. Those times are 6.5 to 8.2 times $1/s_k$. Grey: each mode's own pair of numbers from the scene on two weights, started from what the start leaves that mode to grow from once the modes before it are learned (Words): all five keep to theirs, half way within 0.003 of it. On a logarithmic time axis (“log $t$” over the chart) the rises come 0.21 to 0.28 decades apart.", setup: BASE, looking: LOOK, stop: None },
     Trial {
         button: "stairs in the loss",
-        caption: r"Three modes far apart, $s = 3, 1, 0.3$, on a logarithmic time axis. The loss comes down in stairs and rests on each dashed level: within a tenth of $\tfrac12(s_2^2 + s_3^2) = 0.545$ from $t = 2.9$ to 7.1, and of $\tfrac12 s_3^2 = 0.045$ from 9.8 to 26.5 (the flow). On each step the product holds the first modes and none of the rest: a map where the gradient is 0 and the loss still falls away in some direction, a saddle. The pale green curves show how close the run comes to those maps: $\tfrac12\|P - A_1\|^2$ dips under $10^{-7}$, $\tfrac12\|P - A_2\|^2$ under $3 \times 10^{-9}$.",
+        caption: r"Three modes far apart, $s = 3, 1, 0.3$, on a logarithmic time axis. The loss comes down in stairs and rests on each dashed level: within a tenth of $\tfrac12(s_2^2 + s_3^2) = 0.545$ from $t = 2.9$ to 7.2, and of $\tfrac12 s_3^2 = 0.045$ from 9.8 to 26.5 (the flow). On each step the product holds the first modes and none of the rest, and the weights almost nothing of the rest: near a point where the gradient is 0 and the loss still falls away in some direction, a saddle. The pale green curves show how close the run comes to those maps: $\tfrac12\|P - A_1\|^2$ dips under $10^{-7}$, $\tfrac12\|P - A_2\|^2$ under $3 \times 10^{-9}$.",
         setup: Setup { n: 3, m: 3, h: 3, s: values([3.0, 1.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0]), dirs: 2, seed: 2, ..BASE },
         looking: Looking { log: true, ..LOOK },
         stop: None,
     },
-    Trial { button: "a start ten times smaller", caption: r"The first experiment with every entry of the start ten times smaller, so its product a hundred times smaller. Each mode is half learned later, by 0.77, 1.28, 2.13, 3.55 and 5.92 for the flow: $\ln(10)/s_k$, to within 0.003. A start a hundred times smaller costs a wait longer by $\ln(100)/(2s_k)$, not a hundred times as long. The modes keep their order, and the gaps between them widen, the more the smaller the mode.", setup: Setup { size: 1e-4, ..BASE }, looking: LOOK, stop: None },
-    Trial { button: "a large start", caption: r"Every entry of size 0.5 (step 0.02): three singular values are above half their target's from the start. No stairs: the loss is within a tenth of the first two dashed levels for less than 0.1 (from the first experiment's small start, 0.49 and 1.4), and the product comes near none of the best maps of lower rank ($\tfrac12\|P - A_k\|^2$ stays above 1.47, 0.33, 0.074 and 0.012 for $k = 1$ to 4; from the small start, under 0.008). In this lens: the imbalance is large, $\|D(0)\| = 2.39$; the flow keeps it (it moves by $10^{-10}$ at most, rounding), descent moves it by 0.040, and over the steps tried that change grows in proportion to $\eta$. The run ends sharper than $2s_1 = 6$, at $S = 6.65$.", setup: Setup { size: 0.5, eta: 0.02, ..BASE }, looking: Looking { lens: Lens::Kept, ..LOOK }, stop: None },
+    Trial { button: "a start ten times smaller", caption: r"The first experiment with every entry of the start ten times smaller, so its product a hundred times smaller. Each mode is half learned later, by 0.77, 1.28, 2.13, 3.55 and 5.92 for the flow: $\ln(10)/s_k$, to within 0.003. Each time the entries shrink tenfold the wait grows by another $\ln(10)/s_k$, not tenfold. The modes keep their order, and the gaps between them widen, the more the smaller the mode.", setup: Setup { size: 1e-4, ..BASE }, looking: LOOK, stop: None },
+    Trial { button: "a large start", caption: r"A start of size 0.5 (step 0.02): three singular values are above half their target's from the start. No stairs: the loss is within a tenth of the first two dashed levels for at most 0.11 (from the first experiment's small start, 0.57 and 1.5), and the product comes near none of the best maps of lower rank ($\tfrac12\|P - A_k\|^2$ stays above 1.47, 0.33, 0.074 and 0.012 for $k = 1$ to 4; from the small start, under 0.008). In this lens: the imbalance is large, $\|D(0)\| = 2.39$; the flow keeps it (it moves by under $10^{-10}$, the error of the numerical method), descent moves it by 0.040, and over the steps tried that change grows in proportion to $\eta$. The run ends sharper than $2s_1 = 6$, at $S = 6.65$.", setup: Setup { size: 0.5, eta: 0.02, ..BASE }, looking: Looking { lens: Lens::Kept, ..LOOK }, stop: None },
     Trial { button: "a narrow middle", caption: r"A hidden width of 2 for the five modes of the first experiment: the product can hold two. It learns the two largest as before and stops there: the loss ends on the last dashed level, $\tfrac12(s_3^2 + s_4^2 + s_5^2) = 0.869$, and the product at the best map of rank 2, with $\tfrac12\|P - A_2\|^2$ under $5 \times 10^{-6}$ at the end. In the grids, $P$ is $A$ without its finer detail. Any other map holding two of the modes exactly (the first and the third, say) has zero gradient too, but is a saddle.", setup: Setup { h: 2, ..BASE }, looking: Looking { lens: Lens::Matrices, ..LOOK }, stop: None },
-    Trial { button: "stop early", caption: r"Six modes, two large ($s = 3, 2$) and four small, a hidden layer wide enough for all six, and the film stopped at $t = 6.2$. Descent's product is then within $\tfrac12\|P - A_2\|^2 = 4.5 \times 10^{-7}$ of the best map of rank 2, its other four singular values under 0.001, though nothing in the loss asks for a low rank: play on and it learns all six. Between two rises this run comes near the best map of each rank in turn: $\tfrac12\|P - A_k\|^2$ dips under 0.008 for every $k$.", setup: Setup { n: 6, m: 6, h: 6, s: values([3.0, 2.0, 0.6, 0.4, 0.3, 0.2, 0.0, 0.0]), ..BASE }, looking: Looking { lens: Lens::Matrices, ..LOOK }, stop: Some(6.2) },
-    Trial { button: "a step at the edge", caption: r"A step of $\eta = 0.35$, just over $1/s_1 = 0.333$. Every point of zero loss has $S \ge 2s_1 = 6$, more than $2/\eta = 5.71$, so descent can rest at none. It learns the four smaller modes as the flow does, but mode 1 ends hopping for ever between strengths 2.29 and 3.57 (around $s_1 = 3$), and the loss between 0.163 and 0.255 instead of falling to 0. Just under, with $\eta = 0.32$, descent settles where the flow does, at $S = 6.00 < 2/\eta = 6.25$.", setup: Setup { eta: 0.35, ..BASE }, looking: Looking { lens: Lens::Sharpness, ..LOOK }, stop: None },
+    Trial { button: "stop early", caption: r"Six modes, two large ($s = 3, 2$) and four small, a hidden layer wide enough for all six, and the film stopped at $t = 6.2$. Descent's product is then within $\tfrac12\|P - A_2\|^2 = 4.4 \times 10^{-7}$ of the best map of rank 2, its other four singular values under 0.001, though nothing in the loss asks for a low rank: play on and it learns all six. Between two rises this run comes near the best map of each rank in turn: $\tfrac12\|P - A_k\|^2$ dips under 0.008 for every $k$.", setup: Setup { n: 6, m: 6, h: 6, s: values([3.0, 2.0, 0.6, 0.4, 0.3, 0.2, 0.0, 0.0]), ..BASE }, looking: Looking { lens: Lens::Matrices, ..LOOK }, stop: Some(6.2) },
+    Trial { button: "a step at the edge", caption: r"A step of $\eta = 0.35$, just over $1/s_1 = 1/3$. Every point of zero loss has $S \ge 2s_1 = 6$, more than $2/\eta = 5.71$, so descent can rest at none. It learns the four smaller modes as the flow does, but mode 1 ends hopping for ever between strengths 2.29 and 3.57 (around $s_1 = 3$), and the loss between 0.163 and 0.255 instead of falling to 0. Just under, with $\eta = 0.32$, descent settles where the flow does, at $S = 6.00 < 2/\eta = 6.25$.", setup: Setup { eta: 0.35, ..BASE }, looking: Looking { lens: Lens::Sharpness, ..LOOK }, stop: None },
     Trial {
         button: "from data: signal first, noise later",
         caption: r"Twenty noisy pairs ($\sigma = 0.5$) from a teacher of rank 2 ($s = 2, 1$; six inputs and outputs), on a logarithmic time axis. The training loss falls to its floor, 0.576. The loss on fresh samples (red) falls while the teacher's two modes are learned, is least, 0.937, near $t = 11$, then rises to 1.14 as the fit's smaller singular values (0.46, 0.38, 0.14: noise) switch on. Stopping there beats the end by 0.20; by 0.06 from a start of size 0.5, by 0.003 with 200 pairs, and by 0.005 with noise 0.1.",
@@ -2086,7 +2126,7 @@ impl ProdN {
         self.now_line(f, &p);
         if let Some(last) = self.flow.last() {
             let at = p.at(self.tx(last.t), lg(last.kept).max(p.y[0]));
-            labels.push(Label::new(at + Vec2::new(-4.0, -6.0), Align2::RIGHT_BOTTOM, "flow: rounding only", FLOW).key("flow"));
+            labels.push(Label::new(at + Vec2::new(-4.0, -6.0), Align2::RIGHT_BOTTOM, "flow: numerical error only", FLOW).key("flow"));
         }
         let moving = self.look.labels[L_LENS].place(f, (p.rect.0, Vec2::new(lay.lens.1.x - 2.0, p.rect.1.y)), size, K_LEAD, labels);
         // the whole run's change against the step
@@ -2368,7 +2408,7 @@ impl ProdN {
             ui::note(
                 ui,
                 &format!(
-                    r"Every point of zero loss has $S = \sigma_1(W_1)^2 + \sigma_1(W_2)^2 \ge 2\sigma_1(W_1)\sigma_1(W_2) \ge 2s_1 = {}$, so for $\eta > 1/s_1 = {}$ descent can rest at none of them.",
+                    r"Every point of zero loss has $S = \sigma_1(W_1)^2 + \sigma_1(W_2)^2 \ge 2\sigma_1(W_1)\sigma_1(W_2) \ge 2s_1 = {}$, so for $\eta > 1/s_1 \approx {}$ descent can rest at none of them.",
                     n3(2.0 * s1),
                     n3(1.0 / s1)
                 ),
@@ -2399,12 +2439,12 @@ impl ProdN {
         ui::term(
             ui,
             "Pair of numbers:",
-            r"the scene on two weights: $w_1w_2$ fitted to a slope. From a start lined up with the modes, mode $k$ moves exactly as such a pair with slope $s_k$ (grey, under it). From another start, the grey curve is the balanced pair started at $|W_1^\top u_k + W_2 v_k|^2/4$, the part of the start that grows in mode $k$.",
+            r"the scene on two weights: $w_1w_2$ fitted to a slope. For a target map, from a start lined up with its modes, mode $k$ moves exactly as such a pair with slope $s_k$ (grey, under it); from data the inputs' covariance mixes the modes. From another start, the grey curve is the balanced pair started from what is left for mode $k$ to grow from: with $c_k = \tfrac12(W_1^\top u_k + W_2 v_k)$, the part of the start that grows in mode $k$ while the weights are small, the squared length of $c_k$'s part at right angles to $c_1, \ldots, c_{k-1}$, whose hidden directions the modes before it have taken. Close for a small start and singular values well apart.",
         );
         ui::term(ui, "Half learned:", r"a mode, when its strength first reaches $s_k/2$ (the times the numbers give).");
         ui::term(ui, "Saddle:", "a point where the gradient is 0 and the loss falls in some direction: learning slows down near one.");
         ui::term(ui, r"Best map of rank $k$, $A_k$:", r"the target's first $k$ modes and none of the rest: no map of rank $k$ is nearer to $A$.");
-        ui::term(ui, "Sharpness:", r"the loss's largest second derivative (the largest eigenvalue of its Hessian). Descent can rest only where $\eta S < 2$.");
+        ui::term(ui, "Sharpness:", r"the loss's largest second derivative (the largest eigenvalue of its Hessian). Descent can rest only where $\eta S \le 2$.");
         ui::term(ui, "Imbalance:", r"$W_1^\top W_1 - W_2W_2^\top$: the flow keeps it, and a step changes it by $\eta^2(\ldots)$.");
         ui::term(ui, "Gradient flow:", r"the path $\dot W = -\nabla L$ that steps of descent trace as $\eta$ shrinks to nothing.");
 
@@ -2636,8 +2676,18 @@ mod tests {
         }
         // against each mode's pair of numbers
         let pair: Vec<f64> = (0..5).map(|k| p.pair_half(k).unwrap()).collect();
-        assert!((flow[0] - pair[0]).abs() < 0.004 && (flow[1] - pair[1]).abs() < 0.004, "{flow:?} {pair:?}");
-        assert!(reads(flow[2] - pair[2], 2, "0.55") && reads(flow[3] - pair[3], 1, "2.2") && reads(flow[4] - pair[4], 1, "3.3"), "{flow:?} {pair:?}");
+        // (each started from what the start leaves its mode to grow from: `left_to_grow`)
+        let off: Vec<f64> = (0..5).map(|k| flow[k] - pair[k]).collect();
+        assert!(off.iter().all(|d| d.abs() < 0.003), "{off:?}");
+        // where the whole of cₖ would put the last three 0.5, 2.2 and 3.3 too early
+        let whole: Vec<f64> = (0..5)
+            .map(|k| {
+                let (a, b) = (p.w1.t().times(&Mat { rows: 5, cols: 1, at: p.modes.u.column(k) }), p.w2.times(&Mat { rows: 5, cols: 1, at: p.modes.v.column(k) }));
+                let c = a.plus(&b, 1.0).square().sqrt() / 2.0;
+                Pair::new(p.modes.s[k], 1.0).time_to([c, c], HALF * p.modes.s[k]).unwrap()
+            })
+            .collect();
+        assert!(flow[2] - whole[2] > 0.5 && flow[3] - whole[3] > 2.0 && flow[4] - whole[4] > 3.0, "{flow:?} {whole:?}");
         // on a logarithmic axis, nearly evenly spaced
         let gaps: Vec<f64> = flow.windows(2).map(|w| (w[1] / w[0]).log10()).collect();
         assert!(gaps.iter().all(|g| (0.21..=0.28).contains(g)), "{gaps:?}");
@@ -2653,9 +2703,10 @@ mod tests {
         assert_eq!(p.levels.len(), 4);
         assert!(reads(p.levels[1], 3, "0.545") && reads(p.levels[2], 3, "0.045"));
         let (a, b) = s.flow.dwell(p.levels[1]).unwrap();
-        assert!(reads(a, 1, "2.9") && reads(b, 1, "7.1"), "{a} {b}");
+        // (a stretch is rounded inward)
+        assert!((2.85..=2.9).contains(&a) && (7.2..7.25).contains(&b), "{a} {b}");
         let (a, b) = s.flow.dwell(p.levels[2]).unwrap();
-        assert!(reads(a, 1, "9.8") && reads(b, 1, "26.5"), "{a} {b}");
+        assert!((9.75..=9.8).contains(&a) && (26.5..26.55).contains(&b), "{a} {b}");
         for r in [&s.flow, &s.descent] {
             assert!(r.nearest(1).unwrap().0 < 1e-7 && r.nearest(2).unwrap().0 < 3e-9);
         }
@@ -2708,12 +2759,12 @@ mod tests {
         for k in 1..3 {
             for r in [&s.flow, &s.descent] {
                 let (a, b) = r.dwell(p.levels[k]).unwrap();
-                assert!(b - a < 0.1, "{k}: {a} {b}");
+                assert!(b - a < 0.11, "{k}: {a} {b}");
             }
         }
         let (a, b) = small.flow.dwell(small.problem.levels[1]).unwrap();
         let (c, d) = small.flow.dwell(small.problem.levels[2]).unwrap();
-        assert!(reads(b - a, 2, "0.49") && reads(d - c, 1, "1.4"), "{} {}", b - a, d - c);
+        assert!(reads(b - a, 2, "0.57") && reads(d - c, 1, "1.5"), "{} {}", b - a, d - c);
     }
 
     #[test]
@@ -2747,7 +2798,7 @@ mod tests {
         }
         assert!(!s.clock.film.playing && (s.clock.now() - 6.2).abs() < 1e-9 && frames > 60);
         let d = s.descent.at_time(6.2).unwrap();
-        assert!((d.t - 6.2).abs() < 1e-9 && d.held == 2 && d.near[2] < 4.5e-7, "{:?}", d.near);
+        assert!((d.t - 6.2).abs() < 1e-9 && d.held == 2 && reads(d.near[2] * 1e7, 1, "4.4"), "{:?}", d.near);
         assert!(d.sv[2..].iter().all(|v| *v < 0.001) && s.problem.setup.h == 6);
         assert_eq!(s.descent.last().unwrap().held, 6);
         assert!((1..=5).all(|k| s.descent.nearest(k).unwrap().0 < 0.008));
@@ -2790,7 +2841,7 @@ mod tests {
     fn a_step_at_the_edge() {
         let s = run(6);
         let p = &s.problem;
-        assert!(reads(1.0 / p.modes.s[0], 3, "0.333") && reads(2.0 / p.setup.eta, 2, "5.71"));
+        assert!(p.modes.s[0] == 3.0 && reads(2.0 / p.setup.eta, 2, "5.71"));
         assert_eq!(s.descent.ending(), Ending::Hops);
         let now = strengths(&s.descent.w1.times(&s.descent.w2), &p.modes);
         let (a, b) = s.descent.before.last().unwrap();
