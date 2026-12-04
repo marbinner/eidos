@@ -28,7 +28,7 @@ pub const DEF: SceneDef = SceneDef {
     id: "fisherinfo",
     title: "Fisher information",
     group: TOGETHER,
-    blurb: "How much one observation says about a parameter: the spread of the score, the curvature of the log-likelihood, and the limit it puts on any unbiased estimate.",
+    blurb: "How much one observation says about a parameter: the spread of the score, the curvature of the log-likelihood, and the limit it puts, in a smooth model, on any unbiased estimate.",
     make: |_| Box::new(FisherScene::create()),
 };
 
@@ -961,7 +961,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "mean against median",
-        caption: r"A bell of known spread 1: $I(\mu) = 1$, and the limit is $1/n$. The mean is unbiased and reaches it exactly: measured at 0.98, 1.02 and 1.01 times the limit at $n = 10$, 100 and 1 000 (4 000 simulated samples of each; such a measure wobbles by about 2 %). The median is unbiased too, but its variance tends to $\pi/2 = 1.57$ times the limit (64 % efficient): measured 1.36, 1.61 and 1.59. For a bell, the median throws away what the sizes of the values say.",
+        caption: r"A bell of known spread 1: $I(\mu) = 1$, and the limit is $1/n$. The mean is unbiased and reaches it exactly: measured at 0.98, 1.02 and 1.01 times the limit at $n = 10$, 100 and 1 000 (4 000 simulated samples of each; such a measure wobbles by about 2 %). The median is unbiased too, but its variance tends to $\pi/2 = 1.57$ times the limit (64 % efficient): measured 1.36, 1.61 and 1.59. The median ignores how far the other values lie from the middle one, only which side they fall on; for a bell those distances carry information.",
         kind: Kind::Bell,
         setting: 1.0,
         lens: Lens::Limit,
@@ -970,7 +970,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "a Cauchy's centre",
-        caption: r"A Cauchy has $I = 1/2$, so the limit is $2/n$. Its maximum-likelihood estimate comes to it as $n$ grows: 1.46, 1.02 and 0.99 times the limit at $n = 10$, 100 and 1 000 (4 000 samples each). The median's variance tends to $\pi^2/(4n)$, $\pi^2/8 = 1.23$ times the limit (81 % efficient): measured 1.63, 1.27 and 1.23. The mean has no variance at all: the mean of $n$ Cauchy values is as spread as one value, and at $n = 1\,000$, 88 % of its $\sqrt n$-scaled errors lie off the chart.",
+        caption: r"A Cauchy has $I = 1/2$, so the limit is $2/n$. Its maximum-likelihood estimate comes to it as $n$ grows: 1.46, 1.02 and 0.99 times the limit at $n = 10$, 100 and 1 000 (4 000 samples each). $n$ times the median's variance tends to $\pi^2/4$, which is $\pi^2/8 = 1.23$ times the limit (81 % efficient): measured 1.63, 1.27 and 1.23. The mean has no variance at all: the mean of $n$ Cauchy values is as spread as one value, and at $n = 1\,000$, 88 % of its $\sqrt n$-scaled errors lie off the chart.",
         kind: Kind::Cauchy,
         setting: 0.0,
         lens: Lens::Limit,
@@ -978,7 +978,7 @@ const TRIALS: [Trial; 7] = [
         delta: 0.7,
     },
     Trial {
-        button: "a model that beats the limit",
+        button: "a model the limit does not cover",
         caption: r"Uniform from 0 to $\theta = 1$: the values it can give depend on $\theta$, and the limit's conditions fail. Every score is $-1/\theta$: they do not balance. Put $\operatorname{E}[s^2] = 1/\theta^2$ into the formula all the same and it says $\theta^2/n$. Yet $(n + 1)/n$ times the largest value is unbiased with variance $\theta^2/(n(n + 2))$: measured at 0.087, 0.0097 and 0.0010 times that would-be limit at $n = 10$, 100 and 1 000. Its error shrinks like $1/n$, not $1/\sqrt n$, so its $\sqrt n$-scaled pile collapses to a spike. Even twice the mean, of variance $\theta^2/(3n)$, comes in at about a third: 0.34, 0.33 and 0.33.",
         kind: Kind::Top,
         setting: 1.0,
@@ -997,7 +997,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "how far apart are neighbours?",
-        caption: r"A coin with $p = 0.3$ against one with $p = 0.2$: the Kullback–Leibler divergence is 0.0257, and $\tfrac12 I\delta^2 = 0.0312$. At $\delta = 0$ the two curves meet with the same curvature, $I$; they stay within 10 % of each other for $-0.038 < \delta < 0.043$. Further out the divergence leans: a step of 0.1 towards 0 costs 0.044, one away 0.026, as coins near 0 are easier to tell apart. In the log-odds, the coin's natural parameter, $I = A''(\eta) = p(1 - p) = 0.16$: the variance of a toss, and the curvature of the exponential family's $A$.",
+        caption: r"A coin with $p = 0.3$ against one with $p = 0.2$: the Kullback–Leibler divergence is 0.0257, and $\tfrac12 I\delta^2 = 0.0312$. At $\delta = 0$ the two curves meet with the same curvature, $I$; $\tfrac12 I\delta^2$ stays within 10 % of the divergence for $-0.037 < \delta < 0.042$. Further out the divergence leans: a step of 0.1 towards 0 costs 0.044, one away 0.026, as coins near 0 are easier to tell apart. In the log-odds, the coin's natural parameter, $I = A''(\eta) = p(1 - p) = 0.16$: the variance of a toss, and the curvature of the exponential family's $A$.",
         kind: Kind::Coin,
         setting: 0.2,
         lens: Lens::Distance,
@@ -1532,7 +1532,7 @@ impl Scene for FisherScene {
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
         ui::note(
             ui,
-            r"How much does one observation say about a parameter $\theta$? Take the logarithm of the model's density at the observation, $\ln f(x \mid \theta)$, and its slope in $\theta$ at the true value: the score $s$. It says which way, and how hard, that one observation pulls an estimate of $\theta$. Over many observations the pulls balance (their average is 0, if the values the model can give do not depend on $\theta$), and their variance is the Fisher information:",
+            r"How much does one observation say about a parameter $\theta$? Take the logarithm of the model's density at the observation, $\ln f(x \mid \theta)$, and its slope in $\theta$ at the true value: the score $s$. It says which way, and how hard, that one observation pulls an estimate of $\theta$. Over many observations the pulls balance (their average is 0, when the model is smooth in $\theta$ and the values it can give do not depend on $\theta$), and their variance is the Fisher information:",
         );
         ui::equation(ui, r"I(\theta) = \operatorname{E}\big[s(X)^2\big] = -\operatorname{E}\Big[\frac{\partial^2}{\partial\theta^2} \ln f(X \mid \theta)\Big]");
         ui::note(
@@ -1597,7 +1597,7 @@ impl Scene for FisherScene {
                     self.size = size;
                 }
                 if self.lens == Lens::Limit {
-                    ui::note(ui, r"Each pile is $\sqrt n$ times the errors of one estimate over 4 000 simulated samples of $n$; the green bell has the variance $1/I$, below which no unbiased estimate's variance can go, at any $n$ (a sample of 4 000 can fall a little below by chance).");
+                    ui::note(ui, r"Each pile is $\sqrt n$ times the errors of one estimate over 4 000 simulated samples of $n$; the green bell has the variance $1/I$, below which no unbiased estimate's variance can go, at any $n$, when the limit's conditions hold (for the uniform they do not, and the bell is only what the formula would give); a sample of 4 000 can fall a little below by chance.");
                 } else {
                     ui::note(ui, r"2 000 simulated samples of $n$ from the standard bell; for each, the maximum-likelihood $\hat\mu$ and $\hat\sigma$ (dividing by $n$).");
                 }
@@ -1644,7 +1644,7 @@ impl Scene for FisherScene {
         ui::term(
             ui,
             "Natural gradient:",
-            r"a step measured with this ruler: the gradient divided by $I$ (by the matrix $I$, for several parameters), so that it does not depend on how the parameter is written.",
+            r"a step measured with this ruler: the gradient divided by $I$ (by the matrix $I$, for several parameters), so that, for a small step, where it leads does not depend on how the parameter is written (to first order in its length).",
         );
 
         ui::section(ui, "Numbers");
@@ -2719,7 +2719,10 @@ impl FisherScene {
         let agree = match m.kind {
             Kind::Bell => r"For a bell's centre they are equal at every $\delta$: the divergence is exactly $\delta^2/(2\sigma^2)$.".to_string(),
             Kind::Top => r"Not even close: the divergence grows like $\delta$, not $\delta^2$, and is infinite below 0.".to_string(),
-            _ => format!(r"Within 10 % of each other for ${} < \delta < {}$.", num_sig(a, 2), num_sig(b, 2)),
+            _ => {
+                let (a, b) = band_inside(a, b);
+                format!(r"$\tfrac12 I\delta^2$ within 10 % of the divergence for ${} < \delta < {}$.", num(a, 3), num(b, 3))
+            }
         };
         f.text_px(at, agree, lay.small, pal::DIM, Align2::LEFT_TOP);
         let family = match m.kind {
@@ -2745,7 +2748,7 @@ impl FisherScene {
             format!(r"$I(\mu, \sigma) = \operatorname{{diag}}(1/\sigma^2,\ 2/\sigma^2)$; each dot one of {} samples; green: 95 % of the limit", num_count(CLOUD_REPS))
         } else {
             format!(
-                r"For a bell, $I(\mu, \sigma) = \operatorname{{diag}}(1/\sigma^2,\ 2/\sigma^2)$: no term between the two, so each is learned as if the other were known. Each dot is one of {} simulated samples of $n$ from the standard bell: $\sqrt n$ times the errors of $\hat\mu$ and $\hat\sigma$. Green: the ellipse that holds 95 % of the limit, the bell with covariance $I^{{-1}}$.",
+                r"For a bell, $I(\mu, \sigma) = \operatorname{{diag}}(1/\sigma^2,\ 2/\sigma^2)$: no term between the two, so in large samples each is learned as if the other were known. Each dot is one of {} simulated samples of $n$ from the standard bell: $\sqrt n$ times the errors of $\hat\mu$ and $\hat\sigma$. Green: the ellipse that holds 95 % of the limit, the bell with covariance $I^{{-1}}$.",
                 num_count(CLOUD_REPS)
             )
         };
@@ -2850,6 +2853,12 @@ fn agreement_of(m: Model, tol: f64) -> [f64; 2] {
         last
     };
     [out(below, -1.0), out(above, 1.0)]
+}
+
+/// The two ends of a band of δ, each rounded to the inside at three decimals: the band
+/// written is then never wider than the one measured.
+fn band_inside(a: f64, b: f64) -> (f64, f64) {
+    ((a * 1000.0).ceil() / 1000.0, (b * 1000.0).floor() / 1000.0)
 }
 
 #[cfg(test)]
@@ -3212,7 +3221,11 @@ mod tests {
         assert_eq!(num_sig(m.kl(0.1), 3), "0.0257");
         assert_eq!(num_sig(0.5 * m.info() * 0.01, 3), "0.0312");
         let [a, b] = s.agreement();
-        assert_eq!((num_sig(a, 2), num_sig(b, 2)), ("−0.038".to_string(), "0.043".to_string()));
+        // (the band as the caption and the label write it: each end rounded to the inside)
+        let (ia, ib) = band_inside(a, b);
+        assert!(ia >= a && ib <= b && ia - a < 1e-3 && b - ib < 1e-3);
+        assert_eq!((num(ia, 3), num(ib, 3)), ("−0.037".to_string(), "0.042".to_string()));
+        assert!(TRIALS[6].caption.contains(&format!(r"for $-{} < \delta < {}$", num(-ia, 3), num(ib, 3))), "{}", TRIALS[6].caption);
         assert_eq!((num_sig(m.kl(-0.1), 2), num_sig(m.kl(0.1), 2)), ("0.044".to_string(), "0.026".to_string()));
         // just beyond the range they differ by more than 10 %
         for d in [a * 1.02, b * 1.02] {

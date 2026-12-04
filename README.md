@@ -162,7 +162,10 @@ needs its brackets (`sin(x)`, not `sin x`).
   unbiased estimate and a model that escapes it). Both parts stand on
   `src/math/laws.rs`: every distribution behind one interface, with the exponential
   family, conjugate pairs and Fisher information, each formula checked in its tests
-  against a numerical integral or another distribution.
+  against a numerical integral or another distribution. The texts and primers of these
+  twenty-two scenes were each read by an independent examiner, who recomputed every
+  number and checked every statement against a derivation or a computation; what they
+  found (conditions left out, mostly) is corrected.
 - **Causal inference**: confounding and Simpson's paradox; seeing against doing (an
   intervention cuts the arrows into what is set); chains, forks and colliders; which
   variables to adjust for (the back-door rule); counterfactuals for one unit. Then finding

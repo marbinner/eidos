@@ -699,7 +699,7 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "predicting the next value",
-        caption: r"Five counts and a gamma prior worth 1 count at 3: what will the next count be? Plugging in the estimate, 3.33, gives a Poisson (orange dots). But $\lambda$ is still unsure, and averaging the Poisson over the posterior gives a negative binomial (yellow bars): the same mean, 3.33, but a variance $1 + 1/(\nu + n) = 1 + 1/6$ times as large, 3.89 against 3.33, with more probability at 0 and far above the mean. The factor depends on nothing but $\nu + n$, and the dot on the lower chart follows it down as counts come: click +100 and it is 1.01. For coin tosses the prediction is the beta-binomial, and for a bell whose spread is unknown too, Student's $t$.",
+        caption: r"Five counts and a gamma prior worth 1 count at 3: what will the next count be? Plugging in the estimate, 3.33, gives a Poisson (orange dots). But $\lambda$ is still unsure, and averaging the Poisson over the posterior gives a negative binomial (yellow bars): the same mean, 3.33, but a variance $1 + 1/(\nu + n) = 1 + 1/6$ times as large, 3.89 against 3.33, with more probability at 0 and 1 and at every count from 6 up, less from 2 to 5. The factor depends on nothing but $\nu + n$, and the dot on the lower chart follows it down as counts come: click +100 and it is 1.01. For coin tosses the prediction is the beta-binomial, and for a bell whose spread is unknown too, Student's $t$.",
         pair: Pair::Counts,
         lens: Lens::Next,
         worth: 1.0,
@@ -1462,7 +1462,7 @@ impl ConjugateScene {
             ui,
             match self.lens {
                 Lens::Rule => "The five pairs as one line of the exponential family, and the step the data make here.",
-                Lens::Next => "The prediction for the next value against plugging in the estimate, and how much wider it is.",
+                Lens::Next => r"The prediction for the next value against plugging in the estimate, and how much wider it is. For a bell's mean the fainter yellow curve is the prediction if $\sigma$ were unknown too, under a normal–inverse-gamma prior worth the same $\nu$, as if its $\nu$ imagined values had spread 1: Student's $t$ with $\nu + n$ degrees of freedom.",
                 Lens::Humps => "The prior becomes a mixture of two humps (set under “The prior”), and the chart shows their weights as the data come.",
                 Lens::Much => "The posterior beside the bell it tends to with much data, and the gap between them as the data grow.",
             },
@@ -2625,7 +2625,7 @@ impl ConjugateScene {
         if let Some(t) = t_law {
             let x = t.location + 2.2 * t.scale;
             let tat = p.at(x, t.density(x));
-            labels.push(Label::new(tat + Vec2::new(8.0, -4.0), Align2::LEFT_BOTTOM, format!(r"$\sigma$ unknown too: Student's $t$, {} degrees of freedom", num_short(t.df, 4)), ESTIMATE.a(0.8)).leader(tat).key("t"));
+            labels.push(Label::new(tat + Vec2::new(8.0, -4.0), Align2::LEFT_BOTTOM, format!(r"if $\sigma$ were unknown too: Student's $t$, {} degrees of freedom", num_short(t.df, 4)), ESTIMATE.a(0.8)).leader(tat).key("t"));
         }
         let moving = self.look.labels[L_LENS].place(f, (min, max), lay.small, LEADERS, labels);
         self.look.moving |= moving;
@@ -2901,7 +2901,7 @@ impl ConjugateScene {
                 let what = if pair == Pair::Die { r" (for $p_1$)" } else { "" };
                 format!(r"After {} observations the largest gap between their cumulative curves{what} is {}.{flat} The bell: centred at the estimate $\hat\theta$ that makes the data most probable, variance $1/(n I(\hat\theta))$.", num_count(n), num_sig(g, 2))
             }
-            _ => "No bell yet: with no data, or with every value alike, the estimate sits at an end and the bell has no width.".to_string(),
+            _ => "No bell yet: with no data, or with the estimate at an end of its range (every toss alike, no events at all, a face never or always seen), the bell has no width.".to_string(),
         };
         if words_y + wrapped_px_height(f, w, &words, lay.small) < lay.lens.1.y - 2.0 {
             wrapped_px(f, Vec2::new(x, words_y), w, &words, lay.small, pal::TEXT);
@@ -3411,10 +3411,12 @@ mod tests {
         let (vp, vq) = (Law::variance(&pred).unwrap(), Law::variance(&plug).unwrap());
         assert_eq!((num(vp, 2), num(vq, 2)), ("3.89".to_string(), "3.33".to_string()));
         assert!(close(vp / vq, 1.0 + 1.0 / 6.0, 1e-12) && after.worth == 6.0);
-        // more probability at 0, and far above the mean (from 8 on), less in between
-        assert!(pred.density(0.0) > plug.density(0.0));
+        // more probability at 0 and 1 and at every count from 6 on, less from 2 to 5
+        for k in 0..=40 {
+            let (p, q) = (pred.density(k as f64), plug.density(k as f64));
+            assert_eq!(p > q, !(2..=5).contains(&k), "{k}: {p} against {q}");
+        }
         assert!(Law::survival(&pred, 7.0) > Law::survival(&plug, 7.0));
-        assert!(pred.density(3.0) < plug.density(3.0));
         // a hundred more counts: the factor is 1.01
         let mut more = s.runs[s.pair.index()].clone();
         more.ask(s.pair, 100);

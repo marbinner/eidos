@@ -173,20 +173,20 @@ impl Place {
             Place::Hyper => r"How many marked items are among $n$ drawn without putting back from $N$ items of which $K$ are marked?",
             Place::Multinomial => r"How many of $n$ independent draws fall in each of $k$ categories?",
             Place::BetaBin => r"How many of $n$ tries succeed when their common chance is itself uncertain, drawn from a beta?",
-            Place::Uniform => r"A number equally likely to be anywhere in an interval: what a computer's random numbers are.",
+            Place::Uniform => r"A number equally likely to be anywhere in an interval: what a computer's random numbers imitate.",
             Place::Beta => r"A number from 0 to 1: the $k$-th smallest of uniform numbers, or one gamma's share of a total.",
             Place::Dirichlet => r"Several shares that add up to 1: independent gammas divided by their total.",
             Place::Exponential => r"How long until the next event, when events come at a steady rate and the wait has no memory?",
             Place::Gamma => r"How long until the $k$-th event? (Rate $\lambda$ here; some books use the scale $1/\lambda$.)",
             Place::Weibull => r"How long does a thing last whose chance of ending, at each age, grows (or falls) as a power of its age?",
             Place::Normal => r"What a sum of many small independent pieces, none of them dominant, comes close to.",
-            Place::ChiSquare => r"The sum of $\nu$ squared standard normal numbers: how a normal sample's spread varies.",
+            Place::ChiSquare => r"The sum of $\nu$ squared independent standard normal numbers; also how a normal sample's variance $S^2$ varies: from $n$ values, $(n-1)S^2/\sigma^2$ is chi-square with $n - 1$.",
             Place::StudentT => r"A standard normal number divided by an independent estimate of its spread.",
-            Place::F => r"The ratio of two independent estimates of one variance.",
+            Place::F => r"The ratio of two independent estimates of one variance, each from a normal sample.",
             Place::Cauchy => r"The ratio of two independent standard normal numbers: tails so heavy it has no mean.",
             Place::LogNormal => r"A number whose logarithm is normal: a common model for a product of many positive factors.",
             Place::Pareto => r"A size above a threshold $x_m$ whose chance of passing $x$ falls as the power $(x_m/x)^\alpha$.",
-            Place::Gumbel => r"Where the largest of many draws settles, once centred and scaled, for laws whose tails fall off as fast as an exponential's (the exponential, the gamma, the normal).",
+            Place::Gumbel => r"Where the largest of many independent draws from one law settles, once centred and scaled, for many laws whose tails fall faster than any power: the exponential, the gamma, the normal, the log-normal. Not every law's largest settles: a Poisson or geometric count's does not.",
         }
     }
 
@@ -881,7 +881,7 @@ const SPECS: [Spec; 44] = [
         with: None,
         to: P::Gumbel,
         title: r"largest $- \ln n$",
-        says: r"The largest $M_n$ of $n$ independent exponential numbers of rate 1, less $\ln n$, tends to the Gumbel (location 0, scale 1): $P(M_n - \ln n \le x) = (1 - e^{-x}/n)^n \to e^{-e^{-x}}$.",
+        says: r"The largest $M_n$ of $n$ independent exponential numbers of rate 1, less $\ln n$, tends to the Gumbel (location 0, scale 1): $P(M_n - \ln n \le x) = (1 - e^{-x}/n)^n \to e^{-e^{-x}}$ for $x \ge -\ln n$.",
         param: "$n$",
         values: &[2.0, 5.0, 10.0, 100.0, 1000.0],
         first: 2,
@@ -894,7 +894,7 @@ const SPECS: [Spec; 44] = [
         with: Some(P::Gamma),
         to: P::NegBin,
         title: r"mean $\sim$ gamma",
-        says: r"A Poisson count whose mean is itself drawn from a gamma (shape $r$, rate $r/3$, so of mean 3) is negative binomial $(r, p)$ with $p = r/(r + 3)$: the same mean, more spread.",
+        says: r"A Poisson count whose mean is itself drawn from a gamma (shape $r$, rate $r/3$, so of mean 3) is negative binomial $(r, p)$ with $p = r/(r + 3)$: the same mean, more spread. (For $r$ not whole it is the same formula with $\Gamma$ in place of the factorials, and no longer a count of failures.)",
         param: "$r$",
         values: &[0.5, 1.0, 3.0, 10.0],
         first: 1,
@@ -1776,31 +1776,31 @@ const ROUTES: [Route; 5] = [
     Route {
         button: "from a coin to the bell",
         name: "from a coin to the bell",
-        caption: r"Road 1: ten tries, each a success with chance 0.3, added up: the count is binomial, and 2 000 counts settle on its bars (largest gap 0.020, sampling error alone). Walk on with ▸ over the map. Road 2: the binomial against the bell of the same mean and variance: the exact gap is 0.15 at $n = 10$ and 0.016 at $n = 1000$, shrinking like $1/\sqrt{n}$ (click the values of $n$). Road 3: tries that are many but each unlikely ($p = 3/n$) give Poisson counts instead: 0.050 at $n = 10$, 0.00045 at $n = 1000$, like $1/n$. Road 4: Poisson counts of a large mean are bells too: 0.15 at $\lambda = 3$, 0.0084 at $\lambda = 1000$.",
+        caption: r"Road 1: ten tries, each a success with chance 0.3, added up: the count is binomial, and 2 000 counts settle on its bars (largest gap 0.020, sampling error alone). Walk on with ▸ over the map. Road 2: the binomial against the bell of the same mean and variance: the exact gap is 0.15 at $n = 10$ and 0.016 at $n = 1000$, shrinking like $1/\sqrt{n}$ (click the values of $n$). Road 3: tries that are many but each unlikely ($p = 3/n$) give Poisson counts instead: 0.050 at $n = 10$, 0.00045 at $n = 1000$, like $1/n$. Road 4: Poisson counts of a large mean come ever closer to bells too: 0.15 at $\lambda = 3$, 0.0084 at $\lambda = 1000$.",
         steps: &[(Road::BernBin, 3), (Road::BinNorm, 1), (Road::BinPois, 1), (Road::PoisNorm, 1)],
     },
     Route {
         button: "from a uniform number to everything on 0 to 1",
         name: "from a uniform number to everything on 0 to 1",
-        caption: r"Every road of this route is exact. Road 1: the second smallest of seven uniform numbers is beta $(2, 6)$. Road 2: beta $(1, 1)$ is the uniform itself (click $a = b = 2$ and they part: exact gap 0.096). Road 3: $-\ln U$ is exponential. Road 4: three exponential waits add up to a gamma. Road 5: a gamma's share of a total of two gammas is beta. Road 6: three gammas over their total are Dirichlet, and road 7: one share of a Dirichlet is beta again. In each run the largest gap is between 0.009 and 0.024, below the 0.030 that sampling alone passes one time in twenty.",
+        caption: r"Every road of this route is exact. Road 1: the second smallest of seven uniform numbers is beta $(2, 6)$. Road 2: beta $(1, 1)$ is the uniform itself (click $a = b = 2$ and they part: exact gap 0.096). Road 3: $-\ln U$ is exponential. Road 4: three independent exponential waits of one rate add up to a gamma. Road 5: a gamma's share of a total of two independent gammas of one rate is beta. Road 6: three independent gammas of one rate over their total are Dirichlet, and road 7: one share of a Dirichlet is beta again. In each run the largest gap is between 0.009 and 0.024, below the 0.030 that sampling alone passes one time in twenty.",
         steps: &[(Road::UnifBeta, 1), (Road::BetaUnif, 1), (Road::UnifExp, 1), (Road::ExpGamma, 2), (Road::GammaBeta, 2), (Road::GammaDir, 0), (Road::DirBeta, 1)],
     },
     Route {
         button: "the waits",
         name: "the waits",
-        caption: r"Road 1: tries with chance 0.3 each until the first success take a geometric number of tries. Road 2: as the chance $p$ falls, the tries come ever closer to an exponential wait: the exact gap is $1 - e^{-p}$, 0.095 at $p = 1/10$ and 0.00995 at $1/100$. Road 3: three exponential waits add up to a gamma, the time of the third event. Road 4: a gamma of shape 1 is the exponential; click shape 2 and they part by $1/e = 0.37$. Road 5: the square root of an exponential wait is a Weibull of shape 2, whose chance of ending, at each age, grows with the age.",
+        caption: r"Road 1: tries with chance 0.3 each until the first success take a geometric number of tries. Road 2: as the chance $p$ falls, the tries come ever closer to an exponential wait: the exact gap is $1 - e^{-p}$, 0.095 at $p = 1/10$ and 0.00995 at $1/100$. Road 3: three independent exponential waits of one rate add up to a gamma, the time of the third event. Road 4: a gamma of shape 1 is the exponential; click shape 2 and they part by $1/e = 0.37$. Road 5: the square root of an exponential wait is a Weibull of shape 2, whose chance of ending, at each age, grows with the age.",
         steps: &[(Road::BernGeom, 1), (Road::GeomExp, 2), (Road::ExpGamma, 2), (Road::GammaExp, 1), (Road::ExpWeib, 2)],
     },
     Route {
         button: "the bell's kin",
         name: "the bell's kin",
-        caption: r"Road 1: three standard normal numbers squared and added: chi-square with 3 degrees of freedom. Road 2: a normal number over $\sqrt{V/5}$, $V$ an independent chi-square with 5: Student's $t$, a bell with heavier tails. Road 3: two chi-squares, each over its degrees of freedom, in a ratio: $F(5, 10)$. Road 4: the square of a $t$ is an $F$ with 1 on top. Road 5: with one degree of freedom $t$ is the Cauchy, and so (road 6) is the ratio of two normal numbers. Road 7: as the degrees of freedom grow, $t$ comes back to the bell: the exact gap falls from 0.030 at $\nu = 5$ to 0.0016 at $\nu = 100$, like $1/\nu$.",
+        caption: r"Road 1: three independent standard normal numbers squared and added: chi-square with 3 degrees of freedom. Road 2: a standard normal number over $\sqrt{V/5}$, $V$ an independent chi-square with 5: Student's $t$, a bell with heavier tails. Road 3: two independent chi-squares, each over its degrees of freedom, in a ratio: $F(5, 10)$. Road 4: the square of a $t$ is an $F$ with 1 on top. Road 5: with one degree of freedom $t$ is the Cauchy, and so (road 6) is the ratio of two independent standard normal numbers. Road 7: as the degrees of freedom grow, $t$ comes back to the bell: the exact gap falls from 0.030 at $\nu = 5$ to 0.0016 at $\nu = 100$, like $1/\nu$.",
         steps: &[(Road::NormChi, 2), (Road::NormChiT, 2), (Road::ChiF, 2), (Road::TF, 1), (Road::TCauchy, 0), (Road::NormCauchy, 0), (Road::TNorm, 2)],
     },
     Route {
         button: "from counts to waits",
         name: "counts and waits: one stream, two views",
-        caption: r"One stream of tries, read two ways. Road 1: count the successes in 10 tries: binomial. Road 2: count the tries up to the first success: geometric. Make the tries many and each unlikely, and the count becomes Poisson (road 3: exact gap 0.015 at $n = 30$, $p = 0.1$) and the wait exponential (road 4: 0.095 at $p = 0.1$). Road 5: in continuous time, independent exponential waits of rate 3 give counts by time 1 that are Poisson with mean 3, exactly. The two views always agree: the $k$-th event comes after time $t$ exactly when fewer than $k$ events come by $t$.",
+        caption: r"One stream of tries, read two ways. Road 1: count the successes in 10 tries: binomial. Road 2: count the tries up to the first success: geometric. Make the tries many and each unlikely, and the count comes ever closer to Poisson (road 3: exact gap 0.015 at $n = 30$, $p = 0.1$) and the wait to exponential (road 4: 0.095 at $p = 0.1$). Road 5: in continuous time, independent exponential waits of rate 3 give counts by time 1 that are Poisson with mean 3, exactly. The two views always agree: the $k$-th event comes after time $t$ exactly when fewer than $k$ events come by $t$.",
         steps: &[(Road::BernBin, 3), (Road::BernGeom, 1), (Road::BinPois, 2), (Road::GeomExp, 2), (Road::ExpPois, 2)],
     },
 ];
@@ -2213,7 +2213,7 @@ impl Scene for DistMap {
         ui::term(ui, "Special case:", "one family is another with a parameter set to a value (an exponential is a gamma of shape 1).");
         ui::term(ui, "Sum of copies:", "independent numbers from one law added up (or counted, as events by a time); also called a convolution.");
         ui::term(ui, "Transformation:", r"a function of the number, $e^Z$, $Z_1/Z_2$, or the $k$-th smallest of several.");
-        ui::term(ui, "Limit:", "a law that another comes ever closer to as a parameter grows, without reaching it.");
+        ui::term(ui, "Limit:", "a law that another comes as close as you like to as a parameter grows.");
         ui::term(ui, "Mixture:", "first a parameter is drawn from one law, then the number from the law with that parameter.");
         ui::term(ui, "Conditioning:", "keeping only the draws that meet a condition (here, a total) and asking how those are spread.");
         ui::term(ui, "Cumulative curve:", r"$F(x) = P(X \le x)$; for a sample, the share of it at or below $x$.");
@@ -3258,7 +3258,7 @@ impl DistMap {
                     law_name(road.result(v)),
                     law_name(road.target(v)),
                     n3(g),
-                    if g < bound { format!(" That is below ${}$, the gap sampling alone passes one time in twenty: 2 000 draws can hardly tell these two laws apart.", num_sig(bound, 2)) } else { String::new() }
+                    if g < bound { format!(" That is below ${}$, the gap sampling alone passes one time in twenty, so 2 000 draws will not always tell these two laws apart.", num_sig(bound, 2)) } else { String::new() }
                 ),
                 None => measured,
             }

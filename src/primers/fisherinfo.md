@@ -10,7 +10,7 @@ The score of an observation is the slope of its log-likelihood at the true value
 
 $$ s(x) = \frac{\partial}{\partial\theta} \ln f(x \mid \theta) \Big|_{\theta = \theta_0} $$
 
-If $s(x) > 0$, the observation is more probable under a slightly larger $\theta$: it pulls an estimate up. Over observations from the model the pulls balance, $\operatorname{E}[s(X)] = 0$, because the total probability is 1 at every $\theta$, so its slope in $\theta$ is 0. Their variance is the Fisher information:
+If $s(x) > 0$, the observation is more probable under a slightly larger $\theta$: it pulls an estimate up. Over observations from the model the pulls balance, $\operatorname{E}[s(X)] = 0$: the average score is the slope of the total probability, 1 at every $\theta$, if slope and total can be swapped. Their variance is the Fisher information:
 
 $$ I(\theta_0) = \operatorname{E}\big[s(X)^2\big] $$
 
@@ -22,9 +22,9 @@ The slope of $\operatorname{E}[s] = 0$ in $\theta$ gives the second face:
 
 $$ I(\theta_0) = -\operatorname{E}\Big[\frac{\partial^2}{\partial\theta^2} \ln f(X \mid \theta)\Big] $$
 
-the average downward curvature of the log-likelihood at the truth. A sharp peak: much information. For $n$ independent observations the log-likelihood $\ell$ is a sum, so its curvature at the truth averages $nI$. The curvature of the sample's own $\ell$ at its peak $\hat\theta$, the observed information $J = -\ell''(\hat\theta)$, estimates $nI$, and $1/\sqrt J$ is the standard error.
+the average downward curvature of the log-likelihood at the truth. A sharp peak: much information. For $n$ independent observations the log-likelihood $\ell$ is a sum, so its curvature at the truth averages $nI$. The curvature of the sample's own $\ell$ at its peak $\hat\theta$, the observed information $J = -\ell''(\hat\theta)$, estimates $nI$, and $1/\sqrt J$ the standard error.
 
-Both identities need the values $x$ can take not to depend on $\theta$. For the uniform from 0 to $\theta$ they fail: every score is $-1/\theta$, so their mean is not 0.
+Both identities can fail when the values $x$ can take depend on $\theta$: for the uniform from 0 to $\theta$ every score is $-1/\theta$, not 0 on average.
 
 ## The limit
 

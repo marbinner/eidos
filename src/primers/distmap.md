@@ -8,7 +8,7 @@ The distributions of statistics are not a list of unrelated formulas: nearly eve
 
 - A special case: one family with a parameter set. The gamma of shape $k$ and rate $\lambda$ has density $\lambda^k x^{k-1} e^{-\lambda x} / \Gamma(k)$ for $x > 0$; with $k = 1$ it is $\lambda e^{-\lambda x}$, the exponential.
 - A sum, or a count, of independent copies. $n$ Bernoulli tries added give a binomial count; $k$ exponential waits added give a gamma; the squares of $\nu$ standard normal numbers added give a chi-square with $\nu$ degrees of freedom.
-- A transformation: a function of one number or of two. If $Z$ is standard normal, $e^{\mu + \sigma Z}$ is log-normal; the ratio of two independent standard normal numbers is Cauchy.
+- A transformation: a function of one number or of several. If $Z$ is standard normal, $e^{\mu + \sigma Z}$ is log-normal; the ratio of two independent standard normal numbers is Cauchy.
 - A limit: as a parameter grows, one law comes ever closer to another.
 - A mixture: a parameter is itself drawn at random first. A Poisson count whose mean is drawn from a gamma is negative binomial.
 - Conditioning: only draws that meet a condition are kept. Independent Poisson counts, kept when they add up to $n$, are multinomial.
@@ -25,7 +25,7 @@ which is the exponential's chance of passing $x$. Two roads often say one thing 
 
 $$ 1 - P(N = 0) - P(N = 1) = 1 - e^{-1} - e^{-1} = 0.264, $$
 
-with $N$ the Poisson count of mean 1. You can check it against the gamma's own cumulative curve, $1 - e^{-x}(1 + x)$ at $x = 1$.
+with $N$ the Poisson count of mean 1. Check it against the gamma's own cumulative curve, $1 - e^{-x}(1 + x)$ at $x = 1$.
 
 ## How close: the largest gap
 
@@ -33,7 +33,7 @@ Draws are compared with a law by the largest vertical distance between two cumul
 
 $$ D = \max_x \, |F(x) - G(x)|. $$
 
-No interval's chance differs between the two by more than $2D$. On an exact road the draws' $D$ is sampling error alone: for $n = 2000$ draws from a continuous law itself, $D$ passes $1.358/\sqrt{n} \approx 0.030$ only one time in twenty, and for a count it passes it less often. On a limit, $D$ between the two laws themselves shrinks as the parameter grows: the binomial $(n, 3/n)$ against the Poisson $(3)$ is 0.050 apart at $n = 10$ and 0.00045 at $n = 1000$, close to $0.45/n$; the binomial $(n, 0.3)$ against the normal of the same mean and variance, 0.15 and 0.016, close to $0.49/\sqrt{n}$.
+No interval's chance differs between the two by more than $2D$. On an exact road the draws' $D$ is sampling error alone: for $n = 2000$ draws from a continuous law itself, $D$ passes $1.358/\sqrt{n} \approx 0.030$ only one time in twenty, and for a count it passes it less often. On a limit, $D$ between the two laws themselves tends to 0 as the parameter grows: the binomial $(n, 3/n)$ against the Poisson $(3)$ is 0.050 apart at $n = 10$ and 0.00045 at $n = 1000$, close to $0.45/n$; the binomial $(n, 0.3)$ against the normal of the same mean and variance, 0.15 and 0.016, close to $0.49/\sqrt{n}$.
 
 # In the picture
 

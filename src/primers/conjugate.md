@@ -1,6 +1,6 @@
 # The idea
 
-Bayes' rule updates a belief by multiplying a prior by the likelihood and rescaling to area 1, in general by an integral. For some pairs of likelihood and prior the product is again of the prior's family, and updating is adding counts and totals: the prior is called conjugate. The scene shows five such pairs and the one rule behind them. You need Bayes' rule for a parameter, from the scene on Bayesian updating.
+Bayes' rule updates a belief by multiplying a prior by the likelihood and rescaling to area 1, in general by an integral. For some pairs of likelihood and prior the product is again of the prior's family, and updating is adding counts and totals: the prior is called conjugate. The scene shows five such pairs and the one rule behind them. You need Bayes' rule for a parameter.
 
 # The mathematics
 
@@ -36,11 +36,11 @@ The prediction for the next value averages the likelihood over the posterior:
 
 $$ p(x_{\text{new}} \mid \text{data}) = \int f(x_{\text{new}} \mid \theta)\, \text{posterior}(\theta)\, d\theta $$
 
-For Poisson counts it is a negative binomial; for a bell whose spread is unknown too, Student's $t$. It has the mean of the likelihood with the pooled average plugged in, but is wider, because $\theta$ is still unsure: for a count or a bell's value, by the factor $1 + 1/(\nu + n)$ in variance. Example: $\mathrm{Gamma}(3, 1)$ and 5 counts totalling 17 give $\mathrm{Gamma}(20, 6)$; the plug-in Poisson has mean and variance $20/6 = 3.33$, the negative binomial mean 3.33 and variance $3.33 \times (1 + 1/6) = 3.89$.
+For Poisson counts it is a negative binomial; for a bell whose spread is unknown too, Student's $t$. It has the mean of the likelihood with the pooled average plugged in, but is wider, because $\theta$ is still unsure: for a count or a bell's value ($\sigma$ known), by the factor $1 + 1/(\nu + n)$ in variance. Example: $\mathrm{Gamma}(3, 1)$ and 5 counts totalling 17 give $\mathrm{Gamma}(20, 6)$; the plug-in Poisson has mean and variance $20/6 = 3.33$, the negative binomial mean 3.33 and variance $3.33 \times (1 + 1/6) = 3.89$.
 
 ## What such a prior cannot say
 
-A beta prior has at most one hump. A mixture of two conjugate priors can have two, and stays a mixture: each part updates as above, its weight multiplied by how probable that part made the data. With much data a prior that leaves the true value room stops mattering: the posterior nears a bell centred at the estimate $\hat\theta$ that makes the data most probable, variance $1/(n I(\hat\theta))$, $I$ the Fisher information of one observation. After a strong prior in the wrong place, slowly.
+A beta prior has at most one hump. A mixture of two conjugate priors can have two, and stays a mixture: each part updates as above, its weight multiplied by how probable that part made the data. With much data a prior with density above zero at the true value, not at an end of its range, stops mattering: the posterior nears a bell centred at the estimate $\hat\theta$ that makes the data most probable, variance $1/(n I(\hat\theta))$, $I$ the Fisher information of one observation. After a strong prior in the wrong place, slowly.
 
 # In the picture
 
@@ -50,6 +50,6 @@ A beta prior has at most one hump. A mixture of two conjugate priors can have tw
 - Green: the true value.
 - On the right, a lens: the rule; the prediction against the plug-in (orange); two humps; the large-sample bell (orange).
 
-> Try first "how much is the prior worth?", then "one rule, five pairs".
+> Try "how much is the prior worth?" first.
 
 see: bayes, expfamily, sufficient, fisherinfo

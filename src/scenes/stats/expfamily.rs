@@ -640,7 +640,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "fit by matching",
-        caption: r"Twenty counts drawn from the Poisson with $\lambda = 3$ (green): their average is $\bar T = 3.05$. Their log-likelihood, divided by 20, is $\eta \bar T - A(\eta)$ and a part without $\eta$ in it: the gap between the straight line $\eta \bar T$ (cyan) and the curve $A$, drawn in yellow. A line less a convex curve has at most one peak, and it is where the curve's slope equals the line's: $A'(\hat\eta) = \bar T$. So the fitted member is the one whose mean is the sample's average, $\hat\lambda = 3.05$ ($\hat\eta = 1.12$), found on the chart below by going across from $\bar T$ to the curve and down. Drag $\bar T$ (the cyan dot on the left of that chart): the fit follows it, and nothing else about the sample matters.",
+        caption: r"Twenty simulated counts drawn from the Poisson with $\lambda = 3$ (green): their average is $\bar T = 3.05$. Their log-likelihood, divided by 20, is $\eta \bar T - A(\eta)$ and a part without $\eta$ in it: the gap between the straight line $\eta \bar T$ (cyan) and the curve $A$, drawn in yellow. A line less a convex curve has at most one peak, and it is where the curve's slope equals the line's: $A'(\hat\eta) = \bar T$. So the fitted member is the one whose mean is the sample's average, $\hat\lambda = 3.05$ ($\hat\eta = 1.12$), found on the chart below by going across from $\bar T$ to the curve and down. Drag $\bar T$ (the cyan dot on the left of that chart): the fit follows it, and nothing else about the sample matters.",
         member: Member::Poisson,
         mode: Mode::Fit,
         eta: [1.098_612_288_668_109_8, 0.0],
@@ -1219,7 +1219,7 @@ impl Scene for ExpFamilyScene {
         ui::equation(ui, r"f(x \mid \eta) = h(x)\, e^{\eta \cdot T(x) - A(\eta)}");
         ui::note(
             ui,
-            r"with four parts. The base $h(x)$ is what the distribution is before any parameter acts. The statistic $T(x)$ is what of $x$ the parameter cares about. The natural parameter $\eta$ says how hard the base is tilted along $T$. And $A(\eta)$, the logarithm of the normaliser, is whatever makes the total 1. $A$ does all the work: its slope is the mean of $T$ and its curvature the variance of $T$.",
+            r"with four parts. The base $h(x)$ is what is there before any parameter acts. The statistic $T(x)$ is what of $x$ the parameter cares about. The natural parameter $\eta$ says how hard the base is tilted along $T$. And $A(\eta)$, the logarithm of the normaliser, is whatever makes the total 1. $A$ does all the work: its slope is the mean of $T$ and its curvature the variance of $T$.",
         );
 
         ui::section(ui, "Things to try");
@@ -1326,7 +1326,7 @@ impl Scene for ExpFamilyScene {
         ui::section(ui, "Words");
         ui::term(ui, "Exponential family:", r"the distributions $h(x)\, e^{\eta \cdot T(x) - A(\eta)}$ for one $h$ and one $T$, $\eta$ ranging over the values where $A$ is finite.");
         ui::term(ui, "Base:", r"$h(x)$, the part of the density that does not depend on the parameter.");
-        ui::term(ui, "Statistic:", r"$T(x)$, one number or a few. The data of a sample enter the likelihood only through the sum of $T$ over the values: it is sufficient.");
+        ui::term(ui, "Statistic:", r"$T(x)$, one number or a few. The data of a sample of independent values enter the likelihood only through the sum of $T$ over the values: it is sufficient.");
         ui::term(ui, "Natural parameter:", r"$\eta$, the weight on $T$ in the exponent; the values where $A$ is finite are the natural parameter space.");
         ui::term(ui, "Normaliser:", r"$A(\eta) = \ln \sum_x h(x)\, e^{\eta T(x)}$ (an integral for a density): the logarithm of the total of the tilted base.");
         ui::term(ui, "Mean coordinate:", r"$\mu = A'(\eta) = E[T(X)]$: a second way to name each member.");
@@ -1338,17 +1338,17 @@ impl Scene for ExpFamilyScene {
         );
         ui::term(ui, "Log-odds:", r"$\ln(p/(1 - p))$; its inverse $1/(1 + e^{-\eta})$ is the logistic curve.");
         ui::term(ui, "Softmax:", r"$p_i = e^{\eta_i}/(1 + e^{\eta_1} + e^{\eta_2})$ for the three-way outcome: the gradient of its $A$.");
-        ui::term(ui, "Kullback–Leibler divergence:", r"$D(P \,\|\, Q) = E_P[\ln(P(X)/Q(X))]$, in nats: never below 0, 0 only when $Q = P$, not the same both ways.");
+        ui::term(ui, "Kullback–Leibler divergence:", r"$D(P \,\|\, Q) = E_P[\ln(P(X)/Q(X))]$, in nats: never below 0, 0 only when $Q = P$, in general not the same both ways.");
         ui::term(ui, "Fisher information:", r"how sharply the distribution changes with the parameter; in $\eta$ it is $A''(\eta)$, the variance of $T$.");
 
         ui::section(ui, "Why this family");
         ui::note(
             ui,
-            r"It is what maximum entropy gives: of all distributions with given averages of $T$, the member with those averages is the closest to $h$ in Kullback–Leibler divergence, and where $h$ is flat, the one of largest entropy.",
+            r"It is what maximum entropy gives: of all distributions with given averages of $T$, the member with those averages has the least average of $\ln(f(X)/h(X))$ (the Kullback–Leibler divergence from $h$ scaled to total 1, when $h$'s total is finite), and where $h$ is flat, the largest entropy.",
         );
         ui::note(
             ui,
-            r"Its samples can be summed up by a fixed number of statistics, the totals of $T$, however large they grow; and among models whose range does not depend on the parameter (and that are smooth enough), it is the only kind that can.",
+            r"Its samples of independent values can be summed up by a fixed number of statistics, the totals of $T$, however large they grow. And among smooth enough models of values on a continuous scale, whose range does not depend on the parameter, it is the only kind that can, if the summary must change smoothly with the values (without that, any sample could be packed into a single number).",
         );
         ui::note(ui, r"Every member has a conjugate prior of one form, proportional to $e^{\eta \cdot \chi - \nu A(\eta)}$: updating adds the data's total of $T$ to $\chi$ and their number to $\nu$.");
         ui::note(
@@ -1828,7 +1828,7 @@ impl ExpFamilyScene {
         let small = lay.small;
         p.backing(f, 34.0, 8.0, 22.0, 10.0);
         let words = match (non, m.dim(), lay.narrow) {
-            (true, _, _) => r"the bell's statistic, $T(x) = x$; the Cauchy has no statistic of a fixed size",
+            (true, _, _) => r"the bell's statistic, $T(x) = x$; the Cauchy has no smooth statistic of a fixed size",
             (false, 1, false) => r"the statistic $T(x)$, to its own scale: raising $\eta$ moves weight to where $T(x)$ is large",
             (false, 1, true) => r"the statistic $T(x)$: raising $\eta$ moves weight to where it is large",
             (false, _, false) => r"the statistics, each to its own scale: raising $\eta_i$ moves weight to where $T_i(x)$ is large",
