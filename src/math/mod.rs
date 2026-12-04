@@ -14,6 +14,7 @@ pub mod maps3;
 pub mod nn;
 pub mod optim;
 pub mod packing;
+pub mod product;
 pub mod rng;
 pub mod sparse;
 pub mod stats;
