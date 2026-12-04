@@ -10,7 +10,7 @@ Write a product of $n$ random factors as $X = F_1 F_2 \cdots F_n$. Its logarithm
 
 $$ \ln X = \ln F_1 + \ln F_2 + \cdots + \ln F_n $$
 
-If the factors are independent and none dominates, the central limit theorem makes this sum close to normal. So $\ln X$ is close to normal, with some mean $\mu$ and standard deviation $\sigma$, and
+If the factors are many, independent, and none dominates, the central limit theorem makes this sum close to normal. So $\ln X$ is close to normal, with some mean $\mu$ and standard deviation $\sigma$, and approximately
 
 $$ X = e^{\mu + \sigma Z} $$
 
@@ -28,13 +28,13 @@ For example, with $\mu = 0$ and $\sigma = 1$: the median is $e^0 = 1$, the mean 
 
 ## Mean against typical
 
-A bet multiplies a stake by 1.5 or by 0.6 each round, with equal chance. The average factor is $(1.5 + 0.6)/2 = 1.05$, so the mean stake after $t$ rounds is $1.05^t$, and it grows. But the factor whose logarithm is the average logarithm is $\sqrt{1.5 \times 0.6} = 0.949$, and after an even number of rounds $t$ the median stake is exactly $(\sqrt{1.5 \times 0.6})^t = 0.9^{t/2}$: it shrinks. After 100 rounds the mean is 131.5 and the median 0.0052. The mean is carried by rare players who won far more than half their rounds, whom a crowd of ordinary size seldom contains.
+A bet multiplies a stake by 1.5 or 0.6 each round, with equal chance. The average factor is $(1.5 + 0.6)/2 = 1.05$, so the mean stake after $t$ rounds is $1.05^t$, and it grows. But the factor whose logarithm is the average logarithm is $\sqrt{1.5 \times 0.6} = 0.949$, and after an even number of rounds $t$ the median stake is exactly $(\sqrt{1.5 \times 0.6})^t = 0.9^{t/2}$: it shrinks. After 100 rounds the mean is 131.5 and the median 0.0052. Two thirds of the mean comes from players with 70 wins or more, about 1 in 25 000, whom a crowd of 2 000 seldom contains.
 
 The same trap waits in fitting: if a sample's logarithms have mean $m$ and standard deviation $s$, then $e^m$ estimates the median, not the mean, which needs $e^{m + s^2/2}$.
 
 ## Its arithmetic and its tail
 
-Products, powers and reciprocals of log-normal numbers are log-normal, since their logarithms add or scale. Sums are not. Every moment is finite, $E[X^k] = e^{k\mu + k^2\sigma^2/2}$, yet $E[e^{tX}]$ is infinite for every $t > 0$. The chance $P(X > x)$ falls, far out, faster than any power of $x$ and slower than any exponential: on logarithmic axes its curve bends down, but so slowly that over a moderate range it can pass for the straight line of a power law. A gamma distribution with the same mean and variance has nearly the same body and a much thinner tail.
+Products of independent log-normal numbers, and powers and reciprocals, are log-normal, since their logarithms add or scale; sums are not. Every moment is finite, $E[X^k] = e^{k\mu + k^2\sigma^2/2}$, yet $E[e^{tX}]$ is infinite for every $t > 0$. The chance $P(X > x)$ falls, far out, faster than any power of $x$ and slower than any exponential: on logarithmic axes its curve bends down, but so slowly that over a moderate range it can pass for the straight line of a power law. For small $\sigma$, a gamma with the same mean and variance has nearly the same body and a much thinner tail.
 
 # In the picture
 
@@ -42,7 +42,7 @@ Products, powers and reciprocals of log-normal numbers are log-normal, since the
 - Green: the distribution: its curve, mean, peak (a dot), median (dashed) and middle 95 % (shaded).
 - Yellow: worked out from the simulated values: their average and median, the fitted $e^m$ and $e^{m + s^2/2}$.
 - Orange: a distribution to compare with: the power law, the gamma. Blue: an exponential with the same mean.
-- The buttons over the picture switch the view and turn the value axis from linear to logarithmic.
+- Buttons over the picture switch the view and the value axis, linear or logarithmic.
 
 > Try first "multiply thirty factors", then "on a logarithmic axis", to see the leaning pile become a bell.
 

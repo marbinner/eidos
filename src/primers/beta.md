@@ -22,7 +22,7 @@ Example: $\mathrm{Beta}(2, 5)$ has mean $2/7 = 0.286$ and peak $1/5 = 0.2$; its 
 
 A belief. Start from a flat belief about a chance $p$, $\mathrm{Beta}(1, 1)$. Seeing $h$ successes and $t$ failures multiplies it by $p^h (1-p)^t$ and rescales it to area 1: $\mathrm{Beta}(1 + h, 1 + t)$. Its mean, $(h + 1)/(h + t + 2)$, is the chance, under this belief, that the next try succeeds: after $n$ successes in $n$ tries, $(n + 1)/(n + 2)$, not 1.
 
-Order. Sort $n$ numbers drawn uniformly from 0 to 1. For the $k$-th smallest to be near $x$, $k - 1$ of the others must fall below $x$ and $n - k$ above, so its density is
+Order. Sort $n$ independent uniform numbers on 0 to 1. For the $k$-th smallest to be near $x$, $k - 1$ of the others must fall below $x$ and $n - k$ above, so its density is
 
 $$ \frac{n!}{(k-1)!\,(n-k)!}\, x^{k-1}(1-x)^{n-k} $$
 
@@ -36,7 +36,7 @@ A share. Begin an urn with $a$ red and $b$ blue balls; draw one, put it back wit
 
 $$ P(X_{(k)} \le p) = \sum_{j=k}^{n} \binom{n}{j} p^j (1-p)^{n-j} $$
 
-For $k = 3$, $n = 10$, $p = 0.3$ both are 0.617. This is why exact confidence limits for a chance are beta quantiles.
+For $k = 3$, $n = 10$, $p = 0.3$ both are 0.617. This is why the usual "exact" confidence limits for a chance are beta quantiles.
 
 ## Ahead or behind
 

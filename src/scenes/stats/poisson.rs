@@ -2056,7 +2056,7 @@ impl Counting {
         }
         entries.push((ESTIMATE, "yellow: worked out from the sample"));
         let note = match s.story {
-            Story::Scattered => "Each cyan bar is the share of the windows with that count; the green bar behind it, the Poisson's chance of it. The mean and the variance of the counts come out close to one number, the mean: their ratio near 1 is the mark of a Poisson count.",
+            Story::Scattered => "Each cyan bar is the share of the windows with that count; the green bar behind it, the Poisson's chance of it. The mean and the variance of the counts come out close to one number, the mean: their ratio near 1 is what a Poisson count gives.",
             Story::Slices => r"Each window holds $n$ slices and each slice an event or none, independently: a binomial count, its variance $\mu(1 - \mu/n)$ a little below its mean $\mu$. As $n$ grows the binomial's marks settle on the Poisson's bars.",
             Story::Merged => "The windows' totals (cyan bars) against the Poisson with the two rates added. On the chart above: each window's two counts against each other, and the mean of the second for each value of the first.",
             Story::Thinned => r"The kept events' counts (cyan bars) against the Poisson with mean $q\mu$. On the chart above: kept against dropped, window by window. A flat line of means: knowing one count says nothing of the other.",
@@ -2110,11 +2110,11 @@ impl Scene for Counting {
         ui::equation(ui, r"P(X = k) = e^{-\mu}\,\frac{\mu^k}{k!}, \quad k = 0, 1, 2, \ldots");
         ui::note(
             ui,
-            r"with $\mu = \lambda t$ for a rate of $\lambda$ events a unit of time and windows of length $t$. One number sets it all: the mean count is $\mu$, and so is the variance. Their ratio, 1, is the test of the model.",
+            r"with $\mu = \lambda t$ for a rate of $\lambda$ events a unit of time and windows of length $t$. One number sets it all: the mean count is $\mu$, and so is the variance. Their ratio, 1, is a test of the model: needed, though not enough.",
         );
         ui::note(
             ui,
-            r"Why this formula and no other: if the counts in windows that do not overlap are independent, the rate is steady (a window's count depends on its length alone), and two events never come at the same instant, then the count must be Poisson. Each of the three broken streams drops one of these conditions.",
+            r"Why this formula and no other: if the counts in windows that do not overlap are independent, the rate is steady (the chances of a window's count depend on its length alone), two events never come at the same instant, and only finitely many come in any window, then the count must be Poisson. Each of the three broken streams drops one of these conditions.",
         );
 
         ui::section(ui, "Things to try");

@@ -18,7 +18,7 @@ As the slices get finer, $\binom{n}{k}/n^k$ tends to $1/k!$, $(1 - \mu/n)^n$ to 
 
 ## One number for the mean and the variance
 
-The mean of the count is $\mu$, and so is its variance: the binomial's variance, $\mu(1 - \mu/n)$, rises to $\mu$ as $n$ grows. So the variance divided by the mean is 1, and counts whose ratio is far from 1 did not come from such a stream.
+The mean of the count is $\mu$, and so is its variance: the binomial's variance, $\mu(1 - \mu/n)$, rises to $\mu$ as $n$ grows. So the variance divided by the mean is 1, and over many windows a ratio far from 1 is a sign of another kind of stream.
 
 The most likely count is the whole number at or just below $\mu$. When $\mu$ is whole, $\mu - 1$ and $\mu$ tie, since $P(X = \mu)/P(X = \mu - 1) = \mu/\mu = 1$. The chance of no event at all is $e^{-\mu}$. The lean (skewness) is $1/\sqrt{\mu}$: as $\mu$ grows the bars approach a bell with mean and variance $\mu$.
 

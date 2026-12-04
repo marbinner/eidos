@@ -1689,7 +1689,7 @@ impl Scene for Extremes {
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
         ui::note(ui, r"Draw $n$ values from one distribution, keep the largest, and do it again and again: the largest values pile up with a distribution of their own. All $n$ values must be at most $x$ for the largest to be, so for independent draws $P(M_n \le x) = F(x)^n$, where $F$ is the source's cumulative curve.");
-        ui::note(ui, r"Sums of many values tend to a bell. The largest of many, centred and scaled, has limits of its own: there are three, and they answer other questions, such as how high the highest of many floods may go, or how weak the weakest of many links may be.");
+        ui::note(ui, r"Sums of many values with a finite variance, centred and scaled, tend to a bell. The largest of many, centred and scaled, has limits of its own: there are three, and they answer other questions, such as how high the highest of many floods may go, or how weak the weakest of many links may be.");
 
         ui::section(ui, "Things to try");
         for (k, trial) in TRIALS.iter().enumerate() {
@@ -1773,10 +1773,10 @@ impl Scene for Extremes {
         ui::section(ui, "Words");
         ui::term(ui, r"Largest of $n$, $M_n$:", r"the greatest of $n$ independent draws from one distribution; $P(M_n \le x) = F(x)^n$. The smallest, $m_n$, has $P(m_n > x) = (1 - F(x))^n$.");
         ui::term(ui, "Centring and scaling:", r"numbers $b_n$ and $a_n$, chosen for each $n$, such that $(M_n - b_n)/a_n$ settles on a fixed shape as $n$ grows. The ones used here are under Numbers.");
-        ui::term(ui, "Gumbel:", r"the limit for sources whose tails fall faster than any power (exponential, bell, gamma, log-normal): $P(Z \le z) = \exp(-e^{-z})$. It leans right; its mean is $\gamma = 0.5772$ (Euler's constant), above its peak at 0, and its variance $\pi^2/6 = 1.645$.");
+        ui::term(ui, "Gumbel:", r"the limit for many sources whose tails fall faster than any power (exponential, bell, gamma, log-normal), though not for all (the Poisson's largest has no limit at all): $P(Z \le z) = \exp(-e^{-z})$. It leans right; its mean is $\gamma = 0.5772$ (Euler's constant), above its peak at 0, and its variance $\pi^2/6 = 1.645$.");
         ui::term(ui, "Fréchet:", r"the limit for tails that fall like a power, $P(X > x) \approx c\,x^{-\alpha}$: $\exp(-z^{-\alpha})$ for $z > 0$.");
-        ui::term(ui, "Reversed Weibull:", r"the limit for sources bounded above whose chance of coming within $t$ of the bound behaves like $t^{\alpha}$: $\exp(-(-z)^{\alpha})$ for $z < 0$ ($\alpha = 1$ for the uniform). Turned round, the Weibull is the limit of the smallest of lifetimes.");
-        ui::term(ui, "Generalised extreme value law:", r"the three in one family, $\exp(-(1 + \xi z)^{-1/\xi})$: $\xi = 0$ the Gumbel, $\xi > 0$ the Fréchet with $\alpha = 1/\xi$, $\xi < 0$ the reversed Weibull. (scipy and hydrologists write $c = -\xi$.)");
+        ui::term(ui, "Reversed Weibull:", r"the limit for sources bounded above whose chance of coming within $t$ of the bound behaves like $t^{\alpha}$: $\exp(-(-z)^{\alpha})$ for $z < 0$ ($\alpha = 1$ for the uniform). Turned round, the Weibull is the limit of the smallest of many lifetimes whose chance of ending by a short time $t$ grows like a power of $t$.");
+        ui::term(ui, "Generalised extreme value law:", r"the three in one family, $\exp(-(1 + \xi z)^{-1/\xi})$: $\xi = 0$ the Gumbel, $\xi > 0$ the Fréchet with $\alpha = 1/\xi$, $\xi < 0$ the reversed Weibull. (scipy writes $c = -\xi$.)");
         ui::term(ui, "Greatest gap:", "the largest vertical distance between two cumulative curves: no interval's probability differs between the two laws by more than twice it.");
         ui::term(ui, "Hundred-year level:", r"the level a year's largest passes with chance $1/100$; on average, once in a hundred years, if the years are independent and alike.");
         ui::term(ui, "Record:", "a value larger than every one before it in a row.");
@@ -2373,7 +2373,7 @@ impl Extremes {
                 out.push(format!("the Fréchet expects the Gumbel's hundred-year level once in ${}$ years, and the Gumbel expects the Fréchet's once in ${}$", num_sig(once[0], 2), num_sig(once[1], 2)));
             }
             let [mg, mf, md, higher] = summed;
-            out.push(format!("in {} records of thirty years: the Gumbel's hundred-year level has median {}, the Fréchet's {}; the Fréchet's is higher in {} of them, by {} at the median; the true one is {}", num_count(records), lv(mg), lv(mf), pct(higher), lv(md), lv(th.truth)));
+            out.push(format!("in {} runs of thirty years: the Gumbel's hundred-year level has median {}, the Fréchet's {}; the Fréchet's is higher in {} of them, by {} at the median; the true one is {}", num_count(records), lv(mg), lv(mf), pct(higher), lv(md), lv(th.truth)));
             out
         };
         let width = max.x - min.x;

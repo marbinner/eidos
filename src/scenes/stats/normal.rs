@@ -598,11 +598,11 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "add two: variances add",
-        caption: r"Two independent bells of spread 1, $X$ (green) and $Y$ (orange). Slide $Y$ across: at each $s$ the area under their product (blue) is the density of the sum $X + Y$ at $s$, and the dot draws it below. The sum is a bell again; the means add, and the variances, not the spreads: its spread is $\sqrt{1 + 1} = 1.41$, not 2 (pink). Choose flat blocks instead and the sum is a triangle, no longer a flat block: only the bell comes back as itself.",
+        caption: r"Two independent bells of spread 1, $X$ (green) and $Y$ (orange). Slide $Y$ across: at each $s$ the area under their product (blue) is the density of the sum $X + Y$ at $s$, and the dot draws it below. The sum is a bell again; the means add, and the variances, not the spreads: its spread is $\sqrt{1 + 1} = 1.41$, not 2 (pink). Choose flat blocks instead and the sum is a triangle, no longer a flat block: of these, only the bell comes back as itself, and among all distributions of finite, non-zero variance only the bell does.",
     },
     Trial {
         button: "mean and spread of a sample",
-        caption: r"1 000 simulated samples of 10 values from each of three sources, each source with mean 0 and spread 1; each dot is one sample, at its mean across and its standard deviation up. From a bell (the first) the cloud has no tilt and no shape: the correlation $r$ of mean and spread is 0.02, and of the mean's distance from 0 and the spread 0.00. From the skewed source a high mean comes with a large spread: $r = 0.79$. From the heavy-tailed one $r = -0.06$, near 0 (it changes a lot with new samples, as a few far values decide it), yet the cloud has a shape: the further the mean from 0, the larger the spread ($r = 0.50$ between the two). For samples of two or more independent draws from one distribution of finite variance, the mean and the spread are independent only if that distribution is normal.",
+        caption: r"1 000 simulated samples of 10 values from each of three sources, each source with mean 0 and spread 1; each dot is one sample, at its mean across and its standard deviation up. From a bell (the first) the cloud has no tilt and no shape: the correlation $r$ of mean and spread is 0.02, and of the mean's distance from 0 and the spread 0.00. From the skewed source a high mean comes with a large spread: $r = 0.79$. From the heavy-tailed one $r = -0.06$, near 0 (it changes a lot with new samples, as a few far values decide it), yet the cloud has a shape: the further the mean from 0, the larger the spread ($r = 0.50$ between the two). For samples of two or more independent draws from one distribution of finite, non-zero variance, the mean and the spread are independent only if that distribution is normal.",
     },
     Trial {
         button: "is it a bell?",
@@ -1553,7 +1553,7 @@ impl Normal {
                 f.text_px(Vec2::new(x1 + 6.0, 0.5 * (y0 + y1)), num(e, 3), s, pal::TEXT, Align2::LEFT_CENTER);
             }
             // what it means, where there is room
-            let words = r"Entropy measures how spread out, how unpredictable, a distribution is. Every other shape with this mean and spread commits to something more than the bell does: a sharper peak and longer tails, hard edges, or a dip in the middle. Move the humps together and their entropy rises to the bell's, which they become at $a = 0$.";
+            let words = r"Entropy measures how spread out, how unpredictable, a distribution is. Each rival here commits to something more than the bell does: the two-sided exponential to a sharper peak and longer tails, the flat block to hard edges, the humps to two centres (with a dip in the middle once $a$ is above $1/\sqrt 2 = 0.71$). Move the humps together and their entropy rises to the bell's, which they become at $a = 0$.";
             let top = bars.0.y + 4.0 * row + 10.0;
             let width = bars.1.x - bars.0.x + 50.0;
             if wide && bars.1.y + 8.0 - top > wrapped_px_height(f, width, words, s) {
@@ -1881,7 +1881,7 @@ impl Normal {
     fn panel(&mut self, ui: &mut egui::Ui) {
         ui::note(ui, r"The normal distribution, the bell curve, has two numbers: $\mu$, where it is centred, and $\sigma$, how wide it is. Its density is");
         ui::equation(ui, r"f(x) = \frac{1}{\sigma\sqrt{2\pi}}\, e^{-(x-\mu)^2/(2\sigma^2)}");
-        ui::note(ui, r"Every bell is the standard one ($\mu = 0$, $\sigma = 1$) moved and stretched: $z = (x - \mu)/\sigma$ has the standard bell. It is a common model for a quantity made of many small independent pieces added up, since such sums come close to it. The tabs over the picture show it from six sides; every sample in them is simulated.");
+        ui::note(ui, r"Every bell is the standard one ($\mu = 0$, $\sigma = 1$) moved and stretched: $z = (x - \mu)/\sigma$ has the standard bell. It is a common model for a quantity made of many small independent pieces of finite variance added up, since such sums come close to it. The tabs over the picture show it from six sides; every sample in them is simulated.");
 
         ui::section(ui, "Things to try");
         for (k, trial) in TRIALS.iter().enumerate() {
@@ -1926,7 +1926,7 @@ impl Normal {
                     self.one = (v[0] as f64, v[1] as f64);
                     self.two = (v[2] as f64, v[3] as f64);
                 }
-                ui::note(ui, r"For independent $X$ and $Y$ of any shape the means add and the variances add, so an average of $n$ independent copies has spread $\sigma/\sqrt{n}$. Among distributions of finite variance only the bell comes back as itself when independent copies are added (moved and rescaled): that is why sums of many independent pieces come close to it.");
+                ui::note(ui, r"For independent $X$ and $Y$ of any shape with finite variances the means add and the variances add, so an average of $n$ independent copies has spread $\sigma/\sqrt{n}$. Among distributions of finite, non-zero variance only the bell comes back as itself when independent copies are added (moved and rescaled): that is why sums of many small independent pieces of finite variance come close to it.");
             }
             Picture::Only => {
                 let mut k = ONLY.iter().position(|o| *o == self.only).unwrap_or(0);
@@ -2064,7 +2064,7 @@ impl Normal {
         ui::term(ui, "Quantile plot:", "a sample's sorted values against a distribution's quantiles at the same ranks; a straight line if the sample has that distribution's shape.");
         ui::term(ui, "Largest gap:", r"between a sample and a law: the greatest difference, over every $x$, between the share of the sample at or below $x$ and the law's probability of $x$ or less (Kolmogorov's distance).");
         ui::term(ui, "Heavy tails:", r"far values much more likely than a bell's. For the heavy-tailed source here the chance beyond $k\sigma$ falls like $k^{-3}$, a power of $k$; a bell's falls faster than any power of $k$.");
-        ui::term(ui, "Its relatives:", "the square of a standard normal $Z$ is chi-square, and so is a sum of squares; the ratio of two is Cauchy; $e^Z$ is log-normal; for normal values, the distance of a sample's mean from the true mean, over its estimated standard error, is Student's $t$.");
+        ui::term(ui, "Its relatives:", "the square of a standard normal $Z$ is chi-square, and so is a sum of independent squares; the ratio of two independent standard normals is Cauchy; $e^Z$ is log-normal; for independent values from one bell, a sample's mean less the true mean, over its estimated standard error, is Student's $t$.");
         ui::term(ui, "Its generating function:", r"$E[e^{tX}] = e^{\mu t + \sigma^2 t^2/2}$, the exponential of a quadratic, so every cumulant after the second (the skewness, the kurtosis, ...) is 0.");
         ui::term(ui, "Its work:", "with errors that are independent bells of one spread, least squares is maximum likelihood; and a bell prior for the mean of bell-shaped data of known spread gives a bell posterior.");
 

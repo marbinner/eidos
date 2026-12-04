@@ -29,7 +29,7 @@ as new. The other way round, no memory says $S(a + t) = S(a)\,S(t)$, so $\ln S$ 
 ## Its arithmetic
 
 - The first of independent waits at rates $\lambda_1, \lambda_2, \lambda_3$: all go on past $t$ with chance $e^{-(\lambda_1 + \lambda_2 + \lambda_3) t}$, so it is exponential with the sum of the rates; wait $i$ is first with chance $\lambda_i/(\lambda_1 + \lambda_2 + \lambda_3)$.
-- The sum of $k$ waits is a gamma; the number of events in a time $t$ is Poisson with mean $\lambda t$.
+- The sum of $k$ independent waits at one rate is a gamma; the number of events in a time $t$ is Poisson with mean $\lambda t$.
 - A random moment lands in a gap of length $g$ with chance in proportion to $g$: that gap has density $\lambda^2 t e^{-\lambda t}$ and mean $2/\lambda$, and what is left of it is a whole exponential wait. With gaps all $1/\lambda$ the wait averages $1/(2\lambda)$.
 - Of all distributions on the positive numbers with mean $m$, the exponential has the largest entropy, $1 + \ln m$.
 
@@ -37,7 +37,7 @@ as new. The other way round, no memory says $S(a + t) = S(a)\,S(t)$, so $\ln S$ 
 
 $$ P(T > t) = \exp(-(t/s)^k) $$
 
-with shape $k$ and scale $s$; $k = 1$ is the exponential of rate $1/s$. The hazard $(k/s)(t/s)^{k-1}$ rises for $k > 1$ (wear) and falls for $k < 1$ (the weak fail early); the mean is $s\,\Gamma(1 + 1/k)$. The mean further life at age $a$, $E[T - a \mid T > a]$, falls where the hazard rises and grows where it falls: with $s = 2$, at $k = 3$ it is 1.79 new and 0.46 at age 2; at $k = 1/2$, 4 new and 8 at age 2.
+with shape $k$ and scale $s$; $k = 1$ is the exponential of rate $1/s$. The hazard $(k/s)(t/s)^{k-1}$ rises for $k > 1$ (wear) and falls for $k < 1$ (the weak fail early); the mean is $s\,\Gamma(1 + 1/k)$. The Weibull's mean further life at age $a$, $E[T - a \mid T > a]$, falls where its hazard rises and grows where it falls: with $s = 2$, at $k = 3$ it is 1.79 new and 0.46 at age 2; at $k = 1/2$, 4 new and 8 at age 2.
 
 ## Watching stops
 
@@ -50,6 +50,6 @@ Watched only until $c$, the lifetimes still running are censored: known only to 
 - Pink: the waits longer than $a$ less $a$; the parts still running.
 - Orange: the exponential beside a Weibull; all gaps beside the gap landed in.
 
-> Try first "half-life against mean", then "waited already: no nearer".
+> Try first "half-life against mean".
 
 see: poisson, geometric, gamma, extremes

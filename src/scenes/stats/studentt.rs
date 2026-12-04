@@ -749,7 +749,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "1.96 with five values",
-        caption: r"Five values a sample, $s$ in place of $\sigma$, and the bell's 1.96 all the same. The “95 %” interval covers $\mu$ in only 87.8 % of samples: exactly, from Student's $t$ with 4 degrees of freedom, and measured here in 87.8 % of 10 000 (standard error 0.3 %). The yellow dots follow the green curve: 70 % at $n = 2$, still only 94 % at $n = 30$. With $t_{0.975} = 2.78$ in place of 1.96 (the other button) it is exactly 95 % at every $n$.",
+        caption: r"Five values a sample, $s$ in place of $\sigma$, and the bell's 1.96 all the same. The “95 %” interval covers $\mu$ in only 87.8 % of samples: exactly, from Student's $t$ with 4 degrees of freedom, and measured here in 87.8 % of 10 000 (standard error 0.3 %). The yellow dots follow the green curve: 70 % at $n = 2$, still only 94 % at $n = 30$. With $t_{0.975}$ in place of 1.96 (the other button; 2.78 for five values) it is exactly 95 % at every $n$.",
         source: Source::Bell,
         n: 5,
         lens: Lens::Coverage,
@@ -1197,7 +1197,7 @@ impl Scene for StudentScene {
         ui::term(
             ui,
             r"Degrees of freedom $\nu$:",
-            r"$n - 1$ here. The $n$ deviations $x_i - \bar x$ add up to 0, so only $n - 1$ of them are free, and $(n - 1)s^2/\sigma^2$ is a chi-square number with $n - 1$ degrees of freedom.",
+            r"$n - 1$ here. The $n$ deviations $x_i - \bar x$ add up to 0, so only $n - 1$ of them are free, and, for samples from a bell, $(n - 1)s^2/\sigma^2$ is a chi-square number with $n - 1$ degrees of freedom.",
         );
         ui::term(ui, "Student's $t$:", r"the distribution of $Z/\sqrt{V/\nu}$; with $\nu = 1$ it is the Cauchy, and as $\nu$ grows it tends to the bell.");
         ui::term(ui, "Critical value:", r"$t_{0.975}$: 95 % of the $t$ lies between $-t_{0.975}$ and $t_{0.975}$ (for the bell, 1.96).");
@@ -1214,7 +1214,14 @@ impl Scene for StudentScene {
         ui::readout(ui, r"$t_{0.975}$ (the bell's: 1.96)", num(t_crit(df), 3));
         ui::readout(ui, r"$P(|t| > 1.96)$ (the bell's: 0.05)", num(t_beyond(df, z_crit()), 4));
         ui::readout(ui, "mean of the $t$", if df > 1.0 { "0".to_string() } else { r"none ($\nu \le 1$)".to_string() });
-        ui::readout(ui, r"variance $\nu/(\nu - 2)$", if df > 2.0 { num(df / (df - 2.0), 3) } else { r"infinite ($\nu \le 2$)".to_string() });
+        ui::readout(ui, r"variance $\nu/(\nu - 2)$", if df > 2.0 {
+                num(df / (df - 2.0), 3)
+            } else if df > 1.0 {
+                r"infinite ($1 < \nu \le 2$)".to_string()
+            } else {
+                // (with no mean there is no variance to be infinite)
+                r"none ($\nu \le 1$)".to_string()
+            });
         if let Some(&(gap, _)) = self.gaps.get(self.story.n.saturating_sub(2)) {
             ui::readout(ui, "largest gap of the cumulative curves", num(gap, 4));
         }

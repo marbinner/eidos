@@ -18,9 +18,9 @@ For $U$ uniform on 0 to 1,
 
 $$ X = Q(U) \text{ has the cumulative curve } F $$
 
-because $Q(U) \le x$ exactly when $U \le F(x)$, which has chance $F(x)$. Where $f(x) > 0$ the slope of $Q$ is $1/f(x)$: where the curve is nearly flat, many $u$ land close together. For a count, $Q$ is a staircase, and each step is as wide as its count's chance.
+because $Q(U) \le x$ exactly when $U \le F(x)$, which has chance $F(x)$. Where $f$ is continuous and $f(x) > 0$, the slope of $Q$ is $1/f(x)$: where the curve is nearly flat, many $u$ land close together. For a count, $Q$ is a staircase, and each step is as wide as its count's chance.
 
-Example: the exponential with rate 1 has $Q(u) = -\ln(1 - u)$, so $u = 0.5$ gives $x = \ln 2 \approx 0.693$, its median. Since $1 - U$ is uniform too, $-\ln U$ is exponential as well.
+Example: the exponential with rate 1 has $Q(u) = -\ln(1 - u)$, so $u = 0.5$ gives $x = \ln 2 \approx 0.693$, its median.
 
 A second way: throw points evenly into a box over a density on 0 to 1, of height $M$ at least its peak; keep those under the curve. The kept points' $x$ have the density $f$; on average a share $1/M$ is kept.
 
@@ -30,11 +30,11 @@ If $X$ is continuous with cumulative curve $F$, the same fact read backwards giv
 
 $$ F(X) \text{ is uniform on 0 to 1} $$
 
-So data put through the right model's $F$ come out uniform. For normal data, a normal model too narrow (its tails too light) gives too many values near 0 and 1; one too wide, a hump; a shifted one, a slope. A $p$-value of a continuous statistic is such a value: uniform when the null hypothesis is true. For a count, $F(X)$ takes only the values $F(0), F(1), \ldots$, so it is not uniform.
+So data put through the right model's $F$ come out uniform. For normal data, a normal model too narrow (its tails too light) gives too many values near 0 and 1; one too wide, a hump; a shifted one, a slope. A $p$-value of a continuous statistic is such a value: uniform when the null hypothesis is true and fixes that statistic's distribution. For a count, $F(X)$ takes only the values $F(0), F(1), \ldots$, so it is not uniform.
 
 ## Sums, order and the largest
 
-The sum of $n$ uniform numbers has a density made of $n$ polynomial pieces: flat, a triangle, three arcs of parabola; by twelve, less 6, its cumulative curve stays within 0.0024 of the standard bell's.
+The sum of $n$ independent uniform numbers has a density made of $n$ polynomial pieces: flat, a triangle, three arcs of parabola; by twelve, less 6, its cumulative curve stays within 0.0024 of the standard bell's.
 
 Sort $n$ of them. The $k$-th smallest is below $x$ exactly when at least $k$ of the $n$ are, which makes it
 

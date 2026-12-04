@@ -1,6 +1,6 @@
 # The idea
 
-A Bernoulli try is the smallest random thing there is: a success with chance $p$, else a failure. Make $n$ such tries, independently and each with the same chance, and count the successes: the count $X$ has the binomial distribution. It is the model behind every count of "how many out of $n$". The scene asks why its bars have their shape, how far they spread, what they become, and what breaks when its conditions fail. You need probability, the mean and the variance.
+A Bernoulli try is the smallest random thing there is: a success with chance $p$, else a failure. Make $n$ such tries, independently and each with the same chance, and count the successes: the count $X$ has the binomial distribution. It is the usual first model for a count of "how many out of $n$". The scene asks why its bars have their shape, how far they spread, what they become, and what breaks when its conditions fail. You need probability, the mean and the variance.
 
 # The mathematics
 

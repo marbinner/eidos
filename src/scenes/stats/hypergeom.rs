@@ -1167,7 +1167,7 @@ impl Scene for Hypergeom {
         ui::equation(ui, r"P(X = k) = \frac{\binom{K}{k}\binom{N-K}{n-k}}{\binom{N}{n}}");
         ui::note(
             ui,
-            r"Put each ball back before the next draw and the count is binomial, $n$ independent tries with chance $p = K/N$. The mean is $nK/N$ either way; without putting back the variance is the binomial's times $(N - n)/(N - 1)$, smaller.",
+            r"Put each ball back before the next draw and the count is binomial, $n$ independent tries with chance $p = K/N$. The mean is $nK/N$ either way; without putting back the variance is the binomial's times $(N - n)/(N - 1)$, smaller once two or more are drawn.",
         );
 
         ui::section(ui, "Things to try");

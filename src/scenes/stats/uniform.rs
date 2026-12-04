@@ -642,7 +642,7 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "a model that is right, and three that are wrong",
-        caption: r"Standard normal data, each put through the cumulative curve $F$ of a model (choose it over the picture). The right model turns them into uniform numbers: the bars stand level. Too narrow a model ($\sigma = 0.6$) has tails too light: 16 % of the data fall in each of its outer twentieths, not 5 %. Too wide ($\sigma = 1.6$): a hump, and 0.4 % at each end. Shifted by 0.5: a slope. A count's values are not uniform even under the right model. A $p$-value is such a value: uniform when the null hypothesis is true.",
+        caption: r"Standard normal data, each put through the cumulative curve $F$ of a model (choose it over the picture). The right model turns them into uniform numbers: the bars stand level. Too narrow a model ($\sigma = 0.6$) has tails too light: 16 % of the data fall in each of its outer twentieths, not 5 %. Too wide ($\sigma = 1.6$): a hump, and 0.4 % at each end. Shifted by 0.5: a slope. A count's values are not uniform even under the right model. A $p$-value of a continuous statistic is such a value: uniform when the null hypothesis is true and fixes that statistic's distribution.",
         view: Pane::Back,
     },
     Trial {
@@ -979,7 +979,7 @@ impl Scene for Uniform {
                 }
                 if self.s.die {
                     ui::slider_int(ui, "faces $n$", &mut self.s.faces, 2..=MOST_FACES);
-                    ui::note(ui, r"A die with faces 1 to $n$ has variance $(n^2 - 1)/12$: a twelfth less than the flat density as wide as its $n$ faces, from $1/2$ to $n + 1/2$, whose variance is $n^2/12$.");
+                    ui::note(ui, r"A die with faces 1 to $n$ has variance $(n^2 - 1)/12$: $1/12$ less than the flat density as wide as its $n$ faces, from $1/2$ to $n + 1/2$, whose variance is $n^2/12$.");
                 } else {
                     let (mut a, mut b) = (self.s.lo as f32, self.s.hi as f32);
                     if ui::slider(ui, "lower end $a$", &mut a, 0.0..=9.5) {
@@ -1064,7 +1064,7 @@ impl Scene for Uniform {
         ui::term(ui, "Gap:", r"the distance between two neighbours of a sorted sample (also called a spacing), or from an end of the interval to the nearest.");
         ui::term(ui, "Unbiased:", "right on average: the average of the estimate over many samples is the true value.");
         ui::term(ui, "Most likely value (maximum likelihood):", "the parameter under which the data seen are most probable.");
-        ui::term(ui, "Entropy:", r"how spread out a distribution is, $-E[\ln f(X)]$: for the uniform on $a$ to $b$, $\ln(b - a)$, the largest of any density on that interval.");
+        ui::term(ui, "Entropy:", r"how unpredictable a distribution is, $-E[\ln f(X)]$: for the uniform on $a$ to $b$, $\ln(b - a)$, the largest of any density on that interval.");
 
         ui::section(ui, "Numbers");
         self.numbers(ui);
@@ -1584,9 +1584,9 @@ impl Uniform {
             Pane::Shape => {
                 if s.die {
                     let n = s.faces as f64;
-                    format!(r"A die with faces 1 to $n = {}$: variance $(n^2 - 1)/12 = {}$, a twelfth less than the {} of a flat density as wide as its faces, from $1/2$ to $n + 1/2$.", s.faces, n3((n * n - 1.0) / 12.0), n3(n * n / 12.0))
+                    format!(r"A die with faces 1 to $n = {}$: variance $(n^2 - 1)/12 = {}$, $1/12$ less than the {} of a flat density as wide as its faces, from $1/2$ to $n + 1/2$.", s.faces, n3((n * n - 1.0) / 12.0), n3(n * n / 12.0))
                 } else {
-                    format!(r"Of all distributions on $a$ to $b$, the uniform is the most spread out: it has the largest entropy, $\ln(b - a) = {}$.", n3((s.hi - s.lo).ln()))
+                    format!(r"Of all densities on $a$ to $b$, the uniform has the largest entropy, $\ln(b - a) = {}$: it is the least predictable, though not the most spread out by standard deviation.", n3((s.hi - s.lo).ln()))
                 }
             }
             Pane::Make => match s.target {

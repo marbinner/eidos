@@ -556,7 +556,7 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "urns that feed themselves",
-        caption: r"Each urn starts with 1 red and 1 blue ball; a ball is drawn at random and put back with another of its colour, 1 000 times. An urn's share of red wanders at first and then settles (the draws go up the chart on a scale of ratios), but each urn settles at a value of its own, and the values are spread as $\mathrm{Beta}(1, 1)$: flat, any share as likely as any other. Exactly: after 10 draws the share's cumulative curve is within 0.083 of the beta's, after 100 within 0.0098, after 1 000 within 0.0010. The red balls drawn are beta-binomial, and spread far more than a binomial count: by variance, $(a + b + N)/(a + b + 1) = 334$ times as much as 1 000 tosses of a fair coin.",
+        caption: r"Each urn starts with 1 red and 1 blue ball; a ball is drawn at random and put back with another of its colour, 1 000 times. An urn's share of red wanders at first and then settles (the draws go up the chart on a scale of ratios), but each urn settles at a value of its own, and the values are spread as $\mathrm{Beta}(1, 1)$: flat, any share as likely as any other. Exactly: for this urn the largest gap between the share's cumulative curve and the beta's after $N$ draws is $1/(N + 2)$: 0.083 after 10 draws, 0.0098 after 100, 0.0010 after 1 000. The red balls drawn are beta-binomial, and spread far more than a binomial count: by variance, $(a + b + N)/(a + b + 1) = 334$ times as much as 1 000 tosses of a fair coin.",
         story: Story::Urn,
         a: 1.0,
         b: 1.0,
@@ -568,7 +568,7 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "equal areas with the binomial",
-        caption: r"The 3rd smallest of 10 uniform numbers is below $p$ exactly when at least 3 of the 10 are below $p$: one event, said two ways. So the beta's area left of $p$ (pink, above) equals the binomial's chance of 3 or more (pink, below): both 0.617 at $p = 0.3$, and they stay equal as $p$ is dragged. In these 4 000 runs both happened in the same 2 469 runs. This is why the exact confidence limits for a chance are beta quantiles: from 3 successes in 10 tries, the lower 95 % limit is the $p$ at which 3 or more has chance 2.5 %, the 2.5 % point of $\mathrm{Beta}(3, 8)$, 0.067; the upper is the 97.5 % point of $\mathrm{Beta}(4, 7)$, 0.652.",
+        caption: r"The 3rd smallest of 10 uniform numbers is below $p$ exactly when at least 3 of the 10 are below $p$: one event, said two ways. So the beta's area left of $p$ (pink, above) equals the binomial's chance of 3 or more (pink, below): both 0.617 at $p = 0.3$, and they stay equal as $p$ is dragged. In these 4 000 runs both happened in the same 2 469 runs. This is why the usual “exact” (Clopper–Pearson) confidence limits for a chance, which cover it at least 95 % of the time, are beta quantiles: from 3 successes in 10 tries, the lower 95 % limit is the $p$ at which 3 or more has chance 2.5 %, the 2.5 % point of $\mathrm{Beta}(3, 8)$, 0.067; the upper is the 97.5 % point of $\mathrm{Beta}(4, 7)$, 0.652.",
         story: Story::Tie,
         a: 3.0,
         b: 8.0,
@@ -1458,7 +1458,7 @@ impl BetaScene {
                         g
                     }
                 };
-                format!("{so_far} The share of one urn after that many draws is spread within ${}$ of ${name}$ (the largest gap between their cumulative curves).", num_sig(gap, 2))
+                format!("{so_far} After that many draws the largest gap between the cumulative curve of one urn's share and that of ${name}$ is ${}$.", num_sig(gap, 2))
             }
             Story::Tie => {
                 let (n, k) = (self.setup.n(), self.setup.k());
@@ -2130,7 +2130,7 @@ impl Scene for BetaScene {
                     self.setup.steps = k;
                     self.restart();
                 }
-                ui::note(ui, r"The share of the time a long fair walk spends above 0 is, in the limit, spread as $\mathrm{Beta}(\tfrac12, \tfrac12)$. A step counts as ahead when the walk is above 0 all along it (its two ends are never both 0), so each step is ahead or behind.");
+                ui::note(ui, r"The share of the time a long fair walk spends above 0 is, in the limit, spread as $\mathrm{Beta}(\tfrac12, \tfrac12)$. A step counts as ahead when the walk is never below 0 along it (its two ends are never both 0), so each step is ahead or behind.");
             }
         }
         ui::checkbox(ui, &mut self.bell, "the bell with the same mean and standard deviation (orange)");
@@ -2158,10 +2158,10 @@ impl Scene for BetaScene {
         ui::term(ui, "Median, peak:", "the value with half below it; where the density is highest (also called the mode).");
         ui::term(ui, "Middle 95 %:", "the values between the 2.5 % and the 97.5 % points.");
         ui::term(ui, "Uniform:", r"every value between 0 and 1 as likely as every other: $\mathrm{Beta}(1, 1)$.");
-        ui::term(ui, "Beta-binomial:", "a binomial count whose chance is itself drawn from a beta: it spreads more than a binomial count with the same mean. The red balls drawn from an urn are one.");
+        ui::term(ui, "Beta-binomial:", "a binomial count whose chance is itself drawn from a beta: it spreads more than a binomial count with the same mean (for two or more tries). The red balls drawn from an urn are one.");
         ui::term(ui, "Arcsine law:", r"$\mathrm{Beta}(\tfrac12, \tfrac12)$, named after its cumulative curve $\tfrac{2}{\pi} \arcsin \sqrt{x}$.");
         ui::term(ui, "Dirichlet:", "several shares adding up to 1; each share alone is a beta.");
-        ui::term(ui, "Largest entropy:", r"of all distributions on 0 to 1 with given means of $\ln x$ and $\ln(1 - x)$, the beta is the most spread out.");
+        ui::term(ui, "Largest entropy:", r"of all densities on 0 to 1 with given means of $\ln x$ and $\ln(1 - x)$, the beta has the largest entropy.");
 
         ui::section(ui, "Numbers");
         let (a, b) = (self.setup.a, self.setup.b);

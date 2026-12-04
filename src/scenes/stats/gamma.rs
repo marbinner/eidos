@@ -1209,7 +1209,7 @@ impl Scene for GammaScene {
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
         ui::note(ui, r"Events come at random at a steady rate $\lambda$, each regardless of the others. The wait from one to the next is exponential, and the wait for the $k$-th is the sum of $k$ of those waits: a gamma distribution with shape $k$ and rate $\lambda$. Its density, for $x > 0$:");
         ui::equation(ui, r"f(x) = \frac{\lambda^{\alpha} x^{\alpha - 1} e^{-\lambda x}}{\Gamma(\alpha)}");
-        ui::note(ui, r"Here the two numbers are the shape $\alpha$ and the rate $\lambda$. Many books use the scale $\theta = 1/\lambda$ in place of the rate, writing $\mathrm{Gamma}(\alpha, \theta)$: check which one a book means. The shape need not be whole: $\Gamma(\alpha)$, which is $(\alpha - 1)!$ at whole numbers, fills in between. It is a common model for positive amounts that lean to the right, waiting times above all; what makes it fit is a total of several exponential pieces.");
+        ui::note(ui, r"Here the two numbers are the shape $\alpha$ and the rate $\lambda$. Many books use the scale $\theta = 1/\lambda$ in place of the rate, writing $\mathrm{Gamma}(\alpha, \theta)$: check which one a book means. The shape need not be whole: $\Gamma(\alpha)$, which is $(\alpha - 1)!$ at whole numbers, fills in between. It is a common model for positive amounts that lean to the right, waiting times above all; what makes it fit a wait is that the wait is a total of several independent exponential pieces at one rate.");
 
         ui::section(ui, "Things to try");
         for (k, trial) in TRIALS.iter().enumerate() {
@@ -1308,11 +1308,11 @@ impl Scene for GammaScene {
         ui::term(ui, "Exponential distribution:", r"the wait for one event, the gamma with shape 1: density $\lambda e^{-\lambda x}$.");
         ui::term(ui, "Gamma function:", r"$\Gamma(\alpha) = \int_0^\infty x^{\alpha - 1} e^{-x}\,dx$. It is $(k - 1)!$ at whole $k$, and $\Gamma(\alpha + 1) = \alpha\,\Gamma(\alpha)$ for every $\alpha > 0$.");
         ui::term(ui, "Skewness:", r"how lopsided a distribution is: 0 for a symmetric one; $2/\sqrt{\alpha}$ for the gamma.");
-        ui::term(ui, "Chi-square:", r"with $\nu$ degrees of freedom, the sum of $\nu$ squared standard normal numbers: the gamma with shape $\nu/2$ and rate $1/2$. So the variance $s^2$ of $n$ values from a bell of spread $\sigma$ is a gamma, with shape $(n - 1)/2$ and rate $(n - 1)/(2\sigma^2)$.");
+        ui::term(ui, "Chi-square:", r"with $\nu$ degrees of freedom, the sum of the squares of $\nu$ independent standard normal numbers: the gamma with shape $\nu/2$ and rate $1/2$. So the variance $s^2$ of $n$ independent values from a bell of spread $\sigma$ is a gamma, with shape $(n - 1)/2$ and rate $(n - 1)/(2\sigma^2)$.");
         ui::term(ui, "Beta distribution:", r"on 0 to 1, with density in proportion to $x^{a-1}(1-x)^{b-1}$: the share $X/(X + Y)$ of two independent gammas with one rate, of shapes $a$ and $b$. Several such gammas, each divided by their total, make a Dirichlet distribution.");
         ui::term(ui, "Negative binomial:", r"a Poisson count whose mean is drawn from a gamma (shape $r$, rate $\beta$): the number of failures before the $r$-th success, at a chance of success $\beta/(1 + \beta)$.");
         ui::term(ui, "Conjugate prior:", r"a gamma belief about a rate stays a gamma after Poisson counts or exponential waits are seen: its shape gains the events counted, its rate the time watched.");
-        ui::term(ui, "Maximum entropy:", r"of all distributions on the positive numbers with a given mean and a given mean of $\ln x$, the gamma has the largest entropy: it assumes nothing beyond those two.");
+        ui::term(ui, "Maximum entropy:", r"of all distributions on the positive numbers with a given mean and a given mean of $\ln x$, the gamma has the largest entropy: in that sense it adds the least beyond those two.");
         ui::term(ui, "Largest gap:", "the greatest distance between two cumulative curves: no interval's probability differs between them by more than twice it.");
 
         ui::section(ui, "Numbers");

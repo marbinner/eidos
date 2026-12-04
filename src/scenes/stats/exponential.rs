@@ -551,7 +551,7 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "the bus stop",
-        caption: r"Buses come as a stream of independent events, on average one every 10 minutes, and you arrive at a random moment. Your mean wait is 10 minutes, not 5 (10.0 for these 80 000 simulated passengers), and the gap you land in is 20 minutes long on average (20.0): long gaps cover more of the timeline, so a random moment falls in one more often. For buses like clockwork every 10 minutes the wait averages 5 and every gap is 10 (click “like clockwork”): the effect belongs to exponential gaps, not to all buses.",
+        caption: r"Buses come as a stream of independent events, on average one every 10 minutes, and you arrive at a random moment. Your mean wait is 10 minutes, not 5 (10.0 for these 80 000 simulated passengers), and the gap you land in is 20 minutes long on average (20.0): long gaps cover more of the timeline, so a random moment falls in one more often. For buses like clockwork every 10 minutes the wait averages 5 and every gap is 10 (click “like clockwork”): the effect comes from the gaps varying: exponential gaps make the wait a whole mean gap, steadier gaps a smaller one, and only buses like clockwork escape it.",
         setting: Setting { lens: Lens::Bus, rate: 0.1, ..BASE },
     },
     Trial {
@@ -1126,7 +1126,7 @@ impl Scene for Waiting {
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
         ui::note(
             ui,
-            r"Events that come at a steady rate $\lambda$, each independent of the others: the wait from any moment to the next one is exponential. It has no memory: however long the wait has lasted, what is left of it has the same distribution as a whole wait at the start. Real lifetimes usually do age; the Weibull adds that with one more number. Every sample in the picture is simulated.",
+            r"Events that come at a steady rate $\lambda$, each independent of the others: the wait from any moment to the next one is exponential. It has no memory: however long the wait has lasted, what is left of it has the same distribution as a whole wait at the start. Many real lifetimes do age; the Weibull adds that with one more number. Every sample in the picture is simulated.",
         );
         ui::equation(ui, r"P(T > t) = e^{-\lambda t}, \quad f(t) = \lambda e^{-\lambda t}");
 
@@ -1215,7 +1215,7 @@ impl Scene for Waiting {
         ui::term(ui, "Hazard:", r"$h(t) = f(t)/S(t)$: the rate of the event in the next instant after $t$, among those still waiting.");
         ui::term(ui, "Half-life:", r"the median, $\ln 2/\lambda$: half the waits are over by then.");
         ui::term(ui, "No memory:", r"$P(T > a + t \mid T > a) = P(T > t)$ for every $a$ and $t$: what has been waited changes nothing. Of the distributions of a time that can take any positive value, only the exponential has it (of a number of tries, only the geometric).");
-        ui::term(ui, "Weibull distribution:", r"$P(T > t) = \exp(-(t/s)^k)$, with shape $k$ and scale $s$: its hazard rises with age for $k > 1$ and falls for $k < 1$. The smallest of many independent lifetimes, suitably scaled, tends to a Weibull when the chance of failing by a short time grows like a power of it (see the scene on extremes).");
+        ui::term(ui, "Weibull distribution:", r"$P(T > t) = \exp(-(t/s)^k)$, with shape $k$ and scale $s$: its hazard rises with age for $k > 1$ and falls for $k < 1$. The smallest of many independent lifetimes with one law, suitably scaled, tends to a Weibull when the chance of failing by a short time grows like a power of it (see the scene on extremes).");
         ui::term(ui, "Mean further life:", r"$E[T - a \mid T > a]$, how much longer, on average, among those that have lasted $a$.");
         ui::term(ui, "Censored:", "a time known only to be longer than when watching stopped.");
         ui::term(ui, "Entropy:", r"how spread out a distribution is (see the maximum entropy scene). Of all distributions on the positive numbers with a given mean, the exponential has the largest.");

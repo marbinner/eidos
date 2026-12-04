@@ -10,7 +10,7 @@ Events come at rate $\lambda$, on average $\lambda$ per unit of time. The wait f
 
 $$ f(x) = \frac{\lambda^{\alpha} x^{\alpha - 1} e^{-\lambda x}}{\Gamma(\alpha)}, \quad x > 0 $$
 
-with shape $\alpha = k$ and rate $\lambda$. Some books use the scale $\theta = 1/\lambda$ instead of the rate.
+with shape $\alpha = k$ and rate $\lambda$. Some books use the scale $\theta = 1/\lambda$ instead.
 
 Means and variances of independent waits add, so $T_k$ has mean $\alpha/\lambda$ and variance $\alpha/\lambda^2$. Its standard deviation over its mean is $1/\sqrt{\alpha}$, set by the shape alone. For $\alpha \ge 1$ the peak is at $(\alpha - 1)/\lambda$, and the skewness, how lopsided it is, is $2/\sqrt{\alpha}$: the more events, the nearer a bell.
 
@@ -34,7 +34,7 @@ $$ P(T_k > t) = P(N(t) \le k - 1) = \sum_{j=0}^{k-1} e^{-\lambda t} \frac{(\lamb
 
 Example: $k = 4$, $\lambda = 1$, $t = 3$ give $e^{-3}(1 + 3 + 4.5 + 4.5) = 13 e^{-3} = 0.6472$.
 
-Take independent $X$ of shape $a$ and $Y$ of shape $b$, with one rate $\lambda$, and write them as a total $s = x + y$ and a share $r = x/s$. Their joint density in $r$ and $s$ (the change of variables brings a factor $s$) splits into a part in $r$ alone and a part in $s$ alone:
+Take independent $X$ of shape $a$ and $Y$ of shape $b$, with one rate $\lambda$, and write them as a total $s = x + y$ and a share $r = x/s$. Their joint density in $r$ and $s$ (the change of variables brings a factor $s$) is a constant times a part in $r$ alone times a part in $s$ alone:
 
 $$ r^{a-1}(1-r)^{b-1} \times s^{a+b-1} e^{-\lambda s} $$
 

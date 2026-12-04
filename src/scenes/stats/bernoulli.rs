@@ -842,7 +842,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "the spread is widest at one half",
-        caption: r"Twenty tries at chance one half. Each try adds its own variance $p(1-p)$ to the count's, so the variance is $np(1-p) = 5$ and the standard deviation 2.24, the most they can be for 20 tries (the chart below: the variance against $p$). Drag the green dot along it, or the one under the bars: at $p = 0.1$ the standard deviation is 1.34, at 0.01 it is 0.445, and at 0 or 1 every row gives the same count.",
+        caption: r"Twenty tries at chance one half. Each try adds its own variance $p(1-p)$ to the count's, so the variance is $np(1-p) = 5$ and the standard deviation 2.24, the most they can be for 20 independent tries (the chart below: the variance against $p$). Drag the green dot along it, or the one under the bars: at $p = 0.1$ the standard deviation is 1.34, at 0.01 it is 0.445, and at 0 or 1 every row gives the same count.",
         n: 20,
         p: 0.5,
         way: Way::Independent,
@@ -875,7 +875,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "rare tries: the Poisson, not the bell",
-        caption: r"100 tries at 0.02: two successes expected, and the rule of thumb fails ($np = 2$). The bell would put 0.077 of its chance below 0, and even read half a step on it misses by 0.043 (click “the bell”). The Poisson with the same mean (orange) is never more than 0.0027 away: many tries, each unlikely. Its variance is its mean, 2; the binomial's is $np(1-p) = 1.96$.",
+        caption: r"100 tries at 0.02: two successes expected, and the rule of thumb fails ($np = 2$). The bell would put 0.077 of its chance below 0, and even read half a step on it misses by 0.043 (click “the bell”). The Poisson with the same mean (orange) is never more than 0.0028 away: many tries, each unlikely. Its variance is its mean, 2; the binomial's is $np(1-p) = 1.96$.",
         n: 100,
         p: 0.02,
         way: Way::Independent,
@@ -886,7 +886,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "two chances: narrower",
-        caption: r"Each row: 10 tries at chance 0.1, then 10 at 0.9 (the two shades in the grid). On average 10 successes, as from 20 tries at one half, but the counts crowd closer: the variance is $\sum p_i(1-p_i) = 1.8$, not $np(1-p) = 5$, a ratio of 0.36 (in these 2 000 rows, 0.35). Chances that differ from try to try, the same in every row, always narrow the count: its variance is $np(1-p)$ less $\sum (p_i - p)^2$. Two binomial counts with the same chance add to a binomial; these two do not.",
+        caption: r"Each row: 10 tries at chance 0.1, then 10 at 0.9 (the two shades in the grid). On average 10 successes, as from 20 tries at one half, but the counts crowd closer: the variance is $\sum p_i(1-p_i) = 1.8$, not $np(1-p) = 5$, a ratio of 0.36 (in these 2 000 rows, 0.35). Independent tries whose chances differ from try to try, the same in every row, always narrow the count: its variance is $np(1-p)$ less $\sum (p_i - p)^2$, $p$ being their average chance. Two binomial counts with the same chance add to a binomial; these two do not.",
         n: 20,
         p: 0.5,
         way: Way::Unequal,
@@ -2699,7 +2699,9 @@ mod tests {
         assert!(!w.rule_passes());
         says(4, &format!("put {} of its chance below 0", num(w.below_zero, 3)));
         says(4, &format!("misses by {}", two_figures(w.half_step.size)));
-        says(4, &format!("never more than {} away", two_figures(w.poisson_gap.size)));
+        // (an upper bound: rounded up, never down)
+        assert!(w.poisson_gap.size > 0.0027 && w.poisson_gap.size <= 0.0028, "{}", w.poisson_gap.size);
+        says(4, "never more than 0.0028 away");
         says(4, &format!("$np(1-p) = {}$", num_short(w.var, 3)));
 
         // two chances: 1.8 against 5, a ratio of 0.36 (0.35 in the pile)

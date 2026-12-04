@@ -2134,14 +2134,14 @@ impl LogNormal {
                         if self.fitted && ui::buttons(ui, &["new sample"]).is_some() {
                             self.new_sample();
                         }
-                        ui::note(ui, r"Products, powers and reciprocals of log-normal numbers are log-normal: their logarithms add, or are multiplied by a number. Sums are not, though the sum of two can come close.");
+                        ui::note(ui, r"Products of independent log-normal numbers, and powers and reciprocals of one, are log-normal: their logarithms add, or are multiplied by a number. Sums of independent ones are not, though the sum of two can come close.");
                     }
                     Pane::Tail => {
                         let mut k = self.far as usize;
                         if ui::choice(ui, &["the range a sample reaches", "far beyond it"], &mut k) {
                             self.far = k == 1;
                         }
-                        ui::note(ui, r"Every moment is finite, $E[X^k] = e^{k\mu + k^2\sigma^2/2}$, yet $E[e^{tX}]$ is infinite for every $t > 0$: the log-normal has no moment generating function. Its tail falls faster than any power's and slower than any exponential's.");
+                        ui::note(ui, r"Every moment is finite, $E[X^k] = e^{k\mu + k^2\sigma^2/2}$, yet $E[e^{tX}]$ is infinite for every $t > 0$: the log-normal has no moment generating function. Far out, its tail falls faster than any power's and slower than any exponential's.");
                     }
                     _ => {
                         ui::note(ui, r"The gamma here is written by its shape $k$ and rate $\lambda$: mean $k/\lambda$, variance $k/\lambda^2$. (Many books use the scale $1/\lambda$ instead of the rate.)");
@@ -2171,7 +2171,7 @@ impl LogNormal {
         ui::term(ui, "Logarithmic axis:", "one on which equal distances are equal factors.");
         ui::term(ui, "Central limit theorem:", "a sum of many independent pieces, none of them dominating, is close to a normal distribution.");
         ui::term(ui, "Power law:", r"a tail with $P(X > x)$ in proportion to $x^{-\alpha}$: a straight line of slope $-\alpha$ on logarithmic axes.");
-        ui::term(ui, "Moment generating function:", r"$E[e^{tX}]$, where it is finite for some $t > 0$.");
+        ui::term(ui, "Moment generating function:", r"$E[e^{tX}]$ as a function of $t$; a distribution has one when it is finite for every $t$ in some interval around 0 (for a positive number like this, when it is finite for some $t > 0$).");
 
         ui::section(ui, "Numbers");
         self.numbers(ui);

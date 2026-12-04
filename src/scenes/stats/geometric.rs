@@ -151,7 +151,7 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "still waiting after ten",
-        caption: r"Keep only the runs with no six in their first ten throws (orange): SURV10 of these 4 000, close to the share $(5/6)^{10} = 0.16$ expected. Count their throws again from the eleventh, and their pile is the first pile again: the orange lids, the distribution of that further wait, lie exactly on the green bars, and these runs' own orange bars follow them. Ten failures make a six no nearer: the chance at the next throw is still $1/6$ (the flat line, right). For a six to be due, that chance would have to rise with the wait; with independent throws and a fixed chance it cannot.",
+        caption: r"Keep only the runs with no six in their first ten throws (orange): SURV10 of these 4 000, close to the share $(5/6)^{10} = 0.16$ expected. Count their throws again from the eleventh, and their further wait has the first wait's distribution again: the orange lids, the distribution of that further wait, lie exactly on the green bars, and these runs' own orange bars follow them. Ten failures make a six no nearer: the chance at the next throw is still $1/6$ (the flat line, in the side chart). For a six to be due, that chance would have to rise with the wait; with independent throws and a fixed chance it cannot.",
         set: Setting::tries(1.0 / 6.0, 1.0, 10, SIX_SEED),
     },
     Trial {
@@ -161,17 +161,17 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "counts that spread more",
-        caption: r"Counts with mean 4, each a Poisson count whose own mean $\lambda$ is drawn first from a gamma (right). The variance is $4 + 4^2/r$: 20 at $r = 1$, 8 at $r = 4$ (the bars) and 4.8 at $r = 20$, each drawn as a green outline, always above the Poisson's 4 (orange) and closer to it as $r$ grows. The tail shows it most: a count of 10 or more has probability 0.107, 0.046 and 0.015, against 0.008 for the Poisson. In these 4 000 counts at $r = 4$ the variance was VAR4.",
+        caption: r"Counts with mean 4, each a Poisson count whose own mean $\lambda$ is drawn first from a gamma (the side chart). The variance is $4 + 4^2/r$: 20 at $r = 1$, 8 at $r = 4$ (the bars) and 4.8 at $r = 20$, each drawn as a green outline, always above the Poisson's 4 (orange) and closer to it as $r$ grows. The tail shows it most: a count of 10 or more has probability 0.107, 0.046 and 0.015, against 0.008 for the Poisson. In these 4 000 counts at $r = 4$ the variance was VAR4.",
         set: Setting { view: Show::Counts, p: 0.5, r: 4.0, m: 0, mean: 4.0, face: Face::Mixture, compare: true, n: 6, seed: 5 },
     },
     Trial {
         button: "a small $p$ against the exponential",
-        caption: r"With $p = 0.05$, the wait $T$ measured in units of $1/p = 20$ tries, $pT$, against the exponential wait of mean 1 (orange). Both have mean 1; over each try the bars fall by $0.95$ and the curve by $e^{-0.05} = 0.951$. Their cumulative curves (right) are never more than 0.049 apart, at the very start, where no wait can be shorter than one try; at the whole tries they agree to 0.0094. At $p = 0.02$ the two gaps are 0.020 and 0.0037: they shrink with $p$.",
+        caption: r"With $p = 0.05$, the wait $T$ measured in units of $1/p = 20$ tries, $pT$, against the exponential wait of mean 1 (orange). Both have mean 1; over each try the bars fall by $0.95$ and the curve by $e^{-0.05} = 0.951$. Their cumulative curves (the side chart) are never more than 0.049 apart, at the very start, where no wait can be shorter than one try; at the whole tries they agree to 0.0094. At $p = 0.02$ the two gaps are 0.020 and 0.0037: they shrink with $p$.",
         set: Setting { view: Show::Rare, p: 0.05, r: 1.0, m: 0, mean: 4.0, face: Face::Mixture, compare: false, n: 6, seed: 3 },
     },
     Trial {
         button: "every face of a die",
-        caption: r"Throw a die until every face has come up. The first throw always brings a new face; after that a new one comes with chance $5/6$, then $4/6$, ..., $1/6$: six geometric waits one after another, with means 1, 1.2, 1.5, 2, 3 and 6 (right). Their sum, $6(1 + 1/2 + \cdots + 1/6) = 14.7$ throws, is the mean wait. The last face alone takes 6 throws on average, longer than the first four together. In these 4 000 runs the mean was MEAN14.",
+        caption: r"Throw a die until every face has come up. The first throw always brings a new face; after that a new one comes with chance $5/6$, then $4/6$, ..., $1/6$: six geometric waits one after another, with means 1, 1.2, 1.5, 2, 3 and 6 (the side chart). Their sum, $6(1 + 1/2 + \cdots + 1/6) = 14.7$ throws, is the mean wait. The last face alone takes 6 throws on average, longer than the first four together. In these 4 000 runs the mean was MEAN14.",
         set: Setting { view: Show::Collect, p: 1.0 / 6.0, r: 1.0, m: 0, mean: 4.0, face: Face::Mixture, compare: false, n: 6, seed: 2 },
     },
 ];

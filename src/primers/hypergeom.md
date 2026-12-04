@@ -32,7 +32,7 @@ is at least 1 exactly when $N \le Kn/k$, so the likelihood is largest at the who
 
 ## Two-by-two tables
 
-Eight cups of tea, four with the milk poured first; a taster names four as milk first. Sorted by truth and by her answer, the cups make a two-by-two table whose row and column totals are all 4, so one cell, the number she got right, settles the whole table. If she is only guessing, that number is hypergeometric with $N = 8$, $K = 4$, $n = 4$: all four right has chance $1/70$. Adding up the chances of the tables at least as lopsided as the one seen is Fisher's exact test.
+Eight cups of tea, four with the milk poured first; a taster names four as milk first. Sorted by truth and by her answer, the cups make a two-by-two table whose row and column totals are all 4, so one cell, how many she named rightly, settles the whole table. If she is only guessing, that number is hypergeometric with $N = 8$, $K = 4$, $n = 4$: all four right has chance $1/70$. Adding up the chances of the tables at least as lopsided as the one seen is Fisher's exact test.
 
 # In the picture
 
