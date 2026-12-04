@@ -1,6 +1,6 @@
 # The idea
 
-Two matrices in a row make a map of the plane: an input point $x$ goes through $W_2$ first and $W_1$ second, $y = W_1 W_2 x$. Training adjusts both so that their product $P = W_1 W_2$ nears a target map $A$. From a small start they learn $A$'s strongest direction first and the weaker one later, each as a pair of numbers $w_1 w_2$ learns a slope. The scene follows both gradient descent and gradient flow. It helps to know singular values.
+Two matrices in a row make a map of the plane: an input point $x$ goes through $W_2$ first and $W_1$ second, $y = W_1 W_2 x$. Training adjusts both so that their product $P = W_1 W_2$ nears a target map $A$. From a small start they learn $A$'s strongest direction first and the weaker one later, each as a pair of numbers $w_1 w_2$ learns a slope. The scene follows gradient descent and gradient flow. It helps to know singular values.
 
 # The mathematics
 
@@ -30,11 +30,11 @@ two copies of the scene with two numbers, slopes $s_1$ and $s_2$. Under the flow
 
 $$ p(t) = \frac{s}{1 + (s/p_0 - 1)\, e^{-2st}} $$
 
-and from $p_0 < s/2$ is half-way at $t = \ln(s/p_0 - 1)/(2s)$: the larger $s$, the sooner. For $s_1 = 2$, $s_2 = 0.6$ and $p_0 = 0.0001$, that is $\ln 19\,999/4 \approx 2.48$ and $\ln 5\,999/1.2 \approx 7.25$. A small start out of line behaves nearly the same: near the origin, its growing part is balanced and lined up with the target's directions; the rest dies away.
+and from a small $p_0$ is half-way at $t = \ln(s/p_0 - 1)/(2s)$: the larger $s$, the sooner. For $s_1 = 2$, $s_2 = 0.6$ and $p_0 = 0.0001$, that is $\ln 19\,999/4 \approx 2.48$ and $\ln 5\,999/1.2 \approx 7.25$. A small start out of line behaves nearly the same: its growing part is balanced, with the target's directions, though modes may share hidden units; the rest dies away if $s_2 > 0$.
 
 ## Pauses, and what the flow keeps
 
-The map holding the first mode and none of the second has zero gradient and loss $\tfrac12 s_2^2$. With two hidden units (and $s_2 > 0$) it is a saddle, with one direction downhill, where a small start rests between its two rises. With one hidden unit the product has rank 1, and (if $s_1 > s_2$) the run ends there.
+Lined-up weights holding the first mode and none of the second have zero gradient and loss $\tfrac12 s_2^2$. With two hidden units (and $s_2 > 0$) each is a saddle, with one direction downhill, where a small start rests between its two rises. With one hidden unit the product has rank 1, and (if $s_1 > s_2$) the flow ends there.
 
 Under the flow the imbalance
 
@@ -44,11 +44,11 @@ stays fixed: both terms change at the same rate, $-W_1^\top G W_2^\top - W_2 G^\
 
 ## How sharp the end is
 
-The sharpness $S$ is the largest second derivative of the loss. Where $P = A$, $S = \sigma_1(W_1)^2 + \sigma_1(W_2)^2$, the layers' largest singular values squared. As $s_1 = \sigma_1(W_1 W_2) \le \sigma_1(W_1)\,\sigma_1(W_2)$, this is at least $2 s_1$, reached when the layers share the first mode evenly. Descent can settle only where $\eta S < 2$: with a step longer than $1/s_1$, no point of zero loss will do.
+The sharpness $S$ is the largest second derivative of the loss. Where $P = A$, $S = \sigma_1(W_1)^2 + \sigma_1(W_2)^2$, the layers' largest singular values squared. As $s_1 = \sigma_1(W_1 W_2) \le \sigma_1(W_1)\,\sigma_1(W_2)$, this is at least $2 s_1$, reached when the layers share the first mode evenly. Descent can settle only where $\eta S \le 2$: with a step longer than $1/s_1$, no point of zero loss will do.
 
 # In the picture
 
-- Grey: the circle of inputs. Green: $A$'s ellipse, with half-axes $Av_1$ and $Av_2$.
+- Grey: the circle of inputs. Green: $A$'s ellipse, half-axes $Av_1$ and $Av_2$.
 - Cyan: descent's $P$ at the moment shown; dashed white: the flow's; dots: where $v_1$ and $v_2$ go.
 - The lenses follow the strengths, layers, pairs, loss, $S$ against $2/\eta$ (yellow) and $D$ over time.
 

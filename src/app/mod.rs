@@ -1294,16 +1294,29 @@ impl App {
             let between = (to - from).max(40.0);
             let centre = egui::pos2((from + to) * 0.5, rect.top() + 23.0);
             let sizes = [16.0, 14.5, 13.0, 12.0, 11.0];
-            // (a title with mathematics in it is typeset if it fits, and cut short as plain text if not)
-            let typeset = crate::typeset::has_math(d.title)
-                .then(|| sizes.iter().find_map(|&size| crate::typeset::label(ui.ctx(), d.title, size).filter(|set| set.galley.size().x <= between)))
-                .flatten();
+            // (a title with mathematics in it is typeset if it fits; if not, what stands
+            // before its colon is shown, where it has one: "Two layers of any size", and not
+            // a formula written out in plain characters and cut in two; only then is a
+            // title cut short as plain text)
+            let fitted = |title: &str| {
+                crate::typeset::has_math(title)
+                    .then(|| sizes.iter().find_map(|&size| crate::typeset::label(ui.ctx(), title, size).filter(|set| set.galley.size().x <= between)))
+                    .flatten()
+            };
+            let mut shown = d.title;
+            let mut typeset = fitted(shown);
+            if typeset.is_none() && crate::typeset::has_math(shown) {
+                if let Some((head, _)) = shown.rsplit_once(": ") {
+                    shown = head;
+                    typeset = fitted(shown);
+                }
+            }
             if let Some(set) = &typeset {
                 let at = egui::Align2::CENTER_CENTER.anchor_size(centre, set.galley.size());
                 painter.galley(at.min, set.galley.clone(), pal::WHITE.egui());
             }
             let measure = |text: &str, size: f32| painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(size), pal::WHITE.egui()).size().x;
-            let full = crate::typeset::plain(d.title);
+            let full = crate::typeset::plain(shown);
             let size = sizes.into_iter().find(|&size| measure(&full, size) <= between).unwrap_or(11.0);
             let mut title = full.clone();
             while measure(&title, size) > between && title.chars().count() > 4 {

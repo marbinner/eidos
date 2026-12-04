@@ -593,13 +593,13 @@ const LOPSIDED: [f64; 2] = [2.5, 0.004];
 const TRIALS: [Trial; 8] = [
     Trial {
         button: "a small balanced start",
-        caption: r"The start $w_1 = w_2 = 0.1$, product 0.01, is near the saddle, where the slope of the loss is nearly 0: for a long time little happens (the loss stays above 0.4 until $t = 1.23$), then the product shoots up and levels off at $a = 1$. For a balanced start its curve is the logistic $a/(1 + (a/p_0 - 1)e^{-2cat})$, half-way at $t = \ln(a/p_0 - 1)/(2ca) = 2.30$. Descent with $\eta = 0.1$ is half-way at step 24 ($t = 2.40$): near the saddle each step multiplies $w_1 + w_2$ by about $1 + \eta ca = 1.1$, a little less than the flow's $e^{\eta ca} = 1.105$ over the same time. At the flow's half-way time the two are 0.033 apart; with $\eta = 0.05$, 0.016; with 0.025, 0.0080: in proportion to $\eta$. Both stay on the line $w_1 = w_2$ (an imbalance of 0, multiplied by anything, stays 0) and end at $(1, 1)$, the flattest point of the floor, $S = 2$.",
+        caption: r"The start $w_1 = w_2 = 0.1$, product 0.01, is near the saddle, where the slope of the loss is nearly 0: for a long time little happens (the loss stays above 0.4 until $t = 1.23$), then the product shoots up and levels off at $a = 1$. For a start on $w_1 = w_2$ its curve is the logistic $a/(1 + (a/p_0 - 1)e^{-2cat})$, half-way (for $p_0 < a/2$) at $t = \ln(a/p_0 - 1)/(2ca) = 2.30$. Descent with $\eta = 0.1$ is half-way at step 24 ($t = 2.40$): near the saddle each step multiplies $w_1 + w_2$ by about $1 + \eta ca = 1.1$, a little less than the flow's $e^{\eta ca} = 1.105$ over the same time. At the flow's half-way time the two are 0.033 apart; with $\eta = 0.05$, 0.016; with 0.025, 0.0080: in proportion to $\eta$. Both stay on the line $w_1 = w_2$ (an imbalance of 0, multiplied by anything, stays 0) and end at $(1, 1)$, the flattest point of the floor, $S = 2$.",
         set: setting(1.0, 1.0, 0.1, SMALL[0], SMALL[1]),
         lens: Lens::Product,
     },
     Trial {
         button: "a thousand times smaller",
-        caption: r"The same direction, the product a thousand times smaller ($10^{-5}$). The flow is half-way at $t = 5.76$ instead of 2.30: 3.46 later, close to $\ln(1000)/(2ca) = 3.45$, not a thousand times later. Descent is half-way at step 60 instead of 24. The chart has the half-way time of starts of every size in this direction: the flow's (white) lies on $\ln(a/p_0 - 1)/(2ca)$ (green, exact here since $w_1 = w_2$), 2.30 later for each tenfold smaller start, from $10^{-4}$ to 0.1; descent's (cyan) 2.4 later, as near the saddle its steps grow $w_1 + w_2$ at the rate $\ln(1 + \eta ca)/\eta = 0.95$ against the flow's $ca = 1$.",
+        caption: r"The same direction, the product a thousand times smaller ($10^{-5}$). The flow is half-way at $t = 5.76$ instead of 2.30: 3.46 later, close to $\ln(1000)/(2ca) = 3.45$, not a thousand times later. Descent is half-way at step 60 instead of 24. The chart has the half-way time of starts of every size in this direction: the flow's (white) lies on $\ln(a/p_0 - 1)/(2ca)$ (green, exact here since $w_1 = w_2$), 2.30 later for each tenfold smaller size $|w|$ (a hundredfold smaller product), from $|w| = 10^{-4}$ to 0.1; descent's (cyan) 2.4 later, as near the saddle its steps grow $w_1 + w_2$ at the rate $\ln(1 + \eta ca)/\eta = 0.95$ against the flow's $ca = 1$.",
         set: setting(1.0, 1.0, 0.1, TINY[0], TINY[1]),
         lens: Lens::Time,
     },
@@ -611,13 +611,13 @@ const TRIALS: [Trial; 8] = [
     },
     Trial {
         button: "the line into the saddle",
-        caption: r"A start on the line $w_1 = -w_2$ goes straight into the saddle and stays: from $(0.8, -0.8)$ descent comes to rest there after 239 steps, and the flow ends there too, the loss falling to $\tfrac12 ca^2 = 0.5$ and no further. This start is a hair off the line, at $(0.8, -0.79)$. It slides in along the line, waits near the saddle (its product passes 0 at $t = 2.29$, as close as it comes, $\sqrt{|w_1^2 - w_2^2|} = 0.13$ away) and leaves along $w_1 = w_2$, the direction that leads away; half-way at $t = 5.05$ (descent 5.30), it lands at $(1.00, 1.00)$. From $(0.79, -0.8)$, a hair off on the other side, it lands at $(-1.00, -1.00)$: the line divides the starts that end on one branch of the floor from those that end on the other.",
+        caption: r"A start on the line $w_1 = -w_2$ never leaves it and heads straight for the saddle (under descent, if the step is short enough): from $(0.8, -0.8)$ descent comes to rest there after 239 steps, and the flow ends there too, the loss falling to $\tfrac12 ca^2 = 0.5$ and no further. This start is a hair off the line, at $(0.8, -0.79)$. It slides in along the line, waits near the saddle (its product passes 0 at $t = 2.29$, as close as it comes, $\sqrt{|w_1^2 - w_2^2|} = 0.13$ away) and leaves along $w_1 = w_2$, the direction that leads away; half-way at $t = 5.05$ (descent 5.30), it lands at $(1.00, 1.00)$. From $(0.79, -0.8)$, a hair off on the other side, it lands at $(-1.00, -1.00)$: under the flow, the line divides the starts that end on one branch of the floor from those that end on the other.",
         set: setting(1.0, 1.0, 0.1, 0.8, -0.79),
         lens: Lens::Product,
     },
     Trial {
         button: "a longer step",
-        caption: r"The lopsided start with $\eta = 0.3$: $2/\eta = 6.67$ is above $S = 6.56$ where the flow lands, so that place could hold descent. Yet descent lands lower on the arm, at $(2.25, 0.45)$, where $S = 5.25$. Each step multiplies the imbalance by $1 - \eta^2 c^2 r^2$: by 0.91 at the first ($r = -0.99$), then 0.93, 0.95, 0.98, ... as the product swings across $a$ and $r$ shrinks, taking it from 6.25 to 4.85; the flow keeps it at 6.25. On the floor a smaller imbalance is a flatter place. With steps of 0.05, 0.1, 0.2 and 0.3 descent lands where the sharpness is 6.53, 6.49, 6.31 and 5.25. While $|\eta c r| < \sqrt 2$ every factor is between −1 and 1: the imbalance never grows, and a run that settles on the floor lands no sharper than the flow.",
+        caption: r"The lopsided start with $\eta = 0.3$: $2/\eta = 6.67$ is above $S = 6.56$ where the flow lands, so that place could hold descent. Yet descent lands lower on the arm, at $(2.25, 0.45)$, where $S = 5.25$. Each step multiplies the imbalance by $1 - \eta^2 c^2 r^2$: by 0.91 at the first ($r = -0.99$), then 0.93, 0.95, 0.98, ... as the product swings across $a$ and $r$ shrinks, taking it from 6.25 to 4.85; the flow keeps it at 6.25. On the floor a smaller imbalance is a flatter place. With steps of 0.05, 0.1, 0.2 and 0.3 descent lands where the sharpness is 6.53, 6.49, 6.31 and 5.25. If $|\eta c r| \le \sqrt 2$ at every step, every factor is between −1 and 1: the imbalance never grows, and a run that settles on the floor lands no sharper than the flow. One longer step on the way can make it grow: with $\eta = 0.4$, 112 of the map's starts settle sharper than their flow.",
         set: setting(1.0, 1.0, 0.3, LOPSIDED[0], LOPSIDED[1]),
         lens: Lens::Kept,
     },
@@ -629,7 +629,7 @@ const TRIALS: [Trial; 8] = [
     },
     Trial {
         button: "where every start ends",
-        caption: r"Every start in the square, coloured by where descent with $\eta = 0.4$ ends (left) and where the flow ends (right); press a cell to start there. The flow's map: each start lands at the point of the floor with its own imbalance, on its own side of the line $w_1 = -w_2$ (the white cells on it end at the saddle), brighter where that is sharper, out along the arms. Descent's: nothing brighter than $S = 2/\eta = 5$. Of its 4 096 starts, 3 368 settle on the floor, 3 204 of them flatter than the flow from the same start and 522 on the other branch from the flow's (the white lines part the two); 686 are thrown off (red), and 42 come to rest at the saddle. With $\eta = 0.05$ every start off the lines $w_1 = \pm w_2$ settles on the floor flatter than its flow, on the same branch, by at most 0.74 in $S$.",
+        caption: r"Every start in the square, coloured by where descent with $\eta = 0.4$ ends (left) and where the flow ends (right); press a cell to start there. The flow's map: each start lands at the point of the floor with its own imbalance, on its own side of the line $w_1 = -w_2$ (the white cells on it end at the saddle), brighter where that is sharper, out along the arms. Descent's: nothing brighter than $S = 2/\eta = 5$. Of its 4 096 starts, 3 368 settle on the floor: 3 204 of them flatter than the flow from the same start, 52 (on $w_1 = w_2$) as flat and 112 sharper; 522 of them on the other branch from the flow's (the white lines part the two). 686 are thrown off (red), and 42 come to rest at the saddle. With $\eta = 0.05$ every one of the map's starts off the lines $w_1 = \pm w_2$ settles on the floor flatter than its flow, on the same branch, by at most 0.74 in $S$.",
         set: setting(1.0, 1.0, 0.4, LOPSIDED[0], LOPSIDED[1]),
         lens: Lens::Ends,
     },
@@ -2488,7 +2488,7 @@ impl Prod1 {
         ui::equation(ui, r"L(w_1, w_2) = \tfrac12 c\,(w_1 w_2 - a)^2 + \text{what the weights cannot change}");
         ui::note(
             ui,
-            r"$a$ is the slope of the line that fits best and $c$ the mean of $x^2$. Every point of the curve $w_1 w_2 = a$ (the floor) fits best; the origin is a saddle. Gradient descent takes steps $w \to w - \eta \nabla L$; gradient flow is the path those steps trace as $\eta$ shrinks to nothing. Both start from the same point, and step $k$ of descent is at time $t = k\eta$. The flow keeps the imbalance $w_1^2 - w_2^2$ fixed; a step multiplies it by $1 - \eta^2 c^2 r^2$, where $r = w_1 w_2 - a$.",
+            r"$a$ is the slope of the line that fits best and $c$ the mean of $x^2$. Every point of the curve $w_1 w_2 = a$ (the floor) fits best; the origin is a saddle (for $a \ne 0$). Gradient descent takes steps $w \to w - \eta \nabla L$; gradient flow is the path those steps trace as $\eta$ shrinks to nothing. Both start from the same point, and step $k$ of descent is at time $t = k\eta$. The flow keeps the imbalance $w_1^2 - w_2^2$ fixed; a step multiplies it by $1 - \eta^2 c^2 r^2$, where $r = w_1 w_2 - a$.",
         );
 
         ui::section(ui, "The controls");
@@ -2515,8 +2515,8 @@ impl Prod1 {
         ui::term(ui, "Gradient descent:", r"steps $w \to w - \eta \nabla L$, with $\nabla L = c\,r\,(w_2, w_1)$ and $r = w_1 w_2 - a$.");
         ui::term(ui, "Gradient flow:", r"the path of $\dot w = -\nabla L$: descent with steps of length 0, worked out here in closed form. It comes ever closer to where it ends without arriving: its end is a limit.");
         ui::term(ui, "The floor:", r"the minima, the curve $w_1 w_2 = a$, two branches (for $a = 0$, the two axes).");
-        ui::term(ui, "Saddle:", r"the origin: the gradient is 0 there, and the loss curves up one way and down the other, with curvatures $\pm c|a|$.");
-        ui::term(ui, "Imbalance:", r"$w_1^2 - w_2^2$. The flow keeps it; a step multiplies it by $1 - \eta^2 c^2 r^2$, which is below 0 where $|\eta c r| > 1$: the imbalance then changes sign, and descent jumps across a line $|w_1| = |w_2|$ (the factor chart dips below 0, the imbalance chart crosses it).");
+        ui::term(ui, "Saddle:", r"the origin, when $a \ne 0$: the gradient is 0 there, and the loss curves up one way and down the other, with curvatures $\pm c|a|$.");
+        ui::term(ui, "Imbalance:", r"$w_1^2 - w_2^2$. The flow keeps it; a step multiplies it by $1 - \eta^2 c^2 r^2$, which is below 0 where $|\eta c r| > 1$: the imbalance then changes sign, and descent jumps across one of the lines $w_1 = \pm w_2$ (across $w_1 = -w_2$ where $\eta c r > 1$, across $w_1 = w_2$ where $\eta c r < -1$; the factor chart dips below 0, the imbalance chart crosses it).");
         ui::term(ui, "Sharpness $S$:", r"the largest second derivative of the loss. On the floor $S = c(w_1^2 + w_2^2) = c\sqrt{(w_1^2 - w_2^2)^2 + 4a^2}$: least, $2c|a|$, where $|w_1| = |w_2|$.");
         ui::term(ui, "Half-way:", r"the moment the product $w_1 w_2$ reaches $a/2$.");
         ui::term(ui, "Settles:", r"comes to rest: its steps shrink below $10^{-12}(1 + |w|)$. Near a point of the floor of sharpness $S$, each step multiplies the distance across the floor by about $1 - \eta S$, so descent can rest only where $\eta S < 2$.");
@@ -2718,11 +2718,19 @@ mod tests {
         assert!(s.map.done() && s.map.key == [1.0, 1.0, 0.4] && s.flows.0 == [1.0, 1.0]);
         let count = |map: &Map, flows: &[End]| {
             let (mut floor, mut flatter, mut other, mut escapes, mut saddle, mut brightest, mut most_off) = (0, 0, 0, 0, 0, 0.0f64, 0.0f64);
-            for (c, fl) in map.cells.iter().zip(flows) {
+            let (mut sharper, mut level) = (0, 0);
+            for (k, (c, fl)) in map.cells.iter().zip(flows).enumerate() {
                 match (*c, *fl) {
                     (End::Floor { branch, sharpness }, End::Floor { branch: b, sharpness: sf }) => {
                         floor += 1;
                         flatter += (sharpness < sf) as usize;
+                        sharper += (sharpness > sf) as usize;
+                        if sharpness == sf {
+                            // (as flat as the flow only on w₁ = w₂, where both keep an imbalance of 0)
+                            let w = cell_start(k / MAP_N, k % MAP_N);
+                            assert_eq!(w[0], w[1]);
+                            level += 1;
+                        }
                         other += (branch != b) as usize;
                         brightest = brightest.max(sharpness);
                         most_off = most_off.max(sf - sharpness);
@@ -2736,10 +2744,13 @@ mod tests {
                     _ => {}
                 }
             }
-            (floor, flatter, other, escapes, saddle, brightest, most_off)
+            (floor, flatter, other, escapes, saddle, brightest, most_off, sharper, level)
         };
-        let (floor, flatter, other, escapes, saddle, brightest, _) = count(&s.map, &s.flows.1);
+        let (floor, flatter, other, escapes, saddle, brightest, _, sharper, level) = count(&s.map, &s.flows.1);
         assert_eq!((MAP_N * MAP_N, floor, flatter, other, escapes, saddle), (4096, 3368, 3204, 522, 686, 42));
+        // (a step with |ηcr| > √2 on the way can make the imbalance grow: some land sharper)
+        assert_eq!((level, sharper, flatter + level + sharper), (52, 112, floor));
+        assert!(TRIALS[4].caption.contains("112 of the map's starts settle sharper") && TRIALS[6].caption.contains("52 (on $w_1 = w_2$) as flat and 112 sharper"));
         assert!(brightest < 5.0);
         // the flow's map: the white cells on w₁ = −w₂ end at the saddle, the rest on their side
         for (k, e) in s.flows.1.iter().enumerate() {
@@ -2753,7 +2764,8 @@ mod tests {
         // a short step: every start off w₁ = ±w₂ flatter, the same branch, within 0.74
         let mut short = Map::new(1.0, 1.0, 0.05);
         short.work(&crate::clock::Budget::new(1e9));
-        let (floor, flatter, other, escapes, saddle, _, most_off) = count(&short, &s.flows.1);
+        let (floor, flatter, other, escapes, saddle, _, most_off, sharper, _) = count(&short, &s.flows.1);
+        assert_eq!(sharper, 0);
         assert_eq!((floor, flatter, other, escapes, saddle), (4032, 3968, 0, 0, 64));
         assert_eq!(num(most_off, 2), "0.74");
         for (k, c) in short.cells.iter().enumerate() {

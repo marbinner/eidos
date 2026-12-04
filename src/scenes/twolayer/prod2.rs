@@ -393,6 +393,9 @@ struct Run {
 /// Weights larger than this have been thrown off.
 const FAR: f64 = 1e6;
 
+/// The flow's records are at most this far apart in time.
+const FLOW_APART: f64 = 0.05;
+
 impl Run {
     fn new(start: (Mat, Mat), every: f64, goal: usize) -> Run {
         Run { every, weights: vec![start], facts: Vec::new(), goal: goal.max(1), thrown: None, warm: None }
@@ -528,6 +531,9 @@ struct Work {
     /// For each step of `SWEEP`: the size of the total change of the imbalance over a
     /// run of descent to the horizon (NaN where it is thrown off).
     sweep: Vec<f64>,
+    /// Where on the way the flow's sharpness is least, and how low (see `flow_dip`):
+    /// worked out once, when the flow is complete.
+    dip: Option<Option<(f64, f64)>>,
     /// The curvatures at the saddle that holds the first mode exactly and none of the
     /// second (for a width of 2 or more), largest first.
     saddle: Vec<f64>,
@@ -557,7 +563,12 @@ impl Work {
         let steps = (horizon / eta).ceil().max(1.0) as usize;
         let horizon = steps as f64 * eta;
         let every = steps.div_ceil(1500).max(1);
-        let flow_records = steps / every + 1;
+        // (the flow's records: as often as descent's steps where those are short, and never
+        // more than `FLOW_APART` apart: a long step must not thin out a curve that does not
+        // depend on it)
+        let flow_n = (steps / every).max((horizon / FLOW_APART).ceil() as usize).max(1);
+        let apart = horizon / flow_n as f64;
+        let flow_records = flow_n + 1;
         let s = setting.target.s;
         let mut ref_descent = [Vec::with_capacity(steps + 1), Vec::with_capacity(steps + 1)];
         let mut ref_flow = [Vec::with_capacity(flow_records), Vec::with_capacity(flow_records)];
@@ -570,7 +581,7 @@ impl Work {
                     w = pair.step(w, eta);
                 }
                 for j in 0..flow_records {
-                    let x = pair.flow(pairs[k], j as f64 * every as f64 * eta);
+                    let x = pair.flow(pairs[k], j as f64 * apart);
                     ref_flow[k].push(x[0] * x[1]);
                 }
             }
@@ -582,7 +593,7 @@ impl Work {
                 m = grown_step(&m, s, eta);
             }
             for j in 0..flow_records {
-                let m = grown(&m0, s, j as f64 * every as f64 * eta);
+                let m = grown(&m0, s, j as f64 * apart);
                 ref_flow[0].push(m[0][0]);
                 ref_flow[1].push(m[1][1]);
             }
@@ -600,7 +611,7 @@ impl Work {
             id: MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             setting,
             descent: Run::new(start.clone(), eta, steps + 1),
-            flow: Run::new(start.clone(), every as f64 * eta, flow_records),
+            flow: Run::new(start.clone(), apart, flow_records),
             task,
             modes,
             start,
@@ -612,6 +623,7 @@ impl Work {
             ref_flow,
             sweep: Vec::new(),
             saddle,
+            dip: None,
         }
     }
 
@@ -652,6 +664,9 @@ impl Work {
                 return;
             }
         }
+        if self.dip.is_none() {
+            self.dip = Some(self.flow_dip());
+        }
         while self.sweep.len() < SWEEP.len() {
             let eta = SWEEP[self.sweep.len()];
             self.sweep.push(self.change_of_imbalance(eta));
@@ -659,6 +674,44 @@ impl Work {
                 return;
             }
         }
+    }
+
+    /// The time at which the flow's sharpness is least, and how low it is there: the least
+    /// of its records, then a search on the flow itself between the records either side
+    /// (they are up to `FLOW_APART` apart, and the least is often at a corner, where two
+    /// curvatures cross), with the sharpness from the whole Hessian. At the first or the
+    /// last record it is that record's. None if no record's sharpness is a number.
+    fn flow_dip(&self) -> Option<(f64, f64)> {
+        let sharp = self.flow.series(|q| q.sharp);
+        let (i, least) = sharp.iter().copied().enumerate().filter(|(_, v)| v.is_finite()).min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let every = self.flow.every;
+        if i == 0 || i + 1 >= self.flow.weights.len() {
+            return Some((i as f64 * every, least));
+        }
+        let (w1, w2) = &self.flow.weights[i - 1];
+        let value = |x: f64| {
+            let (a, b, _) = self.task.flow_for(w1, w2, x, 1_000_000);
+            self.task.curvatures(&a, &b).first().copied().unwrap_or(f64::NAN)
+        };
+        // (a golden-section search over the two intervals round record i)
+        let g = 0.5 * (5f64.sqrt() - 1.0);
+        let (mut lo, mut hi) = (0.0, 2.0 * every);
+        let (mut a, mut b) = (hi - g * (hi - lo), lo + g * (hi - lo));
+        let (mut fa, mut fb) = (value(a), value(b));
+        for _ in 0..40 {
+            if fa < fb {
+                (hi, b, fb) = (b, a, fa);
+                a = hi - g * (hi - lo);
+                fa = value(a);
+            } else {
+                (lo, a, fa) = (a, b, fb);
+                b = lo + g * (hi - lo);
+                fb = value(b);
+            }
+        }
+        let x = 0.5 * (lo + hi);
+        let found = value(x);
+        Some(if found.is_finite() { ((i - 1) as f64 * every + x, found) } else { (i as f64 * every, least) })
     }
 
     /// The size of the total change of the imbalance over a run of descent with step
@@ -834,7 +887,7 @@ const fn out_of_line(size: f64, seed: u64) -> Start {
 const TRIALS: [Trial; 8] = [
     Trial {
         button: "one direction, then the other",
-        caption: r"A small start, out of line (entries of spread 0.01), and a target that stretches by $s_1 = 2$ and $s_2 = 0.6$. The map is a speck at the origin that grows into a needle along $u_1$ and only then fattens along $u_2$: under the flow the first mode is half learned at $t = 2.24$, the second at $t = 7.26$ (descent with $\eta = 0.1$: 2.41 and 7.42). In between, the loss rests near $\tfrac12 s_2^2 = 0.18$ (the loss lens), at a saddle that holds the first mode and none of the second. To the hundredth, each mode waits as a pair of numbers would, $\ln(s_k/p_k - 1)/(2s_k)$, with $p_k$ what the start's growing part holds of it (Words): 2.24 and 7.26. The strengths stay within 0.0001 of that part's run (wide, faint).",
+        caption: r"A small start, out of line (entries of spread 0.01), and a target that stretches by $s_1 = 2$ and $s_2 = 0.6$. The map is a speck at the origin that grows into a needle along $u_1$ and only then fattens along $u_2$: under the flow the first mode is half learned at $t = 2.24$, the second at $t = 7.26$ (descent with $\eta = 0.1$: 2.41 and 7.42). In between, the loss rests near $\tfrac12 s_2^2 = 0.18$ (the loss lens), at a saddle that holds the first mode and none of the second. To the hundredth, each mode waits as a pair of numbers would, $\ln(s_k/p_k - 1)/(2s_k)$, with $p_1 = |c_1|^2$ and $p_2 = |c_2|^2 - (c_1 \cdot c_2)^2/|c_1|^2$ from the start's growing part (Words): 2.24 and 7.26. The strengths stay within 0.0001 of that part's run (wide, faint).",
         setting: Setting { target: STRETCH, start: out_of_line(0.01, 3), hidden: 2, eta: 0.1 },
         lens: Lens::Strengths,
     },
@@ -864,7 +917,7 @@ const TRIALS: [Trial; 8] = [
     },
     Trial {
         button: "a narrow middle",
-        caption: r"One hidden unit: the map has rank 1, its ellipse is a segment, and it can hold one mode at most. From a small start it learns the first (half at $t = 3.43$ under the flow) and stops there: the loss stays at $\tfrac12 s_2^2 = 0.18$, now the least it can reach, and the map goes to the best map of rank 1, $s_1 u_1 v_1^\top$. With $s_1 = s_2$ (try it) no direction is better than another: from this start the run keeps the input direction of the start's growing part, 92° where $v_1$ is at 15°.",
+        caption: r"One hidden unit: the map has rank 1, its ellipse is a segment, and it can hold one mode at most. From a small start it learns the first (half at $t = 3.43$ under the flow) and stops there: the loss stays at $\tfrac12 s_2^2 = 0.18$, now the least it can reach, and the map goes to the best map of rank 1, $s_1 u_1 v_1^\top$. With $s_1 = s_2$ (try it) no direction is better than another: from this start the run ends with the input direction of the start's growing part, 92°, where $v_1$ is at 15° (it starts at 136°).",
         setting: Setting { target: STRETCH, start: out_of_line(0.01, 3), hidden: 1, eta: 0.1 },
         lens: Lens::Loss,
     },
@@ -876,7 +929,7 @@ const TRIALS: [Trial; 8] = [
     },
     Trial {
         button: "a flip, from the wrong side",
-        caption: r"The target turns the plane over ($\det A = -1.2$) and the start does not ($\det P = 0.039$): its second strength is $-0.20$. Since $\det P = \det W_1 \det W_2$ moves continuously, it has to pass through 0 on the way: at $t = 1.04$ under the flow the map flattens onto a line, its ellipse a segment, and then opens out the other way round (its second strength passes 0 a moment before, at 1.03). Descent's steps jump that moment (its second strength changes sign between $t = 1.0$ and $1.1$). Then the second mode is learned as from a small start: half at $t = 3.01$.",
+        caption: r"The target turns the plane over ($\det A = -1.2$) and the start does not ($\det P = 0.039$): its second strength is $-0.20$. Since $\det P = \det W_1 \det W_2$ moves continuously along the flow, it has to pass through 0 on the way: at $t = 1.04$ under the flow the map flattens onto a line, its ellipse a segment, and then opens out the other way round (its second strength passes 0 a moment before, at 1.03). Descent's steps jump that moment (its second strength changes sign between $t = 1.0$ and $1.1$). Then the second mode is learned as from a small start: half at $t = 3.01$.",
         setting: Setting { target: Target { flip: true, ..STRETCH }, start: Start { kind: Kind::WrongSide, size: 0.5, ratio: 1.2, seed: 1 }, hidden: 2, eta: 0.1 },
         lens: Lens::Strengths,
     },
@@ -2025,10 +2078,10 @@ impl Prod2 {
         let sub = match (lay.narrow, w.lined) {
             (true, _) => r"Each mode as the pair $(|W_1^\top u_k|, \pm|W_2 v_k|)$; green: its floor $xy = s_k$.",
             (false, true) => r"Lined up with the target, each mode passes through a hidden unit of its own: $|W_1^\top u_k|$ and $|W_2 v_k|$ are then exactly the two weights of the scene with two numbers, with the slope $s_k$, moving on the hyperbola the flow keeps (purple) to their floor $xy = s_k$ (green).",
-            (false, false) => r"Each mode as the pair $(|W_1^\top u_k|, \pm|W_2 v_k|)$, the sign the strength's. From a start out of line this is a shadow of a path in all the weights' dimensions: the point reaches its floor $xy = s_k$ (green) only once the mode's two hidden patterns are in line.",
+            (false, false) => r"Each mode as the pair $(|W_1^\top u_k|, \pm|W_2 v_k|)$, the sign the strength's. From a start out of line this is a shadow of a path in all the weights' dimensions: since $xy \ge |u_k^\top P v_k|$, with equality only when the mode's two hidden patterns are in line, the point can come to rest on its floor $xy = s_k$ (green) only once they are.",
         };
         let foot = if w.lined {
-            r"Under gradient flow $x^2 - y^2$ stays as it starts, for a lined-up start: the purple hyperbola. A step of descent multiplies it by $1 - \eta^2 r^2$, $r$ the mode's residual: while $|\eta r| < \sqrt2$ it shrinks, and descent ends on a flatter part of the floor than the flow."
+            r"Under gradient flow $x^2 - y^2$ stays as it starts, for a lined-up start: the purple hyperbola. A step of descent multiplies it by $1 - \eta^2 r^2$, $r$ the mode's residual: while $0 < |\eta r| < \sqrt2$ it shrinks in size, so a mode that settles on its floor with no step of $|\eta r| \ge \sqrt2$ on the way ends on a flatter part of it than the flow, or, from a balanced start, on the same point."
         } else {
             ""
         };
@@ -2104,8 +2157,11 @@ impl Prod2 {
         let levels = plateaus(&s, h);
         let sub = if lay.narrow {
             r"The loss (logarithmic), and the levels where learning can pause."
-        } else {
+        } else if h >= 2 {
             r"The loss $\tfrac12\|P - A\|^2$ on a logarithmic scale, with the levels where learning can pause: nothing learned, $\tfrac12(s_1^2 + s_2^2)$; the first mode alone, $\tfrac12 s_2^2$; everything, 0."
+        } else {
+            // (one hidden unit holds one mode at most: zero loss is out of reach, and not drawn)
+            r"The loss $\tfrac12\|P - A\|^2$ on a logarithmic scale, with the levels where learning can pause: nothing learned, $\tfrac12(s_1^2 + s_2^2)$; the first mode alone, $\tfrac12 s_2^2$."
         };
         let foot = self.loss_words();
         let slots = self.lens_slots(f, lay, "Stairs in the loss", sub, &[1.0], &foot);
@@ -2142,11 +2198,11 @@ impl Prod2 {
         let mut out = String::new();
         if !w.saddle.is_empty() {
             let shown: Vec<String> = w.saddle.iter().map(|c| num(if c.abs() < 1e-9 { 0.0 } else { *c }, 2)).collect();
-            out += &format!(r"At the saddle that holds the first mode alone the curvatures are {}: ", shown.join(", "));
+            out += &format!(r"At the balanced saddle that holds the first mode alone the curvatures are {}: ", shown.join(", "));
             let negative = w.saddle.iter().filter(|c| **c < -1e-9).count();
             out += &match negative {
                 0 => "none negative. ".to_string(),
-                1 => format!(r"one is negative, $-s_2 = {}$, and along it a small push grows like $e^{{s_2 t}}$. ", num(-s[1], 2)),
+                1 => format!(r"one is negative, $-s_2 = {}$, and along it a small push grows like $e^{{s_2 t}}$ under the flow. ", num(-s[1], 2)),
                 n => format!(r"{n} are negative, each $-s_2 = {}$. ", num(-s[1], 2)),
             };
         } else {
@@ -2226,10 +2282,9 @@ impl Prod2 {
             None => format!("descent at {}.", ends(&d)),
         };
         // (and where the flow's is least on the way, if it dips below where it starts)
-        let sharp = w.flow.series(|q| q.sharp);
-        if let Some((i, least)) = sharp.iter().copied().enumerate().filter(|(_, v)| v.is_finite()).min_by(|a, b| a.1.total_cmp(&b.1)) {
-            if least < 0.95 * sharp[0] {
-                out += &format!(r" On the way the flow's is least, ${}$, at $t = {}$.", num(least, 2), num(i as f64 * w.flow.every, 2));
+        if let (Some((t, least)), Some(first)) = (w.dip.flatten(), w.flow.facts.first()) {
+            if least < 0.95 * first.sharp {
+                out += &format!(r" On the way the flow's is least, ${}$, at $t = {}$.", num(least, 2), num(t, 2));
             }
         }
         out
@@ -2318,7 +2373,7 @@ impl Prod2 {
         };
         let d = w.descent_change();
         let said = if d.is_finite() { format!("${}$", num_sig(d, 2)) } else { "beyond measure (thrown off)".to_string() };
-        format!(r"Over this run descent changes it by {said} in all; the flow's entries move by at most ${}$, rounding. Below: from the same start, one run of descent for each step. Each step changes $D$ by $\eta^2$ times something, and a run to the same time takes $t/\eta$ steps: for short steps the total grows in proportion to $\eta$.", num_sig(flow, 1))
+        format!(r"Over this run descent changes it by {said} in all; the flow's entries move by at most ${}$, rounding. Below: from the same start, one run of descent for each step. Each step changes $D$ by $\eta^2$ times something, and a run to the same time takes $t/\eta$ steps: for short steps the total grows in proportion to $\eta$, unless it is 0, as from a balanced start lined up with the target (the dots are then rounding).", num_sig(flow, 1))
     }
 }
 
@@ -2440,7 +2495,7 @@ impl Prod2 {
 
         ui::section(ui, "The controls");
         ui::term(ui, "The target map:", r"$A = s_1 u_1 v_1^\top + s_2 u_2 v_2^\top$: it sends the input direction $v_k$ to $s_k u_k$. Set it with the sliders, or drag the tips of the green ellipse's half-axes, and $v_1$ on the circle.");
-        ui::term(ui, "The start:", r"out of line: independent normal entries of spread the size (times the balance in $W_1$, over it in $W_2$). Lined up: each mode through a hidden unit of its own. The wrong side: lined up but with the second mode turned round, so that the start turns the plane over where $A$ does not, and a little out of line.");
+        ui::term(ui, "The start:", r"out of line: independent normal entries of spread the size (times the balance in $W_1$, over it in $W_2$). Lined up: each mode through a hidden unit of its own. The wrong side: lined up but with the second mode turned round, so that the start turns the plane over where $A$ does not, or the other way round, and a little out of line.");
         ui::term(ui, "The hidden width $h$:", r"$W_2$ is $h \times 2$ and $W_1$ is $2 \times h$. A width of 1 is a narrow middle: the map has rank 1.");
         ui::term(ui, r"The step $\eta$:", r"the length of gradient descent's steps; the flow does not depend on it. It can also be set by dragging the yellow line $2/\eta$ on the sharpness chart.");
 
@@ -2469,7 +2524,7 @@ impl Prod2 {
         ui::term(ui, "Sharpness $S$:", "the largest second derivative of the loss along any direction: the largest eigenvalue of its Hessian, the matrix of its second derivatives.");
         ui::term(ui, "The imbalance:", r"$D = W_1^\top W_1 - W_2 W_2^\top$; the flow keeps it, entry by entry.");
         ui::term(ui, "Lined up:", r"a start whose layers carry each mode through a hidden unit of its own; each mode is then a pair of numbers, $(w_1, w_2)$ of the scene with two weights, with the slope $s_k$.");
-        ui::term(ui, "Growing part:", r"from a start near 0, the part that grows: $W_1 = UG^\top$, $W_2 = GV^\top$, with $G$'s columns $g_k = \tfrac12(W_1^\top u_k + W_2 v_k)$; its product is $UMV^\top$, $M = G^\top G$, and $\dot M = SM + MS - 2M^2$, $S = \operatorname{diag}(s_1, s_2)$. It holds $p_1 = |g_1|^2$ of the first mode; of the second, once the first is learned, $p_2 = |g_2|^2 - (g_1 \cdot g_2)^2/|g_1|^2$, the part of $g_2$ at right angles to $g_1$.");
+        ui::term(ui, "Growing part:", r"from a start near 0, the part that grows: $W_1 = UC^\top$, $W_2 = CV^\top$, with $C$'s columns $c_k = \tfrac12(W_1^\top u_k + W_2 v_k)$; its product is $UMV^\top$, $M = C^\top C$, and $\dot M = \Sigma M + M\Sigma - 2M^2$, $\Sigma = \operatorname{diag}(s_1, s_2)$. It starts with $p_1 = |c_1|^2$ of the first mode; once the first is learned, the second moves as a balanced pair that started from $p_2 = |c_2|^2 - (c_1 \cdot c_2)^2/|c_1|^2$, the squared length of the part of $c_2$ at right angles to $c_1$ (for $s_1 > s_2$ and a small start).");
         ui::see_also(
             ui,
             &[
@@ -2500,7 +2555,7 @@ impl Prod2 {
             ui::readout(ui, "largest gap from the reference, flow", format!("${}$", num_sig(gap(&w.flow, &w.ref_flow), 2)));
         }
         if !w.lined && w.reference {
-            ui::readout(ui, r"$M_0 = G^\top G$ at the start", format!("${}$", bmatrix(&[[w.m0[0][0], w.m0[0][1]], [w.m0[1][0], w.m0[1][1]]], 6)));
+            ui::readout(ui, r"$M_0 = C^\top C$ at the start", format!("${}$", bmatrix(&[[w.m0[0][0], w.m0[0][1]], [w.m0[1][0], w.m0[1][1]]], 6)));
         }
     }
 }
@@ -2737,7 +2792,31 @@ mod tests {
         let lean = v[0] * g.get(0, 0) + v[1] * g.get(0, 1);
         assert!((end - angle_of(lean).rem_euclid(180.0)).abs() < 0.1, "{end} {}", angle_of(lean));
         assert_eq!(num(end, 0), "92");
-        says(5, "92° where $v_1$ is at 15°");
+        // (and it does not keep that direction all the way: the start's own is another)
+        let p0 = w.start.0.times(&w.start.1).svd();
+        let begin = angle_of(DVec2::new(p0.v.get(0, 0), p0.v.get(1, 0))).rem_euclid(180.0);
+        assert_eq!(num(begin, 0), "136");
+        says(5, "92°, where $v_1$ is at 15° (it starts at 136°)");
+    }
+
+    /// The flow's curve and its least sharpness do not depend on descent's step: its
+    /// records are never more than `FLOW_APART` apart, and the least is searched for
+    /// between them.
+    #[test]
+    fn the_flows_dip_does_not_depend_on_the_step() {
+        let (short, long, large) = (run(0), run(6), run(4));
+        for s in [&short, &long, &large] {
+            assert!(s.work.flow.every <= FLOW_APART + 1e-12, "{}", s.work.flow.every);
+        }
+        let dip = |s: &Prod2| s.work.dip.flatten().unwrap();
+        // the same start and target, with steps of 0.1 and 0.55
+        assert_eq!((short.work.setting.start, short.work.setting.target), (long.work.setting.start, long.work.setting.target));
+        let (a, b) = (dip(&short), dip(&long));
+        assert!((a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6, "{a:?} {b:?}");
+        assert_eq!((num(b.1, 2), num(b.0, 2)), ("1.34".to_string(), "2.08".to_string()));
+        assert!(long.sharp_words().contains("least, $1.34$, at $t = 2.08$"), "{}", long.sharp_words());
+        let c = dip(&large);
+        assert_eq!((num(c.1, 2), num(c.0, 2)), ("4.01".to_string(), "0.32".to_string()));
     }
 
     #[test]

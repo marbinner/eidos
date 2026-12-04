@@ -24,7 +24,7 @@ While $|\eta c r| < \sqrt 2$ the factor lies between $-1$ and 1: the imbalance n
 
 ## The slow start
 
-Near the saddle $r$ is nearly $-a$, and for $a > 0$ the flow makes $u$ grow like $e^{cat}$ while $v$ dies away: a small start waits, then learns quickly. From a balanced start, $w_1 = w_2$ with product $p_0$, the product rises along the logistic curve
+Near the saddle $r$ is nearly $-a$, and for $a > 0$ the flow makes $u$ grow like $e^{cat}$ while $v$ dies away: a small start waits, then learns quickly. From a balanced start, $w_1 = w_2$ with product $p_0$ below $a/2$, the product rises along the logistic curve
 
 $$ w_1 w_2 = \frac{a}{1 + (a/p_0 - 1)\,e^{-2cat}} $$
 
@@ -36,7 +36,7 @@ On the floor the sharpness, the largest second derivative of $L$, is
 
 $$ S = c\,(w_1^2 + w_2^2) = c\sqrt{(w_1^2 - w_2^2)^2 + 4a^2} $$
 
-least, $2c|a|$, where $|w_1| = |w_2|$. So the flow lands somewhere flat from a balanced start and somewhere sharp from a lopsided one. Near the floor each step of descent multiplies the distance across it by about $1 - \eta S$, so descent can rest only where $\eta S < 2$. While its steps shrink the imbalance, it lands no sharper than the flow; a step too long for where the flow lands sends it elsewhere, and the scene measures where.
+least, $2c|a|$, where $|w_1| = |w_2|$. So the flow lands somewhere flat from a balanced start (unless it goes into the saddle) and somewhere sharp from a lopsided one. Near the floor each step of descent multiplies the distance across it by about $1 - \eta S$, so descent can rest only where $\eta S < 2$. If no step lets the imbalance grow, it lands no sharper than the flow; a step too long for where the flow lands sends it elsewhere, and the scene measures where.
 
 # In the picture
 
