@@ -646,7 +646,8 @@ impl App {
                                 ui.label(RichText::new(entry.meaning).size(12.5).color(pal::TEXT.egui()));
                                 // (only scenes that exist are offered)
                                 if let Some(def) = entry.scene.and_then(|id| self.defs.iter().find(|d| d.id == id)) {
-                                    if ui.link(RichText::new(format!("→ {}", def.title)).size(12.5).color(pal::LINK.egui())).clicked() {
+                                    if ui.link(RichText::new(format!("→ {}", crate::typeset::plain(def.title))).size(12.5).color(pal::LINK.egui())).clicked()
+                                    {
                                         go = Some(def.id);
                                     }
                                 }

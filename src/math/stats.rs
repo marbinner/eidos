@@ -518,7 +518,8 @@ impl Dist {
                 1.0 - beta_i(k + 1.0, n as f64 - k, p)
             }
             Dist::Poisson { mean } => gamma_q(x.floor() + 1.0, mean),
-            Dist::Geometric { p } => 1.0 - (x.floor() * (1.0 - p).ln()).exp(),
+            // (ln(1 − p) as ln_1p(−p): below 1e-16 the chance is lost in 1 − p)
+            Dist::Geometric { p } => -(x.floor() * (-p).ln_1p()).exp_m1(),
         }
     }
 
@@ -554,11 +555,13 @@ impl Dist {
                 }
                 // (the formula, then a step either way: rounding can put it one off
                 // exactly where p is the cumulative probability of a whole number)
-                let mut k = ((-p).ln_1p() / (1.0 - q).ln()).ceil().max(1.0);
-                while k > 1.0 && self.cdf(k - 1.0) >= p {
+                // (a count so large that a step of 1 is lost in it stays as the formula
+                // gives it: the steps must not run on for ever)
+                let mut k = ((-p).ln_1p() / (-q).ln_1p()).ceil().max(1.0);
+                while k > 1.0 && k - 1.0 < k && self.cdf(k - 1.0) >= p {
                     k -= 1.0;
                 }
-                while self.cdf(k) < p {
+                while k + 1.0 > k && self.cdf(k) < p {
                     k += 1.0;
                 }
                 k
