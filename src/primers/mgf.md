@@ -1,6 +1,6 @@
 # The idea
 
-A distribution is often summed up by a few numbers, its mean, its variance, its lean; it can also be packed whole into one function. Choose a number $t$, average $e^{tX}$ over the distribution, and call the result $M(t)$: its derivatives at $t = 0$ give back every moment of $X$. Its logarithm $K(t)$ does better: for independent numbers it adds, and so do the mean, the variance and the further cumulants. You need to know what a mean, a variance and a derivative are.
+A distribution is often summed up by its mean, its variance, its lean; it can also be packed whole into one function. Choose a number $t$, average $e^{tX}$ over the distribution, and call the result $M(t)$: its derivatives at $t = 0$, when they exist, give back every moment of $X$. Its logarithm $K(t)$ adds for independent numbers, and so do the mean, the variance and the further cumulants. You need to know what a mean, a variance and a derivative are.
 
 # The mathematics
 
@@ -10,11 +10,11 @@ For a random number $X$ and a number $t$,
 
 $$ M(t) = E[e^{tX}] $$
 
-where $E$ is the average over the distribution of $X$ (for a count, a sum over its chances). Write $e^{tX}$ as its power series and average term by term:
+where $E$ is the average over the distribution of $X$. Write $e^{tX}$ as its power series and average term by term:
 
 $$ M(t) = 1 + E[X]\,t + E[X^2]\,\frac{t^2}{2} + E[X^3]\,\frac{t^3}{6} + \cdots $$
 
-So $M(0) = 1$, the slope of $M$ at 0 is the mean $E[X]$, its second derivative there is $E[X^2]$, and so on: $M$ generates the moments. It is finite only where the average is: for an exponential of rate $\lambda$ only for $t < \lambda$, and for the log-normal, the Pareto and the Cauchy for no $t > 0$ at all. The characteristic function $\varphi(t) = E[e^{itX}]$ always exists, since $|e^{itX}| = 1$.
+So $M(0) = 1$, the slope of $M$ at 0 is the mean $E[X]$, its second derivative there is $E[X^2]$, and so on: $M$ generates the moments. All this needs $M$ finite near 0. It is finite for an exponential of rate $\lambda$ only for $t < \lambda$, and for the log-normal, the Pareto and the Cauchy for no $t > 0$ at all. The characteristic function $\varphi(t) = E[e^{itX}]$ always exists, since $|e^{itX}| = 1$.
 
 Example: a gamma of shape 2 and rate 1 has mean 2 and variance 2, and $M(t) = (1 - t)^{-2}$ for $t < 1$. At $t = 0.4$ that is $1/0.36 = 2.78$. Its second derivative at 0 is 6, which is $E[X^2]$, the variance 2 plus the squared mean 4.
 
@@ -30,13 +30,13 @@ and every cumulant of the sum is the sum of theirs. The moments about 0 do not: 
 
 ## Sums, tilts and tails
 
-Add $n$ independent copies and standardise the sum: subtract $n\mu$ and divide by $\sigma\sqrt n$. Its $k$-th cumulant is $\kappa_k/(\sigma^k n^{k/2 - 1})$, so the third falls like $1/\sqrt n$, the fourth like $1/n$, and what is left in the end is $t^2/2$, the $K$ of the standard bell: the central limit theorem, seen through $K$.
+Add $n$ independent copies and standardise the sum: subtract $n\mu$ and divide by $\sigma\sqrt n$. Its $k$-th cumulant past the first is $\kappa_k/(\sigma^k n^{k/2 - 1})$, so the third falls like $1/\sqrt n$, the fourth like $1/n$, and what is left in the end is $t^2/2$, the $K$ of the standard bell: the central limit theorem, seen through $K$.
 
-Multiply the density by $e^{tx}$ and divide by $M(t)$: the result is a density again, the tilt by $t$, with mean $K'(t)$ and variance $K''(t)$. And for $t \ge 0$, $e^{tX}$ is at least $e^{ta}$ whenever $X \ge a$, so
+Multiply the density by $e^{tx}$ and divide by $M(t)$: the result is a density again, the tilt by $t$, with mean $K'(t)$ and variance $K''(t)$. And for $t \ge 0$, $e^{tX}$ is positive and at least $e^{ta}$ whenever $X \ge a$, so
 
 $$ P(X \ge a) \le e^{-ta} M(t) = e^{-(ta - K(t))} $$
 
-The best $t$ is where $K'(t) = a$. For a count one writes $s$ for $e^t$: $G(s) = E[s^X] = \sum_k P(X = k)\,s^k$, whose coefficients are the chances.
+For $a$ above the mean, the best $t$ has $K'(t) = a$, if any $t$ does. For a count one writes $s$ for $e^t$: $G(s) = E[s^X] = \sum_k P(X = k)\,s^k$, whose coefficients are the chances.
 
 # In the picture
 

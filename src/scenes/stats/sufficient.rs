@@ -1289,7 +1289,7 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "what the summary cannot see",
-        caption: r"Twenty Poisson counts of mean 3 ($A$), and twenty counts with extra spread, a negative binomial of the same mean that arises when events come in clusters, picked to have the same total, 60 ($B$). The likelihood of $\lambda$ cannot tell them apart: one curve. The part the total throws away can: $B$'s variance is 3.8 times its mean, larger than in any of the 2 000 samples made up from the total (the largest there is 2.6), while $A$'s, 0.84, is ordinary (78 % of them are at least as far from the middle). The made-up samples need only the total, not $\lambda$: they show what Poisson counts with this total look like, whatever $\lambda$ is.",
+        caption: r"Twenty Poisson counts of mean 3 ($A$), and twenty counts with extra spread, a negative binomial of the same mean, one common model for events that come in clusters, picked to have the same total, 60 ($B$). The likelihood of $\lambda$ cannot tell them apart: one curve. The part the total throws away can: $B$'s variance is 3.8 times its mean, larger than in any of the 2 000 samples made up from the total (the largest there is 2.6), while $A$'s, 0.84, is ordinary (78 % of them are at least as far from the middle). The made-up samples need only the total, not $\lambda$: they show what Poisson counts with this total look like, whatever $\lambda$ is.",
         setup: setup(Model::Counts, 20, 3.0, Source::Clustered, Lens::Check, 0, 0),
     },
 ];
@@ -1940,7 +1940,7 @@ impl Scene for Sufficient {
         ui::equation(ui, r"f(x_1, \ldots, x_n \mid \theta) = g\big(T(x), \theta\big)\, h(x)");
         ui::note(
             ui,
-            r"with $g$ depending on the data only through $T$ and $h$ free of $\theta$. Two samples with the same $T$ then have likelihood curves that differ only by a constant factor: the same peak, the same shape, the same likelihood interval, and with the same prior the same posterior. Sufficient is always for the parameter of this model: the part of the data the statistic throws away is where a wrong model shows itself, and the likelihood never looks at it.",
+            r"with $g$ depending on the data only through $T$ and $h$ free of $\theta$. Two samples with the same $T$ then have likelihood curves that differ only by a constant factor: the same peak, the same shape, the same likelihood interval, and with the same prior the same posterior. Sufficient is always for the parameter of this model: the part of the data the statistic throws away is where a wrong model can show itself, and this model's likelihood never looks at it.",
         );
 
         ui::section(ui, "Things to try");
@@ -1961,7 +1961,7 @@ impl Scene for Sufficient {
         ui::note(ui, self.setup.model.about());
         ui::note(
             ui,
-            r"Which models have a summary? The first five are exponential families: their likelihood depends on the values only through the sum over the sample of a statistic $T(x)$, one or two numbers however large the sample. Among models with smooth densities whose possible values do not depend on the parameter, only exponential families have a sufficient statistic with a fixed number of components whatever the size of the sample (the Pitman–Koopman–Darmois theorem). The uniform on 0 to $\theta$ escapes the condition: its possible values depend on $\theta$, and its largest value alone is sufficient. The Cauchy meets it and is not an exponential family: nothing less than the whole sorted sample will do.",
+            r"Which models have a summary? The first five are exponential families: their likelihood depends on the values only through the sum over the sample of a statistic $T(x)$, one or two numbers however large the sample. Among models with smooth densities whose possible values do not depend on the parameter, only exponential families have, for independent values, a sufficient statistic that is a smooth function of them with a fixed number of components whatever the size of the sample (the Pitman–Koopman–Darmois theorem). The uniform on 0 to $\theta$ escapes the condition: its possible values depend on $\theta$, and its largest value alone is sufficient. The Cauchy meets it and is not an exponential family: nothing less than the whole sorted sample will do.",
         );
 
         ui::section(ui, "The samples");
@@ -2056,7 +2056,7 @@ impl Scene for Sufficient {
         ui::term(ui, "Sufficient:", r"for the parameter of a model: given $T$, the distribution of the sample does not involve the parameter. The whole sample is always sufficient; the question is how much less will do.");
         ui::term(ui, "Factorisation:", r"$f(x \mid \theta) = g(T(x), \theta)\, h(x)$, the test for sufficiency.");
         ui::term(ui, "Likelihood:", r"the chance (or density) of the sample seen, as a function of the parameter. Drawn here divided by its own peak, which keeps its shape and puts its top at 1.");
-        ui::term(ui, "Likelihood interval:", "the values within 1.92 of the peak in logarithms (at least 0.147 of it).");
+        ui::term(ui, "Likelihood interval:", "the values within 1.92 of the peak in logarithms (at least 0.1466 of it).");
         ui::term(ui, "Made up from the statistic:", "a sample drawn from the distribution of samples given the statistic, which needs no value of the parameter.");
         ui::term(ui, "Unbiased:", "right on average over all the samples the model can give.");
         ui::term(ui, "Rao–Blackwell theorem:", "averaging an unbiased estimate (with a finite variance) over the samples with the same sufficient statistic gives an estimate that is still unbiased and whose variance, its mean squared error, is never larger, and smaller unless the estimate already depended on the statistic alone.");

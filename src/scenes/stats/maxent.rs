@@ -34,7 +34,7 @@ pub const DEF: SceneDef = SceneDef {
     id: "maxent",
     title: "Maximum entropy",
     group: TOGETHER,
-    blurb: "Of all distributions that agree with what is known, the one that assumes least: why knowing a mean gives the exponential, a mean and a variance the bell, and nothing at all the uniform.",
+    blurb: "Of all distributions that agree with what is known, the one that assumes least: why knowing only the mean of a positive number gives the exponential, the mean and variance of any number the bell, and only a range the uniform.",
     make: |_| Box::new(MaxEnt::create()),
 };
 
@@ -1011,7 +1011,7 @@ const TRIALS: [Trial; 6] = [
     },
     Trial {
         button: "throws that happen to average 4.5",
-        caption: r"Throw 100 balls at random into six boxes and keep only the throws whose average box number comes out at exactly 4.5: about one throw in 2.1 billion. Those kept pile up round the bars of largest entropy, not round the even sixth. Over all such throws their average histogram is within 0.0013 of the green bars, and one throw's histogram is typically 0.078 from them (the root of its squared gaps added up; 0.076 in these 400 throws). With 20 balls, 0.17; with 500, 0.035. A histogram that $n$ balls can make in about $e^{nH}$ ways crowds out every other.",
+        caption: r"Throw 100 balls at random into six boxes and keep only the throws whose average box number comes out at exactly 4.5: about one throw in 2.1 billion. Those kept pile up round the bars of largest entropy, not round the even sixth. Over all such throws their average histogram is within 0.0014 of the green bars, and one throw's histogram is typically 0.078 from them (the root of its squared gaps added up; 0.076 in these 400 throws). With 20 balls, 0.17; with 500, 0.035. A histogram that $n$ balls can make in about $e^{nH}$ ways crowds out every other.",
     },
     Trial {
         button: "a different base: the Poisson",
@@ -1425,7 +1425,7 @@ impl MaxEnt {
                 (TRUTH, "green: the die of largest entropy with average 4.5"),
                 (pal::DIM, r"grey, dashed: $\tfrac16$, what each box gets on average over all throws"),
                 (pal::WHITE, "white: the chance that a throw at random is kept, for each number of balls"),
-                (OTHER, r"orange: the rate $e^{-nD}$ at which such throws grow rare"),
+                (OTHER, r"orange: $e^{-nD}$, whose exponential rate the chance shares (the chance itself is about $\sqrt{14n}$ times smaller)"),
             ],
         }
     }
@@ -1508,7 +1508,7 @@ impl Scene for MaxEnt {
             r"Suppose only a few facts are known about a random quantity: its range, perhaps its average. Many distributions agree with them. The principle of maximum entropy picks the one with the largest entropy $H = -\sum p \ln p$: the one that commits to nothing beyond what is known. Its answer, where there is one that gives every value some chance, has one form, one multiplier $\lambda_j$ for each average $E[T_j(x)]$ known:",
         );
         ui::equation(ui, r"p(x) \propto h(x)\, e^{\lambda_1 T_1(x) + \lambda_2 T_2(x) + \cdots}");
-        ui::note(ui, r"where $h$ is the base, every value alike unless said otherwise. The distributions with names turn out to be its answers. It is a rule for choosing, with an argument for it (counting throws, below), not a law that nature obeys.");
+        ui::note(ui, r"where $h$ is the base, every value alike unless said otherwise. Many distributions with names turn out to be its answers. It is a rule for choosing, with an argument for it (counting throws, below), not a law that nature obeys.");
 
         ui::section(ui, "Things to try");
         for (k, trial) in TRIALS.iter().enumerate() {
@@ -2891,7 +2891,9 @@ mod tests {
         assert!((1.0 / e20.chance - 605.3).abs() < 0.1);
         assert!((1.0 / e100.chance / 1e9 - 2.083).abs() < 0.001);
         says(4, "about one throw in 2.1 billion");
-        says(4, &format!("within {}", num_sig(mean_gap(&e100), 2)));
+        // (an upper bound: rounded up, never down)
+        assert!(mean_gap(&e100) > 0.0013 && mean_gap(&e100) <= 0.0014, "{}", mean_gap(&e100));
+        says(4, "within 0.0014");
         says(4, &format!("typically {} from them", num(e100.typical, 3)));
         says(4, &format!("With 20 balls, {}; with 500, {}.", num_sig(e20.typical, 2), num_sig(e500.typical, 2)));
         // the run of the experiment, to its end

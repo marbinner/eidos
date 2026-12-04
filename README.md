@@ -110,7 +110,7 @@ needs its brackets (`sin(x)`, not `sin x`).
   vector-field flow with thousands of particles; Fourier epicycles (draw your own).
 - **Dynamics**: strange attractors, double-pendulum chaos, the wave equation with
   interference and slits.
-- **Statistics**: a course of twenty-four scenes, each built on the same few charts.
+- **Statistics**: a course of forty-six scenes, each built on the same few charts.
   *Chance and distributions*: probability as areas of a square of a thousand people
   (conditional probability, independence, Bayes' rule and the base rate); fourteen
   distributions with density, cumulative curve and quantile tied together; the mean as a
@@ -130,6 +130,39 @@ needs its brackets (`sin(x)`, not `sin x`).
   degree; regression with several inputs (holding fixed,
   collinearity, leverage); logistic regression and the ROC curve; choosing a model by
   cross-validation; entropy, cross-entropy and the Kullback–Leibler divergence.
+  *The distributions, one by one*: fifteen scenes, each on one distribution seen from
+  several sides: the mechanism that makes it, running, with its simulated samples piling
+  up under the curve; what each parameter does; what adding, scaling or taking the
+  largest does to it; what it turns into in a limit; the property only it has; and where
+  it stops being the right model. Bernoulli and binomial (the two factors of a bar, the
+  bell and the Poisson beside it, four ways the tries can fail to be independent);
+  geometric and negative binomial (waiting, no memory, counts that spread more than a
+  Poisson's); Poisson (a stream on a timeline, slices, merging and thinning, and three
+  streams that each break one of its conditions); hypergeometric (an urn, fish in a
+  lake, Fisher's exact test); categorical, multinomial and Dirichlet in one triangle;
+  uniform (any distribution made from uniform numbers and turned back into them, sums,
+  order statistics); normal (shares and tails, adding, what only the bell does, quantile
+  plots, five sigma); exponential and Weibull (no memory, racing clocks, the bus stop,
+  ageing, censoring); gamma (waits end to end, the tie with the Poisson, share and
+  total); beta (a map of shapes, tosses, order statistics, urns, walks); Student's *t*
+  (dividing by an estimated spread, a mixture of bells, coverage); chi-square and *F*
+  (sums of squares, the degree of freedom lost to the mean, counts that are close but
+  not exact); log-normal (products, three centres, a bet, the tail); heavy tails (a
+  spinner for the Cauchy, the Pareto's straight line, averages that do not settle);
+  extremes (the largest of many, its three limiting shapes, a hundred-year flood,
+  records). *What ties the distributions together*: a map of them with a demonstration
+  running on every road (special cases, sums, transformations, limits, mixtures,
+  conditioning); generating functions and cumulants (what adds, tilting, a bound on a
+  tail); the exponential family (base, statistic, natural parameter, and a normaliser
+  whose slope is the mean); sufficient statistics (two samples with one likelihood
+  curve, a better estimate from the same data, what the statistic throws away);
+  conjugate priors (updating as arithmetic, what a prior is worth, predicting the next
+  value); maximum entropy (a die that climbs to the answer, the named distributions as
+  answers, counting throws); Fisher information (scores, curvature, the limit on an
+  unbiased estimate and a model that escapes it). Both parts stand on
+  `src/math/laws.rs`: every distribution behind one interface, with the exponential
+  family, conjugate pairs and Fisher information, each formula checked in its tests
+  against a numerical integral or another distribution.
 - **Causal inference**: confounding and Simpson's paradox; seeing against doing (an
   intervention cuts the arrows into what is set); chains, forks and colliders; which
   variables to adjust for (the back-door rule); counterfactuals for one unit. Then finding

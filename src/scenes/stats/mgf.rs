@@ -710,7 +710,7 @@ const TRIALS: [Trial; 7] = [
     },
     Trial {
         button: "a bound on the tail",
-        caption: r"For every $t \ge 0$, $P(X \ge a) \le e^{-ta} M(t)$, since $e^{tX}$ is positive and at least $e^{ta}$ whenever $X \ge a$. The best $t$ makes $at - K(t)$ largest (left: the gap between the yellow line of slope $a$ and $K$), where $K'(t^*) = a$: the tilt that moves the mean to $a$. For a binomial of 20 tries with $p = 0.3$, at $a = 12$: $t^* = 1.25$, and the bound is 0.0215 against the true 0.00514, 4.2 times as large. From $a = 8$ to 18 the bound stays between 2.8 and 4.4 times the truth, which falls from 0.23 to $3.8 \times 10^{-8}$; at $a = 20$ both are $0.3^{20} = 3.5 \times 10^{-11}$. Chebyshev's bound (grey) falls only like $1/a^2$: 0.12 at $a = 12$. For a sum of two exponentials choose the gamma: the ratio then grows with $a$ (17 at $a = 10$, 54 at 30), but the bound still falls like the truth, as $e^{-a}$ times a power of $a$.",
+        caption: r"For every $t \ge 0$, $P(X \ge a) \le e^{-ta} M(t)$, since $e^{tX}$ is positive and at least $e^{ta}$ whenever $X \ge a$. The best $t$ makes $at - K(t)$ largest (left: the gap between the yellow line of slope $a$ and $K$), where $K'(t^*) = a$: the tilt that moves the mean to $a$. For a binomial of 20 tries with $p = 0.3$, at $a = 12$: $t^* = 1.25$, and the bound is 0.0215 against the true 0.00514, 4.2 times as large. From $a = 8$ to 18 the bound stays between 2.79 and 4.36 times the truth, which falls from 0.23 to $3.8 \times 10^{-8}$; at $a = 20$ both are $0.3^{20} = 3.5 \times 10^{-11}$. Chebyshev's bound (grey) falls only like $1/a^2$: 0.12 at $a = 12$. For a sum of two exponentials choose the gamma: the ratio then grows with $a$ (17 at $a = 10$, 54 at 30), but both fall as $e^{-a}$ times a power of $a$, the truth as $(1+a)e^{-a}$ and the bound as $\tfrac14 e^2 a^2 e^{-a}$: one power of $a$ apart.",
         kind: Kind::Binomial,
         param: 0.3,
         face: Face::K,
@@ -1697,7 +1697,7 @@ impl Scene for MgfScene {
     fn ui(&mut self, ui: &mut egui::Ui, _: &Gfx) {
         ui::note(
             ui,
-            r"A distribution can be packed into one function of a dummy variable $t$: the moment generating function $M(t)$, the average of $e^{tX}$. Its derivatives at $t = 0$ are the moments. Its logarithm $K(t)$, the cumulant generating function, has as its derivatives there the mean, the variance and the further cumulants:",
+            r"A distribution can be packed into one function of a dummy variable $t$: the moment generating function $M(t)$, the average of $e^{tX}$. Where it is finite for every $t$ near 0, its derivatives at $t = 0$ are the moments. Its logarithm $K(t)$, the cumulant generating function, has as its derivatives there the mean, the variance and the further cumulants:",
         );
         ui::equation(ui, r"M(t) = E[e^{tX}] \\ = 1 + E[X]\,t + E[X^2]\,\frac{t^2}{2} + E[X^3]\,\frac{t^3}{6} + \cdots");
         ui::equation(ui, r"K(t) = \ln M(t) \\ = \kappa_1 t + \kappa_2 \frac{t^2}{2} + \kappa_3 \frac{t^3}{6} + \cdots");
@@ -1806,7 +1806,7 @@ impl Scene for MgfScene {
             ],
         );
         ui::section(ui, "Words");
-        ui::term(ui, r"Moment generating function $M(t)$:", r"the average of $e^{tX}$, where it is finite. Its $k$-th derivative at 0 is the moment $E[X^k]$.");
+        ui::term(ui, r"Moment generating function $M(t)$:", r"the average of $e^{tX}$, where it is finite. When $M$ is finite on both sides of 0, its $k$-th derivative there is the moment $E[X^k]$.");
         ui::term(ui, r"Cumulant generating function $K(t)$:", r"$\ln M(t)$. Its derivatives at 0 are the cumulants.");
         ui::term(
             ui,
@@ -3118,10 +3118,11 @@ mod tests {
         assert!(close(e, rate(12.0), 1e-9));
         let (bound, exact) = ((-e).exp(), tail_at(&law, 12.0));
         assert_eq!((n3(bound), n3(exact), num_sig(bound / exact, 2)), ("0.0215".to_string(), "0.00514".to_string(), "4.2".to_string()));
-        // from 8 to 18 between 2.8 and 4.4 times the truth, which falls from 0.23 to 3.8e-8
+        // from 8 to 18 between 2.79 and 4.36 times the truth, which falls from 0.23 to 3.8e-8
         let ratios: Vec<f64> = (8..=18).map(|a| (-chernoff(&law, a as f64, None).unwrap().0).exp() / tail_at(&law, a as f64)).collect();
         let (lo, hi) = ratios.iter().fold((f64::INFINITY, 0.0f64), |(l, h), r| (l.min(*r), h.max(*r)));
-        assert!(lo > 2.75 && lo < 2.85 && hi > 4.3 && hi < 4.4, "{lo} {hi}");
+        // (a lower bound rounded down, an upper one up)
+        assert!((2.79..2.80).contains(&lo) && hi > 4.35 && hi <= 4.36, "{lo} {hi}");
         assert_eq!((num_sig(tail_at(&law, 8.0), 2), num_sig(tail_at(&law, 18.0), 2)), ("0.23".to_string(), r"3.8 \times 10^{-8}".to_string()));
         // at a = 20 both are 0.3²⁰
         let top = (-chernoff(&law, 20.0, None).unwrap().0).exp();
@@ -3136,6 +3137,12 @@ mod tests {
         let ratio = |a: f64| (-chernoff(&gamma, a, Some(1.0)).unwrap().0).exp() / tail_at(&gamma, a);
         assert_eq!((num_sig(ratio(10.0), 2), num_sig(ratio(30.0), 2)), ("17".to_string(), "54".to_string()));
         assert!(close(ratio(100.0) / ratio(50.0), 2.0, 0.05));
+        // the two forms the caption gives: the truth (1 + a)e^{-a}, the bound (e²/4)a²e^{-a}
+        for a in [10.0f64, 30.0] {
+            let bound = (-chernoff(&gamma, a, Some(1.0)).unwrap().0).exp();
+            assert!(close(tail_at(&gamma, a), (1.0 + a) * (-a).exp(), 1e-9 * (-a).exp()), "{a}");
+            assert!(close(bound, 0.25 * 2f64.exp() * a * a * (-a).exp(), 1e-6 * a * a * (-a).exp()), "{a}: {bound}");
+        }
         // never below the truth, for every law with an M, across its chart
         for kind in Kind::ALL.into_iter().filter(|k| !k.heavy()) {
             for &p in &[kind.param().unwrap().1, kind.param().unwrap().3, kind.param().unwrap().2] {

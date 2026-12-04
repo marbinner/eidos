@@ -71,10 +71,8 @@ pub const ESTIMATION: &str = "Statistics: from data to estimates";
 pub const TESTING: &str = "Statistics: tests";
 pub const MODELS: &str = "Statistics: models";
 /// A second layer: one scene for each of the distributions the course is built from.
-#[allow(dead_code)] // (until its scenes are written)
 pub const EACH: &str = "Statistics: the distributions, one by one";
 /// What the distributions have in common, and how one turns into another.
-#[allow(dead_code)] // (until its scenes are written)
 pub const TOGETHER: &str = "Statistics: what ties the distributions together";
 
 // The course's colours, one meaning each in every scene of it. (A scene uses the ones

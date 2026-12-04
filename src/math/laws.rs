@@ -32,8 +32,6 @@
 //! which parameters, and how accurately; "accurate to 1e-13" means relative error unless
 //! it says absolute.
 
-// (Nothing uses this yet: the scenes on the distributions are its users.)
-#![allow(dead_code)]
 // (`!(x > a)` is written so on purpose throughout: unlike `x <= a` it is true of a NaN too,
 // which is how a number that is not one is turned away.)
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -233,9 +231,6 @@ impl Cx {
     fn arg(self) -> f64 {
         self.im.atan2(self.re)
     }
-    fn conj(self) -> Cx {
-        Cx { re: self.re, im: -self.im }
-    }
     fn scale(self, k: f64) -> Cx {
         Cx { re: self.re * k, im: self.im * k }
     }
@@ -258,9 +253,6 @@ impl Cx {
             return if p > 0.0 { Cx::ZERO } else { Cx::real(f64::INFINITY) };
         }
         (self.ln().scale(p)).exp()
-    }
-    fn finite(self) -> bool {
-        self.re.is_finite() && self.im.is_finite()
     }
     fn pair(self) -> (f64, f64) {
         (self.re, self.im)
@@ -2785,8 +2777,8 @@ fn pareto_cf(xm: f64, a: f64, t: f64) -> (f64, f64) {
     (Cx::I * Cx::polar(a, s) * z).pair()
 }
 
-/// The Weibull: P(X > x) = exp(−(x/λ)ᵏ) for x ≥ 0 (`scale` λ > 0, `shape` k > 0); X = λEᵏ
-/// with E exponential of mean 1, the exponential at k = 1. The other convention writes
+/// The Weibull: P(X > x) = exp(−(x/λ)ᵏ) for x ≥ 0 (`scale` λ > 0, `shape` k > 0); X =
+/// λE^{1/k} with E exponential of mean 1, the exponential at k = 1. The other convention writes
 /// exp(−βxᵏ) with β = λ^{−k}. −X is the reversed Weibull, the generalised extreme value
 /// law with ξ = −1/k, location −λ and scale λ/k (the limit of a maximum bounded above).
 /// (scipy's `weibull_min(c = k, scale = λ)`.) Moments are accurate to about 1e-13 for
