@@ -540,8 +540,15 @@ impl App {
         let screen = ctx.content_rect();
         let width = (screen.width() - 24.0).min(640.0).max(120.0);
         let height = (screen.height() - 110.0).min(860.0).max(60.0);
-        let title = format!("{}: the mathematics", crate::typeset::plain(d.title));
-        egui::Window::new(RichText::new(title).size(15.0))
+        // (a title with a formula in it is typeset, as it is over the scene's panel; written
+        // out in plain characters, $y = w_1 w_2 x$ would read "y=w_1w_2x")
+        let typeset = if crate::typeset::has_math(d.title) { crate::typeset::label(ctx, &format!("{}: the mathematics", d.title), 15.0) } else { None };
+        let title: egui::WidgetText = match typeset {
+            Some(set) => egui::WidgetText::Galley(set.galley.clone()),
+            None => RichText::new(format!("{}: the mathematics", crate::typeset::plain(d.title))).size(15.0).into(),
+        };
+        egui::Window::new(title)
+            .id(egui::Id::unique(("the mathematics of", d.id)))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
