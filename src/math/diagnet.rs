@@ -1,8 +1,8 @@
 //! A regression with more weights than data in which each weight is a product of two,
 //! β = w₁ ⊙ w₂ (the weight on input i is βᵢ = w₁ᵢw₂ᵢ): for the scene `proddiag`.
 //!
-//! n data points with d inputs each: X is n × d (row k is the k-th input) and y has n
-//! entries. The model is y = Σᵢ w₁ᵢ w₂ᵢ xᵢ (w₂ acts first, w₁ second, as in the other
+//! n data points with d inputs each: X is n × d (row j is the j-th data point) and y has
+//! n entries. The model is y = Σᵢ w₁ᵢ w₂ᵢ xᵢ (w₂ acts first, w₁ second, as in the other
 //! scenes on linear networks), and the loss is half the mean squared error,
 //! L = ½·mean (Xβ − y)² = |Xβ − y|²/(2n). With more inputs than data (d > n, X of rank
 //! n) a whole flat of β fits y exactly: which of them a training rule finds is the
@@ -20,7 +20,8 @@
 //!   Runge–Kutta steps ([`Problem::flow_for`]), and how long it takes to bring the loss
 //!   down to a level ([`Problem::flow_time_to`]);
 //! - where the flow ends, exactly ([`Problem::flow_end`]): βᵢ = (δᵢ/2)·sinh(2(Xᵀν)ᵢ) for
-//!   the ν that makes Xβ = y, the exact fit of least Σᵢ q(βᵢ) ([`potential`]);
+//!   the ν that makes Xβ = y, the exact fit of least Σᵢ q(βᵢ) ([`potential`]); and where
+//!   descent ends, from where it is once its gradient is small ([`Problem::descent_end`]);
 //! - the two exact fits it lies between: the shortest ([`Problem::smallest`]) and the one
 //!   of least Σ|βᵢ| ([`Problem::least_sum`]);
 //! - the data the scene draws ([`draw`]).
@@ -35,7 +36,7 @@ use super::sparse;
 /// The data: X (n × d) and y (n entries), with the largest eigenvalue of XᵀX/n kept.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
-    /// X, n × d: row k is the k-th input.
+    /// X, n × d: row j is the j-th data point.
     pub x: Mat,
     /// y: n entries.
     pub y: Vec<f64>,
@@ -703,6 +704,24 @@ impl Problem {
         let beta: Vec<f64> = (0..d).map(|i| input(i, z[i]).0).collect();
         (sparse::norm2(&self.residual(&beta)) <= 1e-9 * scale).then_some(beta)
     }
+
+    /// Where gradient descent with step `eta` goes on to from the weights `w`, once its
+    /// gradient is small there: where the flow from w ends with each δᵢ frozen at its value
+    /// at w ([`Problem::flow_end`]), with the weights there. None if there is no such end,
+    /// or if it is too sharp a place for descent to rest at (ηS ≥ 2).
+    ///
+    /// A step changes zᵢ = ½·arcsinh(2βᵢ/δᵢ) by −artanh(ηgᵢ) and multiplies δᵢ by
+    /// 1 − η²gᵢ² ([`Problem::step`]). Once every |ηgᵢ| is small the first is −ηgᵢ up to
+    /// (ηgᵢ)³, a change that is always Xᵀ times something, as the flow's is; and the second
+    /// is 1 up to η²gᵢ². So descent ends where this flow does, up to Σ η²gᵢ² over the steps
+    /// still to come: the tests measure how near against long runs of descent.
+    pub fn descent_end(&self, w: &Weights, eta: f64) -> Option<Weights> {
+        let kept = w.kept();
+        let end = self.flow_end(&kept, &w.beta())?;
+        let (w1, w2) = end.iter().zip(&kept).map(|(b, k)| weights_of(*b, *k)).unzip();
+        let at = Weights { w1, w2 };
+        (eta * self.fit_sharpness(&at) < 2.0).then_some(at)
+    }
 }
 
 /// d choose n, or more than [`SEARCH_MOST`] (saturating).
@@ -725,13 +744,13 @@ pub fn choices(d: usize, n: usize) -> usize {
 pub const MOST: usize = 24;
 
 /// The scene's data: X (n × d) with independent standard normal entries; a truth β* with
-/// `k` of its d weights in use, each of size between 0.5 and 1.5 and of either sign, the
+/// `m` of its d weights in use, each of size between 0.5 and 1.5 and of either sign, the
 /// rest 0; and y = Xβ* + σε, ε standard normal. Drawn from one table of MOST × MOST
 /// entries (and MOST of everything else) for the seed, of which the first n rows and d
-/// columns are taken, so that a change of n, d, k or σ keeps whatever it can: the inputs
-/// in use are the k of the first d with the highest of a draw of priorities. Returns the
+/// columns are taken, so that a change of n, d, m or σ keeps whatever it can: the inputs
+/// in use are the m of the first d with the highest of a draw of priorities. Returns the
 /// problem and β*.
-pub fn draw(d: usize, n: usize, k: usize, seed: u64, noise: f64) -> (Problem, Vec<f64>) {
+pub fn draw(d: usize, n: usize, m: usize, seed: u64, noise: f64) -> (Problem, Vec<f64>) {
     let (d, n) = (d.min(MOST), n.min(MOST));
     let mut rng = Rng::new(seed.wrapping_mul(0x9E37_79B9).wrapping_add(17));
     let table: Vec<f64> = (0..MOST * MOST).map(|_| rng.normal() as f64).collect();
@@ -742,7 +761,7 @@ pub fn draw(d: usize, n: usize, k: usize, seed: u64, noise: f64) -> (Problem, Ve
     let mut order: Vec<usize> = (0..d).collect();
     order.sort_by(|a, b| priority[*b].total_cmp(&priority[*a]));
     let mut truth = vec![0.0; d];
-    for &i in order.iter().take(k.min(d)) {
+    for &i in order.iter().take(m.min(d)) {
         truth[i] = signs[i] * sizes[i];
     }
     let x = Mat::from_fn(n, d, |r, c| table[r * MOST + c]);
@@ -938,6 +957,36 @@ mod tests {
         }
     }
 
+    /// Where descent ends, worked out from where it is once its loss is under a millionth
+    /// of the start's, is where descent run on for a long time gets to; and it is not where
+    /// the flow from the start ends. A place too sharp to rest at is no end.
+    #[test]
+    fn descent_ends_where_the_flow_with_its_late_imbalances_ends() {
+        let cases =
+            [(draw(12, 5, 2, 1, 0.0), 0.5, 0.1), (draw(6, 3, 3, 7, 0.2), 1.0, 0.05), (draw(20, 6, 2, 9, 0.0), 0.3, 0.2), (draw(2, 1, 1, 3, 0.0), 0.2, 0.3)];
+        for ((p, _), alpha, eta) in cases {
+            let d = p.inputs();
+            let level = 1e-6 * p.loss(&vec![0.0; d]);
+            let mut w = Weights::start(d, alpha);
+            let mut k = 0;
+            while p.loss(&w.beta()) > level && k < 100_000 {
+                w = p.step(&w, eta);
+                k += 1;
+            }
+            let end = p.descent_end(&w, eta).expect("an end");
+            assert!(sparse::norm2(&p.residual(&end.beta())) < 1e-10 && close(end.beta()[0], end.w1[0] * end.w2[0], 1e-15));
+            for _ in 0..100_000 {
+                w = p.step(&w, eta);
+            }
+            let gap = distance(&w.beta(), &end.beta());
+            let flow = p.flow_end(&vec![alpha * alpha; d], &vec![0.0; d]).expect("an end");
+            assert!(gap < 1e-7 && distance(&end.beta(), &flow) > 1e3 * gap, "{d} {alpha} {eta}: {gap} {}", distance(&end.beta(), &flow));
+            // (with a step too long for the sharpness there, none)
+            let s = p.fit_sharpness(&end);
+            assert!(p.descent_end(&w, 2.0 / s * 0.999).is_some() && p.descent_end(&w, 2.0 / s * 1.001).is_none());
+        }
+    }
+
     /// Where the flow ends, by Newton's method, is where the flow integrated for a long
     /// time is; and it is the exact fit of least Σq: every exact fit near it has a larger
     /// sum, and the gradient of the sum there is a combination of the rows of X.
@@ -1049,8 +1098,8 @@ mod tests {
                 assert!(s.iter().zip(&v).map(|(a, b)| a * b).sum::<f64>().abs() < 1e-10);
             }
         }
-        for (d, n, k, seed) in [(12, 5, 2, 1), (10, 4, 4, 2), (9, 3, 1, 3), (14, 6, 3, 4), (8, 2, 8, 5)] {
-            let (p, _) = draw(d, n, k, seed, 0.0);
+        for (d, n, m, seed) in [(12, 5, 2, 1), (10, 4, 4, 2), (9, 3, 1, 3), (14, 6, 3, 4), (8, 2, 8, 5)] {
+            let (p, _) = draw(d, n, m, seed, 0.0);
             let search = p.least_sum_by_search().expect("search");
             let s = sparse::basis_pursuit(&p.x.at, n, d, &p.y).expect("homotopy");
             assert!(close(size_sum(&search[0]), size_sum(&s.x), 1e-9), "{d} {n}");
@@ -1087,8 +1136,8 @@ mod tests {
     /// nearer the further the start goes either way.
     #[test]
     fn a_large_start_ends_at_the_shortest_fit_and_a_small_one_at_the_least_sum() {
-        for (d, n, k, seed) in [(12, 5, 2, 1), (10, 4, 4, 2), (9, 3, 1, 3)] {
-            let (p, _) = draw(d, n, k, seed, 0.0);
+        for (d, n, m, seed) in [(12, 5, 2, 1), (10, 4, 4, 2), (9, 3, 1, 3)] {
+            let (p, _) = draw(d, n, m, seed, 0.0);
             let short = p.smallest().expect("shortest");
             let least = p.least_sum().expect("least sum");
             assert_eq!(least.unique, Some(true));
@@ -1225,14 +1274,14 @@ mod tests {
         assert_eq!(truth.iter().filter(|b| **b != 0.0).count(), 3);
         assert!(truth.iter().all(|b| *b == 0.0 || (b.abs() >= 0.5 && b.abs() <= 1.5)));
         assert!(sparse::norm2(&p.residual(&truth)) < 1e-12);
-        // a larger k keeps the weights in use and adds more; more data keeps the rows
+        // a larger m keeps the weights in use and adds more; more data keeps the rows
         let (q, more) = draw(12, 7, 5, 8, 0.0);
         assert!(truth.iter().zip(&more).all(|(a, b)| *a == 0.0 || a == b));
         assert!((0..5).all(|r| (0..12).all(|c| p.x.get(r, c) == q.x.get(r, c))));
         let (noisy, _) = draw(12, 5, 3, 8, 0.5);
         assert!(sparse::norm2(&noisy.residual(&truth)) > 0.1);
-        for (d, n, k) in [(2, 1, 0), (24, 24, 24), (24, 1, 1), (3, 3, 0)] {
-            let (p, t) = draw(d, n, k, 0, 1.0);
+        for (d, n, m) in [(2, 1, 0), (24, 24, 24), (24, 1, 1), (3, 3, 0)] {
+            let (p, t) = draw(d, n, m, 0, 1.0);
             assert!(p.x.finite() && p.y.iter().all(|v| v.is_finite()) && t.len() == d && p.top().is_finite());
         }
     }

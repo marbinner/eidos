@@ -208,10 +208,14 @@ impl Net {
     /// unit's edge lies on an input (|w₂ⱼ · xₖ| ≤ [`EDGE`]·|w₂ⱼ||xₖ|) and the flow on each
     /// side of the edge carries w₂ⱼ towards it. There the loss has a crease along the
     /// edge, and the flow slides along it (the steepest way down that stays in the
-    /// crease): the part of ∂L/∂w₂ⱼ across the edge, along xₖ, is left out. The two
-    /// sides' gradients differ only in that part, by (1 − ρ) w₁ⱼ rₖ xₖ / N, so what is
-    /// left is the same from either side; w₁ⱼ's gradient does not jump at an edge; and
-    /// w₂ⱼ stays at right angles to xₖ, so the slide moves |w₂ⱼ| no differently and keeps
+    /// crease): the part of ∂L/∂w₂ⱼ across the edge is left out. In the plane every
+    /// input on a unit's edge lies along the one line e at right angles to w₂ⱼ (an
+    /// input and its opposite together, where the data have both), and the two sides
+    /// are w₂ⱼ · e > 0, where the inputs along +e are on and those along −e off, and
+    /// w₂ⱼ · e < 0, the other way round. The two sides' gradients differ only along e,
+    /// by the sum over those inputs of ±(1 − ρ) w₁ⱼ rₖ (xₖ · e) / N, so what is left
+    /// is the same from either side; w₁ⱼ's gradient does not jump at an edge; and w₂ⱼ
+    /// stays at right angles to e, so the slide moves |w₂ⱼ| no differently and keeps
     /// w₁ⱼ² − |w₂ⱼ|² as the rest of the flow does. With ρ = 1 there is no edge and this
     /// is the gradient.
     pub fn flow_gradient_into(&self, w: &[f64], out: &mut [f64]) {
@@ -226,6 +230,13 @@ impl Net {
             if len == 0.0 || u[0] == 0.0 {
                 continue;
             }
+            // the line the edge's inputs lie along, and the gradient across the edge as
+            // each side has it: what was computed (an input with z ≤ 0 counting as
+            // off), with each input of the edge put on or off as that side has it
+            let e = [-u[2] / len, u[1] / len];
+            let g = &mut out[3 * j..3 * j + 3];
+            let computed = g[1] * e[0] + g[2] * e[1];
+            let (mut plus, mut minus, mut any) = (computed, computed, false);
             for k in 0..n {
                 let x = self.xs[k];
                 let xl = x[0].hypot(x[1]);
@@ -233,21 +244,18 @@ impl Net {
                 if xl == 0.0 || z.abs() > EDGE * len * xl {
                     continue;
                 }
-                // the gradient on w₂ⱼ along x̂ₖ, as the off side has it (what was
-                // computed, z ≤ 0 counting as off) and as the on side would
-                let xh = [x[0] / xl, x[1] / xl];
-                let g = &mut out[3 * j..3 * j + 3];
-                let off = g[1] * xh[0] + g[2] * xh[1];
-                let r = self.output(w, x) - self.ys[k];
-                let jump = per * r * u[0] * (1.0 - self.leak) * xl;
-                let (off, on) = if z > 0.0 { (off - jump, off) } else { (off, off + jump) };
-                // (the flow is −g: on the on side it moves z by −on·|xₖ|, on the off side
-                // by −off·|xₖ|; both towards the edge when on ≥ 0 ≥ off)
-                if on >= 0.0 && off <= 0.0 {
-                    let along = if z > 0.0 { on } else { off };
-                    g[1] -= along * xh[0];
-                    g[2] -= along * xh[1];
-                }
+                any = true;
+                let along = x[0] * e[0] + x[1] * e[1];
+                let weight = per * (self.output(w, x) - self.ys[k]) * u[0] * along;
+                let slope = |on: bool| if on { 1.0 } else { self.leak };
+                plus += weight * (slope(along > 0.0) - act_slope(z, self.leak));
+                minus += weight * (slope(along < 0.0) - act_slope(z, self.leak));
+            }
+            // (the flow is −g: on the side w₂ⱼ · e > 0 it moves w₂ⱼ · e by −plus, on the
+            // other by −minus; both towards the edge when plus ≥ 0 ≥ minus)
+            if any && plus >= 0.0 && minus <= 0.0 {
+                g[1] -= computed * e[0];
+                g[2] -= computed * e[1];
             }
         }
     }
@@ -627,6 +635,56 @@ pub fn flow(net: &Net, w: &[f64], t: f64) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_flow_holds_an_edge_on_an_input_exactly_when_both_sides_carry_it_back() {
+        // A unit is put with its edge on an input of a whole circle of an even number of
+        // inputs (so the opposite input is on the edge too), among other units drawn at
+        // random. The gradient on each side of the edge is found by turning the unit a
+        // little either way: the flow should leave out the part across the edge exactly
+        // when both sides' flows turn the unit back towards it, and be the gradient
+        // otherwise. Both happen among the cases.
+        let mut rng = Rng::new(11);
+        let (mut held, mut free) = (0, 0);
+        for case in 0..400 {
+            let n = [8, 12, 24][case % 3];
+            let xs = circle(n, std::f64::consts::TAU, 0.3);
+            let ys: Vec<f64> = (0..n).map(|_| rng.normal() as f64).collect();
+            let net = Net { xs: xs.clone(), ys, leak: [0.0, 0.3][case % 2] };
+            let h = 4;
+            let mut w: Vec<f64> = (0..3 * h).map(|_| rng.normal() as f64).collect();
+            // unit 0: its inner weights at right angles to input 1, of length 0.7
+            let x = xs[1];
+            (w[1], w[2]) = (-0.7 * x[1], 0.7 * x[0]);
+            let turned = |by: f64| {
+                let mut v = w.clone();
+                (v[1], v[2]) = (w[1] * by.cos() - w[2] * by.sin(), w[1] * by.sin() + w[2] * by.cos());
+                net.gradient(&v)
+            };
+            // e, the line of the edge's inputs, is w₂ turned by a quarter; turning w₂ by
+            // +δ moves it towards +e
+            let e = [-w[2] / 0.7, w[1] / 0.7];
+            let across = |g: &[f64]| g[1] * e[0] + g[2] * e[1];
+            let (plus, minus) = (across(&turned(1e-6)), across(&turned(-1e-6)));
+            if plus.abs() < 1e-4 || minus.abs() < 1e-4 {
+                continue;
+            }
+            let mut flow = vec![0.0; w.len()];
+            net.flow_gradient_into(&w, &mut flow);
+            let plain = net.gradient(&w);
+            if plus > 0.0 && minus < 0.0 {
+                held += 1;
+                assert!(across(&flow).abs() < 1e-12, "{case}: {}", across(&flow));
+                // (and nothing else of the gradient is touched)
+                assert!((flow[0] - plain[0]).abs() < 1e-12 && ((flow[1] - plain[1]) * w[1] + (flow[2] - plain[2]) * w[2]).abs() < 1e-12);
+            } else {
+                free += 1;
+                assert!((0..3).all(|q| (flow[q] - plain[q]).abs() < 1e-12), "{case}: {plus} {minus}");
+            }
+            assert!((3..3 * h).all(|q| (flow[q] - plain[q]).abs() < 1e-12));
+        }
+        assert!(held > 20 && free > 100, "{held} {free}");
+    }
     use crate::math::product::{aligned, Pair};
     use std::f64::consts::PI;
 

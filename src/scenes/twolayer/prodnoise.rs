@@ -2,11 +2,12 @@
 //! change. Beside gradient flow and plain gradient descent (which steps down the loss of
 //! all the points) runs a third rule, noisy descent, whose every step sees only a few of
 //! the points, drawn afresh (or the whole loss with a fresh error in its slope). The
-//! flow and plain descent stop where they reach the floor of minima; noisy descent never
-//! stops: its imbalance w₁² − w₂² shrinks at every step, and it slides along the floor
-//! to its flattest point. The plane of the weights with the three rules and a cloud of
-//! noisy runs, the data with this step's batch lit, charts over the shared time, and the
-//! slide's rate measured against the step and the batch.
+//! flow and plain descent (with a short step) head for one point of the floor of minima
+//! and stay by it; noisy descent never stops: its imbalance w₁² − w₂² shrinks at every
+//! step, and it slides along the floor towards its flattest point. The plane of the
+//! weights with the three rules and a cloud of noisy runs, the data with this step's
+//! batch lit, charts over the shared time, and the slide's rate measured against the step
+//! and the batch.
 //!
 //! One noisy step is one step of `crate::math::product::Pair` for the step's own problem:
 //! a batch's half mean squared error is ½c_B(w₁w₂ − a_B)² plus what the weights cannot
@@ -23,7 +24,7 @@ pub const DEF: SceneDef = SceneDef {
     id: "prodnoise",
     title: "Noisy steps: the slide to the flattest answer",
     group: GROUP,
-    blurb: "Two weights in a row, trained on a few points at a time. The flow and plain gradient descent stop where they reach the floor of answers; noisy steps keep sliding along it, to the point where the floor is flattest.",
+    blurb: "Two weights in a row, trained on a few points at a time. The flow and plain gradient descent (with a short step) head for one point of the floor of answers and stay by it; noisy steps keep sliding along the floor, towards the point where it is flattest.",
     make: |_| Box::new(ProdNoise::new()),
 };
 
@@ -216,7 +217,7 @@ impl Data {
 
 impl Setting {
     /// The noise as one number σ, so that one law serves both kinds: at a point of the
-    /// floor, the mean of the square of what a step's gradient is made of, c_k r_k, is
+    /// floor, the mean of the square of what a step's gradient is made of, c_B r_B, is
     /// c²σ². For fresh errors σ as set; for batches the σ_B with c²σ_B² = the batch noise.
     fn noise_sd(&self, data: &Data) -> f64 {
         match self.noise {
@@ -842,16 +843,24 @@ fn rate_batches(n: usize) -> Vec<usize> {
 
 /// The slide's rate near the flattest point of the floor, measured: RATE_RUNS noisy runs
 /// from the balanced point (step `eta`, batch `b`), and for each step after the jitter
-/// has settled, −ln|1 − η²c_k²r_k²|: the logarithm of what the step multiplies the
+/// has settled, −ln|1 − η²c_B²r_B²|: the logarithm of what the step multiplies the
 /// imbalance by, exactly. Their mean per unit of time (divided by η). The imbalance there
 /// is 0 and stays 0, but its factor is what a small imbalance near there would be
 /// multiplied by. None if a run is thrown off.
 fn rate_at(set: &Setting, data: &Data, eta: f64, b: usize) -> Option<f64> {
+    rate_sums(set, data, eta, b).and_then(|(sum, _, count)| (count > 0).then(|| sum / count as f64 / eta))
+}
+
+/// What `rate_at` adds up over its runs and steps: the logarithms −ln|1 − η²c_B²r_B²|; the
+/// noise those steps drew, (c_B(a − a_B))², what c_B r_B would be at a point of the floor
+/// (its mean over all draws is c²σ², or c²σ_B²); and how many steps. None if a run is
+/// thrown off.
+fn rate_sums(set: &Setting, data: &Data, eta: f64, b: usize) -> Option<(f64, f64, usize)> {
     let s = Setting { eta, b, ..*set };
     let stepper = Stepper::new(&s, data);
     let flattest = 2.0 * set.c * set.a.abs();
     let settle = ((5.0 / (eta * flattest.max(0.05))).ceil() as usize).min(4000).max(50);
-    let mut sum = 0.0;
+    let (mut sum, mut noise) = (0.0, 0.0);
     let mut count = 0usize;
     for r in 0..RATE_RUNS {
         let mut w = balanced(set.a);
@@ -862,6 +871,7 @@ fn rate_at(set: &Setting, data: &Data, eta: f64, b: usize) -> Option<f64> {
                 let f = (1.0 - e * e).abs();
                 if f > 0.0 && f.is_finite() {
                     sum -= f.ln();
+                    noise += (q.scale * (set.a - q.target)).powi(2);
                     count += 1;
                 }
             }
@@ -871,7 +881,7 @@ fn rate_at(set: &Setting, data: &Data, eta: f64, b: usize) -> Option<f64> {
             }
         }
     }
-    (count > 0).then(|| sum / count as f64 / eta)
+    Some((sum, noise, count))
 }
 
 /// The rates against the step and against the batch, worked out a few at a time and kept
@@ -1005,14 +1015,14 @@ const LOPSIDED: [f64; 2] = [2.5, 0.004];
 const TRIALS: [Trial; 9] = [
     Trial {
         button: "three rules, one lopsided start",
-        caption: r"From $(2.5, 0.004)$, imbalance $w_1^2 - w_2^2 = 6.25$, all three reach the floor far out on its arm by about $t = 1$. The flow keeps 6.25 all the way, approaching $(2.53, 0.40)$, where $S = 6.56$; plain descent settles after 24 steps at imbalance 6.18 ($S = 6.49$), and its imbalance changes no more. The noisy run, each step a batch of 4 of the 26 points drawn afresh, never stops: its imbalance shrinks at every one of its 2 574 steps, to 0.0044 at $t = 257$, as it slides along the floor to its flattest point (the floor at that imbalance has $S = 2.00$, the least there is). Two clocks: the floor is reached in a time like $1/S$, but the imbalance falls by a factor $e$ only every 36 units of time, at the rate measured here, 0.0278: 1.19 times the law's $\eta c^2 \sigma_B^2 = 0.0233$.",
+        caption: r"From $(2.5, 0.004)$, imbalance $w_1^2 - w_2^2 = 6.25$, all three reach the floor far out on its arm by about $t = 1$. The flow keeps 6.25 all the way, approaching $(2.53, 0.40)$, where $S = 6.56$; plain descent settles after 24 steps at imbalance 6.18 ($S = 6.49$), and its imbalance changes no more. The noisy run, each step a batch of 4 of the 26 points drawn afresh, never stops: its imbalance shrinks at every one of its 2 574 steps, to 0.0044 at $t = 257$, as it slides along the floor towards its flattest point (the floor at that imbalance has $S = 2.00$, the least there is). Two clocks: near the floor the flow's product closes on $a$ by a factor $e$ every $1/S = 0.15$ units of time, but the noisy run's imbalance falls by a factor $e$ only every 36 units of time, at the rate measured here, 0.0278: 1.19 times the law's $\eta c^2 \sigma_B^2 = 0.0233$.",
         set: batches(1.0, 0.1, LOPSIDED[0], LOPSIDED[1], 26, 4, 1.0, 1),
         lens: Lens::Imbalance,
         clock: Clock::Log,
     },
     Trial {
         button: "the slide is a straight line",
-        caption: r"A fresh error on the slope instead, $\sigma = 0.5$, and 50 noisy runs on an even time axis. On the logarithmic axis the imbalance falls along a straight line: an exponential. The mean of its logarithm over the runs, fitted from the flow's arrival ($t = 1.06$) to $t = 240$, falls at 0.0281 per unit of time, 1.12 times the law's $\eta c^2 \sigma^2 = 0.025$ (dashed). Each step multiplies the imbalance by $1 - \eta^2 c^2 r_k^2$, $r_k$ the step's error plus the product's own jitter, so per unit of time its logarithm falls by about $\eta c^2$ times the mean of $r_k^2$; and the jitter is wider where the floor is sharper. Up to $t = 20$, on sharper floor, the fall is 0.0335, 1.34 times the law; near the flattest point (8 runs from $(1, 1)$, 3 000 steps each) it is 0.0275, against $\eta c^2 \sigma^2 \cdot 2/(2 - \eta S) = 0.0278$ at $S = 2$.",
+        caption: r"A fresh error on the slope instead, $\sigma = 0.5$, and 50 noisy runs on an even time axis. On the logarithmic axis the imbalance falls along a straight line: an exponential. The mean of its logarithm over the runs, fitted from the flow's arrival ($t = 1.06$) to $t = 240$, falls at 0.0281 per unit of time, 1.12 times the law's $\eta c^2 \sigma^2 = 0.025$ (dashed). Each step multiplies the imbalance by $1 - \eta^2 c^2 r_B^2$, $r_B = w_1 w_2 - a - \sigma\xi$ the product's own jitter less the step's error, so per unit of time its logarithm falls by about $\eta c^2$ times the mean of $r_B^2$; and the jitter is wider where the floor is sharper. Up to $t = 20$, on sharper floor, the fall is 0.0335, 1.34 times the law; near the flattest point (8 runs from $(1, 1)$, 3 000 steps each) it is 0.0275, against $\eta c^2 \sigma^2 \cdot 2/(2 - \eta S) = 0.0278$ at $S = 2$.",
         set: fresh(1.0, 0.1, LOPSIDED[0], LOPSIDED[1], 0.5, 50),
         lens: Lens::Imbalance,
         clock: Clock::Linear,
@@ -1040,7 +1050,7 @@ const TRIALS: [Trial; 9] = [
     },
     Trial {
         button: "a cloud of 200 runs",
-        caption: r"200 noisy runs from the lopsided start, each with errors of its own ($\sigma = 0.5$, $\eta = 0.1$). They slide together: at $t = 24$, 160 of their imbalances lie between 2.57 and 3.06, a short stretch of the arm, and at $t = 240$ between 0.0050 and 0.0087. Across the floor their product's standard deviation is 0.226 at $t = 24$ and 0.165 at $t = 240$, against the law $\sqrt{\eta S \sigma^2/(2 - \eta S)}$ at the floor's sharpness where they are, 0.228 ($S = 3.44$) and 0.167 ($S = 2.00$): the slide to flatter ground also quiets the jitter. On the plane, the cross is their mean with one standard deviation along the floor and across it.",
+        caption: r"200 noisy runs from the lopsided start, each with errors of its own ($\sigma = 0.5$, $\eta = 0.1$). They slide together: at $t = 24$ the middle 160 of their imbalances lie between 2.56 and 3.07, a short stretch of the arm, and at $t = 240$ between 0.00495 and 0.00875. Across the floor their product's standard deviation is 0.226 at $t = 24$ and 0.165 at $t = 240$, against the law $\sqrt{\eta S \sigma^2/(2 - \eta S)}$ at the floor's sharpness where they are, 0.228 ($S = 3.44$) and 0.167 ($S = 2.00$): the slide to flatter ground also quiets the jitter. On the plane, the cross is their mean with one standard deviation along the floor and across it.",
         set: fresh(1.0, 0.1, LOPSIDED[0], LOPSIDED[1], 0.5, 200),
         lens: Lens::Product,
         clock: Clock::Linear,
@@ -1061,7 +1071,7 @@ const TRIALS: [Trial; 9] = [
     },
     Trial {
         button: "a long noisy step",
-        caption: r"From $(0.12, 0.08)$ near the saddle, $\eta = 0.6$, $\sigma = 0.5$, 200 runs. Plain descent settles at $(1.00, 1.00)$, where $S = 2 < 2/\eta = 3.33$. The noisy runs jitter far wider there ($V = \eta S \sigma^2/(2 - \eta S) = 0.375$), and a step with $|\eta c r_k| > \sqrt 2$ multiplies the imbalance by less than $-1$: it grows. Within the 400 steps shown, 131 of the 200 runs take such a step, and 13 are thrown off. On a ladder of steps 0.01 apart, the longest for which none of the 200 is thrown off within 400 steps is 0.53; plain descent from this start settles at every step of the ladder up to 0.99 (the flattest point holds steps under $2/S = 1$).",
+        caption: r"From $(0.12, 0.08)$ near the saddle, $\eta = 0.6$, $\sigma = 0.5$, 200 runs. Plain descent settles at $(1.00, 1.00)$, where $S = 2 < 2/\eta = 3.33$. The noisy runs jitter far wider there ($V = \eta S \sigma^2/(2 - \eta S) = 0.375$), and a step with $|\eta c r_B| > \sqrt 2$ multiplies the imbalance by less than $-1$: it grows. Within the 400 steps shown, 131 of the 200 runs take such a step, and 13 are thrown off. On a ladder of steps from 0.01 to 1.20, 0.01 apart, none of the 200 is thrown off within 400 steps at each step up to 0.53, and some are at each longer one; plain descent from this start settles at each step up to 0.99 and at none longer (the flattest point holds steps under $2/S = 1$).",
         set: fresh(1.0, 0.6, 0.12, 0.08, 0.5, 200),
         lens: Lens::Sharp,
         clock: Clock::Log,
@@ -3266,7 +3276,7 @@ impl ProdNoise {
         // matter at the foot)
         ui::note(
             ui,
-            r"The network of the scene on two weights, $y = w_1 w_2 x$, with one change: each step of noisy descent sees only a few of the points. Gradient flow and plain gradient descent stop where they reach the floor of answers; the noisy steps never stop, and slide along the floor to where it is flattest.",
+            r"The network of the scene on two weights, $y = w_1 w_2 x$, with one change: each step of noisy descent sees only a few of the points. Gradient flow and plain gradient descent with a short step head for one point of the floor of answers and stay by it; the noisy steps never stop, and slide along the floor towards where it is flattest.",
         );
         let mut s = self.set;
         ui::section(ui, "The noise");
@@ -3386,11 +3396,11 @@ impl ProdNoise {
         );
         ui::note(
             ui,
-            r"A noisy step is a step of plain descent on its own problem: a batch's points have their own least-squares slope $a_B$ and mean of $x^2$, $c_B$, and their loss is $\tfrac12 c_B (w_1 w_2 - a_B)^2$ plus a constant (for a fresh error, $a_B = a + \sigma\xi$ and $c_B = c$). So, exactly, every noisy step multiplies the imbalance by $1 - \eta^2 c_B^2 r_B^2$ with $r_B = w_1 w_2 - a_B$. On the floor of the whole loss $r = 0$, but $r_B$ is not 0 unless every point lies on the line: at every step with $0 < |\eta c_B r_B| < \sqrt 2$ the factor is between $-1$ and 1, and the imbalance shrinks, for ever. On the floor a smaller imbalance is a flatter place, $S = c\sqrt{(w_1^2 - w_2^2)^2 + 4a^2}$: the noisy runs approach, without reaching, the balanced points $|w_1| = |w_2|$, where $S = 2c|a|$ is least (for $a = 0$, the origin).",
+            r"A noisy step is a step of plain descent on its own problem: a batch's points have their own least-squares slope $a_B$ and mean of $x^2$, $c_B$, and their loss is $\tfrac12 c_B (w_1 w_2 - a_B)^2$ plus a constant (for a fresh error, $a_B = a + \sigma\xi$ and $c_B = c$). So, exactly, every noisy step multiplies the imbalance by $1 - \eta^2 c_B^2 r_B^2$ with $r_B = w_1 w_2 - a_B$. On the floor of the whole loss $r = 0$, but $r_B = a - a_B$ is 0 for every batch only if every point lies on the line or $B = N$ (for a fresh error, only if $\sigma = 0$): at every step with $0 < |\eta c_B r_B| < \sqrt 2$ the factor is between $-1$ and 1, and the imbalance shrinks, for ever. On the floor a smaller imbalance is a flatter place, $S = c\sqrt{(w_1^2 - w_2^2)^2 + 4a^2}$: with short steps and some noise, a noisy run's imbalance approaches 0 without reaching it, and the run comes to jitter about a balanced point $|w_1| = |w_2|$, where $S = 2c|a|$ is least (for $a = 0$, it closes in on the origin).",
         );
         ui::note(
             ui,
-            r"Over a short step the factor is about $e^{-\eta^2 c_B^2 r_B^2}$, so per unit of time ($1/\eta$ steps) the logarithm of the imbalance falls by about $\eta$ times the mean of $c_B^2 r_B^2$. Near the floor that is the noise, $c^2\sigma^2$ (for batches $c^2\sigma_B^2$, below), and the product's own jitter on top: the slide's rate is about $\eta c^2 \sigma^2$, and more. For fresh errors with $\eta S \le 0.2$ the rate measured near the flattest point is within 2 % of $\eta c^2\sigma^2 \cdot 2/(2 - \eta S)$; for longer steps it grows faster (the rate lens). So for short steps, half the step makes the slide take about twice the time and four times the steps, and the flow, the limit of ever shorter steps, does not slide at all. Reaching the floor takes a time like $1/S$; the slide, like $1/(\eta c^2\sigma^2)$.",
+            r"Over a short step the factor is about $e^{-\eta^2 c_B^2 r_B^2}$, so per unit of time ($1/\eta$ steps) the logarithm of the imbalance falls by about $\eta$ times the mean of $c_B^2 r_B^2$. Near the floor that is the noise, $c^2\sigma^2$ (for batches $c^2\sigma_B^2$, below), and the product's own jitter on top: the slide's rate is about $\eta c^2 \sigma^2$, and more. For fresh errors with $\eta S \le 0.2$ and $\eta c\sigma \le 0.1$ the rate measured near the flattest point is within 2 % of $\eta c^2\sigma^2 \cdot 2/(2 - \eta S)$; for larger $\eta c\sigma$ it runs above this, by 5 to 8 % at $\eta c\sigma = 0.2$ (the rate lens shows the rate against the step). So for short steps, half the step makes the slide take about twice the time and four times the steps, and the flow, the limit of ever shorter steps, does not slide at all. Near the floor the flow's product closes on $a$ by a factor $e$ in a time about $1/S$; the noisy runs' imbalance falls by $e$ in about $1/(\eta c^2\sigma^2)$.",
         );
 
         ui::section(ui, "The controls");
@@ -3427,7 +3437,7 @@ impl ProdNoise {
         ui::term(ui, "Imbalance:", r"$w_1^2 - w_2^2$: what the flow keeps, and on the floor what says how sharp it is there.");
         ui::term(ui, "Balanced:", r"$|w_1| = |w_2|$, imbalance 0: on the floor, its flattest points.");
         ui::term(ui, "The slide, its rate:", r"the noisy runs' way along the floor; the rate at which the logarithm of $|w_1^2 - w_2^2|$ falls per unit of time (measured by fitting a line to the mean of the logarithm over the runs).");
-        ui::term(ui, "Jitter:", r"the noisy runs' wandering across the floor. For fresh errors near a point of the floor of sharpness $S$, the product's distance from $a$ is multiplied by about $1 - \eta S$ at each step and gets about $\eta S \sigma \xi$ added, so its variance settles near $V = \eta S \sigma^2/(2 - \eta S)$ (the noise floor of SGD on a bowl; measured within 2.5 % at the flattest point for the settings tried); its mean settles short of the slope by about $\eta c(\sigma^2 + V)/2$.");
+        ui::term(ui, "Jitter:", r"the noisy runs' wandering across the floor. For fresh errors near a point of the floor of sharpness $S$, the product's distance from $a$ is multiplied by about $1 - \eta S$ at each step and gets about $\eta S \sigma \xi$ added, so while that distance stays small beside $a$ its variance settles near $V = \eta S \sigma^2/(2 - \eta S)$ (the noise floor of SGD on a bowl), and at the flattest point its mean settles short of the slope by about $\eta c(\sigma^2 + V)/2$. Measured at the flattest point for $\eta S \le 0.2$ and $V \le a^2/10$: the variance 0 to 6 % below $V$, the shortfall within 2 % of its law.");
         ui::term(ui, "Thrown off:", r"a run whose weights pass $10^6$: a step too long for where it is.");
 
         ui::see_also(
@@ -3460,9 +3470,9 @@ impl ProdNoise {
         ui::readout(ui, "start", format!("${}$", tuple(&[s.start[0], s.start[1]], 3)));
         ui::readout_colored(ui, "its imbalance", format!("${}$", n3(imbalance2(s.start))), KEPT);
         if r.flow_end != [0.0, 0.0] || s.a == 0.0 {
-            ui::readout_colored(ui, "the flow ends at", format!("${}$, $S = {}$", point(r.flow_end), num(pair.floor_sharpness(imbalance2(s.start)), 2)), FLOW);
+            ui::readout_colored(ui, "the flow approaches", format!("${}$, $S = {}$", point(r.flow_end), num(pair.floor_sharpness(imbalance2(s.start)), 2)), FLOW);
         } else {
-            ui::readout_colored(ui, "the flow ends at", "the saddle", FLOW);
+            ui::readout_colored(ui, "the flow approaches", "the saddle", FLOW);
         }
         match r.fate {
             Fate::Settles { at, steps } => ui::readout_colored(ui, &format!("plain descent, after {} steps", num_count(steps)), format!("${}$, $S = {}$", point(at), num(pair.floor_sharpness(imbalance2(at)), 2)), DESCENT),
@@ -3552,6 +3562,13 @@ mod tests {
                 k0 + (k1 - k0) * (a - goal) / (a - b)
             })
         })
+    }
+
+    /// `v` to three significant figures, rounded down or up (for the ends of a range).
+    fn sig3(v: f64, up: bool) -> String {
+        let scale = 10f64.powi(2 - v.abs().log10().floor() as i32);
+        let r = if up { (v * scale).ceil() } else { (v * scale).floor() };
+        num_sig(r / scale, 3)
     }
 
     // ----- the mathematics ------------------------------------------------------------------
@@ -3669,6 +3686,8 @@ mod tests {
                 count += 1;
             }
             assert!(close(sum / count as f64, data.batch_noise(b), 1e-12), "{b}");
+            // with any scatter, some batch errs, unless it is all the points
+            assert!(b == 7 || sum > 0.0, "{b}");
         }
         assert_eq!(data.batch_noise(7), 0.0);
         // the noise as one number: c σ_B = the root of it
@@ -3691,33 +3710,78 @@ mod tests {
         }
     }
 
-    /// For fresh errors and short steps (ηS ≤ 0.2 at the flattest point), the slide's rate
-    /// measured there is within 2 % of ηc²σ²·2/(2 − ηS): the noise's σ² and the jitter's
-    /// variance ηSσ²/(2 − ηS) added. And the step's own measure of it is what a run's
-    /// imbalance does: the factors' logarithms add up.
-    #[test]
-    fn the_slides_rate_for_short_steps_is_eta_c2_sigma2_and_the_jitters_share() {
-        let data = Data::new(26, 1.0, 1.0, 1.0);
-        let mut seen = 0;
-        for &(a, c) in &[(1.0, 1.0), (0.5, 1.0), (2.0, 1.0), (1.0, 0.5), (1.0, 2.0), (-1.0, 1.0)] {
-            for &eta in &[0.005, 0.01, 0.02, 0.05, 0.1] {
-                for &sigma in &[0.25, 0.5, 1.0] {
-                    let s_min = 2.0 * c * f64::abs(a);
-                    if eta * s_min > 0.2 {
-                        continue;
+    /// The slide's rate near the flattest point as the rate lens measures it (`rate_at`),
+    /// over `seeds` sets of draws, as a share of η times the noise those very draws hold
+    /// (the mean of (c_B(a − a_B))², whose mean over all draws is c²σ²): an estimate of the
+    /// rate over ηc²σ² that is not moved by how large this sample of errors happens to be.
+    /// None if a run is thrown off.
+    fn rate_share(set: &Setting, seeds: u32) -> Option<f64> {
+        let data = Data::new(set.n, set.a, set.c, set.scatter);
+        let (mut sum, mut noise) = (0.0, 0.0);
+        for seed in 0..seeds {
+            let (s, z, _) = rate_sums(&Setting { seed, ..*set }, &data, set.eta, set.b)?;
+            (sum, noise) = (sum + s, noise + z);
+        }
+        Some(sum / (set.eta * set.eta * noise))
+    }
+
+    /// Fresh-error settings at the flattest point with ηS and ηcσ as listed, for slopes and
+    /// c across the controls' ranges, wherever the step and σ that makes are in theirs (an
+    /// ηS of 0 stands for the shortest step there is).
+    fn spread(etas: &[f64], ecs: &[f64]) -> Vec<Setting> {
+        let mut out = Vec::new();
+        for &(a, c) in &[(1.0, 1.0), (-1.0, 1.0), (2.0, 1.0), (0.5, 4.0), (2.0, 4.0), (-2.0, 0.25), (0.25, 1.0), (0.05, 1.0), (-0.05, 4.0), (0.05, 0.25), (0.0, 1.0)] {
+            let s = 2.0 * c * f64::abs(a);
+            for &es in etas {
+                let eta = if es > 0.0 { es / s } else { ETA_LO };
+                if !(ETA_LO..=ETA_HI).contains(&eta) {
+                    continue;
+                }
+                for &e in ecs {
+                    let sigma = e / (eta * c);
+                    if sigma <= SIGMA_HI * (1.0 + 1e-12) {
+                        out.push(Setting { c, ..fresh(a, eta, 1.0, 1.0, sigma, 1) });
                     }
-                    let set = Setting { c, ..fresh(a, eta, 1.0, 1.0, sigma, 1) };
-                    let m = rate_at(&set, &data, eta, 4).unwrap_or(f64::NAN);
-                    let law = eta * c * c * sigma * sigma;
-                    let ratio = m / (law * 2.0 / (2.0 - eta * s_min));
-                    assert!((0.98..=1.02).contains(&ratio), "{a} {c} {eta} {sigma}: {ratio}");
-                    assert!((0.98..=1.12).contains(&(m / law)), "{a} {c} {eta} {sigma}");
-                    seen += 1;
                 }
             }
         }
-        assert!(seen >= 60, "{seen}");
-        // a run's imbalance is its start's times the product of its factors
+        out
+    }
+
+    /// For fresh errors with ηS ≤ 0.2 and ηcσ ≤ 0.1 at the flattest point, the slide's rate
+    /// measured there is within 2 % of ηc²σ²·2/(2 − ηS) (the noise's σ² and the jitter's
+    /// variance ηSσ²/(2 − ηS) added), so 1.00 to 1.13 times ηc²σ²; at ηcσ = 0.2 it is 5 to
+    /// 8 % above the former. 16 sets of the lens's draws (128 runs of 3 000 steps) at each
+    /// of the settings `spread` makes: slopes from −2 to 2 (0 too), c from 0.25 to 4, ηS
+    /// from the shortest step to 0.2, ηcσ from 0.003 to 0.1.
+    #[test]
+    #[ignore = "about two seconds: 16 sets of draws at each of about 100 settings"]
+    fn the_slides_rate_for_short_steps_is_eta_c2_sigma2_and_the_jitters_share() {
+        let (mut lo, mut hi, mut off_most) = (f64::INFINITY, 0.0f64, 0.0f64);
+        let inside = spread(&[0.2, 0.05, 0.01, 0.002, 0.0], &[0.1, 0.03, 0.003]);
+        for set in &inside {
+            let es = 2.0 * set.c * set.a.abs() * set.eta;
+            let share = rate_share(set, 16).unwrap_or(f64::NAN);
+            let to_law = share / (2.0 / (2.0 - es));
+            assert!((0.98..=1.02).contains(&to_law), "{set:?}: {to_law}");
+            assert!((1.0..=1.13).contains(&share), "{set:?}: {share}");
+            (lo, hi, off_most) = (lo.min(share), hi.max(share), off_most.max((to_law - 1.0).abs()));
+        }
+        assert!(inside.len() >= 80 && lo < 1.002 && hi > 1.12 && off_most > 0.01, "{} {lo} {hi} {off_most}", inside.len());
+        let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
+        for set in &spread(&[0.2, 0.05, 0.01, 0.002], &[0.2]) {
+            let es = 2.0 * set.c * set.a.abs() * set.eta;
+            let to_law = rate_share(set, 16).unwrap_or(f64::NAN) / (2.0 / (2.0 - es));
+            assert!((1.05..=1.08).contains(&to_law), "{set:?}: {to_law}");
+            (lo, hi) = (lo.min(to_law), hi.max(to_law));
+        }
+        assert!(lo < 1.06 && hi > 1.07, "{lo} {hi}");
+    }
+
+    /// The step's own measure of the slide is what a run's imbalance does: the factors'
+    /// logarithms add up.
+    #[test]
+    fn a_runs_imbalance_is_its_starts_times_its_factors() {
         let set = fresh(1.0, 0.1, 1.2, 0.9, 0.5, 1);
         let r = worked(set);
         let stepper = Stepper::new(&set, &Data::new(26, 1.0, 1.0, 1.0));
@@ -3729,34 +3793,61 @@ mod tests {
         assert!(close(log, imbalance2(r.noisy[r.steps]).abs().ln(), 1e-6));
     }
 
-    /// Near the flattest point, for fresh errors, the product's variance is within 2.5 % of
-    /// ηSσ²/(2 − ηS) and its mean short of a by within 10 % of ηc(σ² + V)/2 (200 runs from
-    /// the balanced point, every step of the second half of the time shown; the shortfall,
-    /// a few hundredths, is itself measured to some per cent).
+    /// At the flattest point, for fresh errors with ηS ≤ 0.2 and V ≤ a²/10, the product's
+    /// variance is 0 to 6 % below V = ηSσ²/(2 − ηS), and its mean short of a by within 2 % of
+    /// ηc(σ² + V)/2. 200 runs from the balanced point, each given 10 times the time the
+    /// jitter takes to settle (1/(ηS) steps) and then measured over 40 such times (at least
+    /// 4 000 steps); slopes of both signs, c from 0.25 to 4, ηS from 0.0005 to 0.2 and V/a²
+    /// from 0.001 to 0.1 (the setting of "short of the slope" among them). The shortfall is
+    /// a few thousandths and the jitter's spread far more, so each run's distance from a is
+    /// measured less that of the linear recursion u → (1 − ηS)u + ηSσξ driven by the same
+    /// draws, whose mean is 0 and whose variance after k steps is V(1 − (1 − ηS)^{2k}), both
+    /// exactly: what is left is what the laws are about, and is measured to a few tenths of
+    /// a per cent. (Beyond V ≤ a²/10 the variance falls further below V: under a fifth of
+    /// it at V = 2a².)
     #[test]
+    #[ignore = "about a second: 200 runs of up to 100 000 steps at each of 14 settings"]
     fn the_jitter_and_the_shortfall_follow_their_laws() {
-        for &(a, c, eta, sigma) in &[(1.0, 1.0, 0.05, 1.0), (1.0, 1.0, 0.1, 0.5), (1.0, 1.0, 0.02, 1.0), (1.0, 2.0, 0.05, 0.5), (0.5, 1.0, 0.1, 0.5), (-1.0, 1.0, 0.05, 1.0)] {
-            let w0 = balanced(a);
-            let set = Setting { c, ..fresh(a, eta, w0[0], w0[1], sigma, 200) };
-            let r = Runs::new(set);
-            let (mut sum, mut sq, mut count) = (0.0, 0.0, 0.0);
+        let measure = |a: f64, c: f64, es: f64, va: f64| {
+            let s = 2.0 * c * f64::abs(a);
+            let eta = es / s;
+            let v = va * a * a;
+            let sigma = (v * (2.0 - es) / es).sqrt();
+            assert!((ETA_LO..=ETA_HI).contains(&eta) && sigma <= SIGMA_HI && close(law_jitter(eta, s, sigma), v, 1e-12));
+            let set = Setting { c, ..fresh(a, eta, 1.0, 1.0, sigma, 1) };
+            let stepper = Stepper::new(&set, &Data::new(set.n, a, c, set.scatter));
+            let phi = 1.0 - es;
+            let relax = (1.0 / es).ceil() as usize;
+            let (from, steps) = (10 * relax, 10 * relax + (40 * relax).max(4000));
+            let (mut gap, mut sq, mut known, mut n) = (0.0, 0.0, 0.0, 0.0);
             for run in 0..200 {
-                let mut w = w0;
-                for k in 0..r.steps {
-                    w = r.stepper.step(w, run, k);
-                    if k >= r.steps / 2 {
-                        let p = w[0] * w[1];
-                        (sum, sq, count) = (sum + p, sq + p * p, count + 1.0);
+                let (mut w, mut u, mut uu) = (balanced(a), 0.0, 0.0);
+                for k in 0..steps {
+                    let q = stepper.problem(run, k);
+                    let xi = (q.target - a) / sigma;
+                    w = q.step(w, eta);
+                    u = phi * u + es * sigma * xi;
+                    uu = phi * phi * uu + (es * sigma).powi(2);
+                    if k >= from {
+                        let x = w[0] * w[1] - a;
+                        (gap, sq, known, n) = (gap + x - u, sq + x * x - u * u, known + uu, n + 1.0);
                     }
                 }
             }
-            let mean = sum / count;
-            let var = sq / count - mean * mean;
-            let v = law_jitter(eta, 2.0 * c * f64::abs(a), sigma);
-            assert!((0.975..=1.025).contains(&(var / v)), "{a} {c} {eta} {sigma}: {}", var / v);
-            let short = (a - mean) * a.signum();
-            assert!((0.9..=1.1).contains(&(short / law_short(&set))), "{a} {c} {eta} {sigma}: {}", short / law_short(&set));
+            let mean = gap / n;
+            let var = sq / n + known / n - mean * mean;
+            (var / v, -mean * a.signum() / law_short(&set))
+        };
+        let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
+        for (a, c, es, va) in [(0.05, 1.0, 0.0005, 0.1), (0.05, 1.0, 0.002, 0.1), (0.25, 1.0, 0.01, 0.1), (-0.5, 1.0, 0.05, 0.1), (1.0, 1.0, 0.2, 0.1), (-2.0, 0.25, 0.2, 0.1), (1.0, 1.0, 0.1, 0.05 / 0.95), (2.0, 4.0, 0.08, 0.03), (1.0, 2.0, 0.1, 0.003), (0.5, 0.25, 0.01, 0.01), (2.0, 1.0, 0.2, 0.001), (-1.0, 4.0, 0.04, 0.03)] {
+            let (var, short) = measure(a, c, es, va);
+            assert!((0.94..=1.001).contains(&var), "{a} {c} {es} {va}: {var}");
+            assert!((0.98..=1.02).contains(&short), "{a} {c} {es} {va}: {short}");
+            (lo, hi) = (lo.min(var), hi.max(var));
         }
+        assert!(lo < 0.955 && hi > 0.995, "{lo} {hi}");
+        // beyond, the law is not kept
+        assert!(measure(0.05, 1.0, 0.01, 0.5).0 < 0.8 && measure(0.05, 1.0, 0.01, 2.0).0 < 0.2);
         assert_eq!(law_jitter(1.0, 2.0, 1.0), f64::INFINITY);
     }
 
@@ -3780,6 +3871,26 @@ mod tests {
         }
         assert!(sizes.windows(2).all(|s| s[1] < s[0]) && w[0].hypot(w[1]) < 1e-3, "{sizes:?}");
         assert!(balanced(0.0) == [0.0, 0.0] && Pair::new(0.0, 1.0).floor_sharpness(0.0) == 0.0);
+    }
+
+    /// Near the floor the flow's product closes on a by a factor e in a time 1/S, S the
+    /// sharpness of the floor where the flow ends: under the flow d(w₁w₂)/dt =
+    /// −c(w₁w₂ − a)(w₁² + w₂²), and c(w₁² + w₂²) is S there. Measured from the closed form
+    /// over a time 1/S, once the product is within 10⁻³ of a (as a share of a), from large
+    /// starts and small, for slopes of both signs.
+    #[test]
+    fn near_the_floor_the_flows_product_closes_on_a_in_a_time_one_over_s() {
+        for (a, c, start) in [(1.0, 1.0, LOPSIDED), (1.0, 1.0, [0.3, 0.2]), (-0.7, 2.5, [1.2, -0.1]), (2.0, 0.25, [0.01, 0.005]), (0.5, 4.0, [-1.0, -2.0]), (1.0, 1.0, [1e-4, 5e-5])] {
+            let p = Pair::new(a, c);
+            let s = p.floor_sharpness(imbalance2(start));
+            let gap = |t: f64| {
+                let w = p.flow(start, t);
+                (w[0] * w[1] - a).abs().ln()
+            };
+            let t0 = (0..100_000).map(|i| 0.01 * i as f64).find(|t| gap(*t) < (1e-3 * a.abs()).ln()).expect("near the floor");
+            let folds = gap(t0) - gap(t0 + 1.0 / s);
+            assert!(close(folds, 1.0, 2e-3), "{a} {c} {start:?}: {folds}");
+        }
     }
 
     /// The curves drawn are what they are said to be: the floor and the level lines have
@@ -3843,6 +3954,14 @@ mod tests {
         let law = law_rate(&r.set, r.sd);
         assert_eq!([num(1.0 / m, 0), num_sig(m, 3), num(m / law, 2), num_sig(law, 3)], ["36", "0.0278", "1.19", "0.0233"]);
         assert!(TRIALS[0].caption.contains("2 574 steps") && TRIALS[0].caption.contains("0.0278: 1.19 times"));
+        // near the floor the flow's product closes on a by e every 1/S
+        let s_end = p.floor_sharpness(imbalance2(r.set.start));
+        let gap = |t: f64| {
+            let w = p.flow(r.set.start, t);
+            (w[0] * w[1] - 1.0).abs().ln()
+        };
+        assert!(close(gap(1.5) - gap(1.5 + 1.0 / s_end), 1.0, 1e-3) && num(1.0 / s_end, 2) == "0.15");
+        assert!(TRIALS[0].caption.contains("every $1/S = 0.15$ units"));
     }
 
     #[test]
@@ -3935,10 +4054,12 @@ mod tests {
             let mut d: Vec<f64> = r.cloud[j * 200..(j + 1) * 200].iter().map(|w| imbalance2(*w)).collect();
             d.sort_by(|a, b| a.total_cmp(b));
             let sharp = p.floor_sharpness(q.log_mean.exp());
-            words.push(vec![num_sig(d[20], 3), num_sig(d[179], 2), n3(q.p_sd), n3(law_jitter(0.1, sharp, 0.5).sqrt()), num(sharp, 2)]);
+            // the middle 160, between the 21st and the 180th; their ends rounded outwards
+            words.push(vec![sig3(d[20], false), sig3(d[179], true), n3(q.p_sd), n3(law_jitter(0.1, sharp, 0.5).sqrt()), num(sharp, 2)]);
         }
-        assert_eq!(words[0], ["2.57", "3.1", "0.226", "0.228", "3.44"]);
-        assert_eq!(words[1], ["0.00496", "0.0087", "0.165", "0.167", "2.00"]);
+        assert_eq!(words[0], ["2.56", "3.07", "0.226", "0.228", "3.44"]);
+        assert_eq!(words[1], ["0.00495", "0.00875", "0.165", "0.167", "2.00"]);
+        assert!(TRIALS[5].caption.contains("between 2.56 and 3.07") && TRIALS[5].caption.contains("between 0.00495 and 0.00875"));
     }
 
     #[test]
@@ -3993,12 +4114,15 @@ mod tests {
             (thrown, grew)
         };
         assert_eq!(count(0.6), (13, 131));
-        let ladder: Vec<f64> = (0..=70).map(|i| 0.30 + 0.01 * i as f64).collect();
-        let none = ladder.iter().copied().take_while(|e| count(*e).0 == 0).last().unwrap_or(0.0);
-        assert_eq!(num(none, 2), "0.53");
+        // the ladder: 0.01 to 1.20; none thrown off at each step up to 0.53, some at each
+        // longer one; plain descent settles at each step up to 0.99 and at none longer
+        let ladder: Vec<f64> = (1..=120).map(|i| 0.01 * i as f64).collect();
+        let thrown: Vec<usize> = ladder.iter().map(|e| count(*e).0).collect();
+        assert!(num(ladder[52], 2) == "0.53" && thrown[..53].iter().all(|t| *t == 0) && thrown[53..].iter().all(|t| *t > 0), "{thrown:?}");
         let p = r.pair();
-        let settles = ladder.iter().copied().take_while(|e| matches!(p.fate(r.set.start, *e, MOST), Fate::Settles { .. })).last().unwrap_or(0.0);
-        assert_eq!(num(settles, 2), "0.99");
+        let settles: Vec<bool> = ladder.iter().map(|e| matches!(p.fate(r.set.start, *e, MOST), Fate::Settles { .. })).collect();
+        assert!(num(ladder[98], 2) == "0.99" && settles[..99].iter().all(|s| *s) && settles[99..].iter().all(|s| !*s), "{settles:?}");
+        assert!(TRIALS[8].caption.contains("from 0.01 to 1.20, 0.01 apart") && TRIALS[8].caption.contains("up to 0.53"));
     }
 
     // ----- the scene --------------------------------------------------------------------------

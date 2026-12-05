@@ -4,7 +4,9 @@
 //! fits it ends at, from the shortest (a large start) to the one of least Σ|βᵢ| (a small
 //! one). For one equation in two weights the whole story is a picture of the plane of
 //! (β₁, β₂); for more weights, bars, one per input; with charts over the shared time of
-//! gradient descent and gradient flow, and over every size of start.
+//! gradient descent and gradient flow, and over every size of start. Where descent ends
+//! is worked out as the flow's end is (`diagnet::Problem::descent_end`), so that the two
+//! ends are compared as like with like.
 //!
 //! The arithmetic is `crate::math::diagnet`: the flow of the products (which keep each
 //! input's w₁ᵢ² − w₂ᵢ²), where it ends exactly, the shortest fit and the fit of least sum,
@@ -20,7 +22,7 @@ pub const DEF: SceneDef = SceneDef {
     id: "proddiag",
     title: "Many answers fit: which one a start finds",
     group: GROUP,
-    blurb: "More weights than data, each weight a product of two: every start fits the data exactly, and the size of the start decides whether the answer found is the smallest one or one with only a few weights in use.",
+    blurb: "More weights than data, each weight a product of two: gradient flow fits the data exactly from every start, and the size of the start decides which fit it approaches: nearly the shortest from a large start, one with fewer weights in use from a small one.",
     make: |_| Box::new(ProdDiag::new()),
 };
 
@@ -51,10 +53,10 @@ const LEAST: Color = pal::AXIS[0];
 /// Everything that defines the problem and the runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Setting {
-    /// d inputs (weights β), n data points, k weights in use in the truth.
+    /// d inputs (weights β), n data points, m weights in use in the truth.
     d: usize,
     n: usize,
-    k: usize,
+    m: usize,
     seed: u64,
     /// The standard deviation of the noise on y.
     noise: f64,
@@ -83,7 +85,7 @@ impl Setting {
         Setting {
             d,
             n,
-            k: self.k.min(d),
+            m: self.m.min(d),
             seed: self.seed.clamp(1, SEED_MOST),
             noise: keep(self.noise, 0.0, NOISE_MOST, 0.0),
             hand,
@@ -94,7 +96,7 @@ impl Setting {
 
     /// The part that decides the data.
     fn data_key(&self) -> DataKey {
-        (self.d, self.n, self.k, self.seed, self.noise.to_bits(), self.hand.map(|h| h.map(f64::to_bits)))
+        (self.d, self.n, self.m, self.seed, self.noise.to_bits(), self.hand.map(|h| h.map(f64::to_bits)))
     }
 
     /// The plane of (β₁, β₂) can be drawn whole.
@@ -103,7 +105,7 @@ impl Setting {
     }
 }
 
-/// What decides the data: d, n, k, the seed, the noise and an equation by hand (the
+/// What decides the data: d, n, m, the seed, the noise and an equation by hand (the
 /// numbers as their bits).
 type DataKey = (usize, usize, usize, u64, u64, Option<[u64; 3]>);
 
@@ -132,7 +134,7 @@ impl Data {
         let (p, truth) = match s.hand {
             Some([x1, x2, y]) => (Problem::new(Mat::from_rows(&[&[x1, x2]]), vec![y]), None),
             None => {
-                let (p, t) = diagnet::draw(s.d, s.n, s.k, s.seed, s.noise);
+                let (p, t) = diagnet::draw(s.d, s.n, s.m, s.seed, s.noise);
                 (p, Some(t))
             }
         };
@@ -157,6 +159,9 @@ const OVER: f64 = 1e-6;
 const FITTED: f64 = 0.01;
 /// A weight is "in use" when it is at least this share of the largest.
 const IN_USE: f64 = 0.01;
+/// Where descent ends is worked out to within about 10⁻⁷ (the tests run descent on to
+/// see): its distances are written to this many figures.
+const DESC_FIGURES: usize = 2;
 /// The longest time a run is followed for, and the most steps of descent and of the
 /// flow's method.
 const LONGEST: f64 = 400.0;
@@ -230,8 +235,12 @@ struct Run {
     desc_fitted: Option<usize>,
     /// The flow method's steps (taken or tried) while finding when it is over.
     tries: usize,
-    /// The sharpness where the flow ends, and where descent is at the end of the charts'
-    /// time (once the run is worked out).
+    /// Where descent ends, once the run is worked out, if it fits: a limit, like the flow's,
+    /// worked out from where descent is at the end of the charts' time
+    /// (`diagnet::Problem::descent_end`).
+    desc_lim: Option<Weights>,
+    /// The sharpness where the flow ends, and where descent ends (or, with no end, where it
+    /// is at the end of the charts' time), once the run is worked out.
     flow_sharp: Option<f64>,
     desc_sharp: f64,
     /// What the charts' ranges need of it, once it is worked out.
@@ -267,12 +276,14 @@ impl Run {
             ending: if still { Ending::Fits } else { Ending::Moving },
             desc_fitted: still.then_some(0),
             tries: 0,
+            desc_lim: None,
             flow_sharp,
             desc_sharp: f64::NAN,
             summary: None,
             data,
         };
         if still {
+            run.desc_lim = Some(run.w.clone());
             run.desc_sharp = run.data.p.sharpest(&run.w, None, 3000).0;
             run.summary = Some(run.summarise());
         }
@@ -403,7 +414,12 @@ impl Run {
             }
             _ => {
                 self.ending = self.ending_now();
-                self.desc_sharp = self.data.p.sharpest(&self.desc_end(), None, 3000).0;
+                // (where it ends, from where it is now: its loss is under `OVER` of the start's)
+                self.desc_lim = if self.ending == Ending::Fits { self.data.p.descent_end(&self.w, eta) } else { None };
+                self.desc_sharp = match self.desc_lim.as_ref() {
+                    Some(w) => self.data.p.fit_sharpness(w),
+                    None => self.data.p.sharpest(&self.desc_end(), None, 3000).0,
+                };
                 self.summary = Some(self.summarise());
                 self.phase = Phase::Done;
             }
@@ -523,8 +539,8 @@ impl Run {
         self.flow_sharp
     }
 
-    /// The sharpness where descent is at the end of the charts' time (NaN until the run
-    /// is worked out).
+    /// The sharpness where descent ends (with no end, where it is at the end of the
+    /// charts' time; NaN until the run is worked out).
     fn desc_end_sharpness(&self) -> f64 {
         self.desc_sharp
     }
@@ -662,17 +678,18 @@ const DIAL_STEPS: usize = 60_000;
 
 /// For every size of start on the dial: where the flow ends (exactly), how long it takes
 /// to fit (its loss down to `FITTED` of the start's), and where descent with the step
-/// chosen is once it is over, and how many steps it took to fit. The ends are worked out
-/// at once (a Newton's method each); the times and descent's runs a slice at a time.
-/// Kept until the data (or, for descent, the step) change.
+/// chosen ends (worked out from where it is once its loss is under `OVER` of the
+/// start's, as the run's is), and how many steps it took to fit. The flow's ends are
+/// worked out at once (a Newton's method each); the times and descent's runs a slice at
+/// a time. Kept until the data (or, for descent, the step) change.
 #[derive(Clone, Debug, Default)]
 struct Dial {
     key: Option<DataKey>,
     eta: f64,
     ends: Vec<Option<Vec<f64>>>,
     times: Vec<Option<f64>>,
-    /// Descent's: where it is once over (None: thrown off, or not over in DIAL_STEPS), and
-    /// its steps to fit.
+    /// Descent's: where it ends (None: thrown off, not over in DIAL_STEPS, or no place to
+    /// rest), and its steps to fit.
     desc: Vec<(Option<Vec<f64>>, Option<usize>)>,
 }
 
@@ -721,7 +738,8 @@ impl Dial {
                     fit = Some(k);
                 }
                 if loss <= over {
-                    end = Some(w.beta());
+                    end = data.p.descent_end(&w, s.eta).map(|e| e.beta());
+                    break;
                 }
             }
             self.desc.push((end, fit));
@@ -932,15 +950,15 @@ struct Trial {
     lens: Lens,
 }
 
-/// Data drawn: d inputs, n data points, k weights in use in the truth, a seed; a start
+/// Data drawn: d inputs, n data points, m weights in use in the truth, a seed; a start
 /// α and a step η.
-const fn drawn(d: usize, n: usize, k: usize, seed: u64, alpha: f64, eta: f64) -> Setting {
-    Setting { d, n, k, seed, noise: 0.0, hand: None, alpha, eta }
+const fn drawn(d: usize, n: usize, m: usize, seed: u64, alpha: f64, eta: f64) -> Setting {
+    Setting { d, n, m, seed, noise: 0.0, hand: None, alpha, eta }
 }
 
 /// One equation x₁β₁ + x₂β₂ = y, set by hand.
 const fn by_hand(x1: f64, x2: f64, y: f64, alpha: f64, eta: f64) -> Setting {
-    Setting { d: 2, n: 1, k: 1, seed: 1, noise: 0.0, hand: Some([x1, x2, y]), alpha, eta }
+    Setting { d: 2, n: 1, m: 1, seed: 1, noise: 0.0, hand: Some([x1, x2, y]), alpha, eta }
 }
 
 /// The equation of the first experiments: β₁ + β₂/2 = 1.
@@ -949,19 +967,19 @@ const EQ: [f64; 3] = [1.0, 0.5, 1.0];
 const TRIALS: [Trial; 9] = [
     Trial {
         button: "one equation, two weights: a large start",
-        caption: r"One equation, $\beta_1 + 0.5\,\beta_2 = 1$: every point of the green line fits it exactly. From $\alpha = 3$ the flow runs straight to the line's point nearest 0, the shortest fit $(0.8, 0.4)$, where the blue circle touches the line: its path stays within 0.0014 of the straight line from 0 to there, and it ends 0.0014 from it, both weights in use. Every weight learns at about the same speed, within 2 % of $\alpha^2 = 9$: plain regression from 0 on a faster clock, fitted (its loss down to 1 % of the start's) by $t = 0.20$. Descent with $\eta = 0.05$ lands beside it, 0.0007 away. The place is sharp: $S = 11.4$ where the flow ends.",
+        caption: r"One equation, $\beta_1 + 0.5\,\beta_2 = 1$: every point of the green line fits it exactly. From $\alpha = 3$ the flow runs straight to the line's point nearest 0, the shortest fit $(0.8, 0.4)$, where the blue circle touches the line: its path stays within 0.0014 of the straight line from 0 to there, and it ends 0.0014 from it, both weights in use. Every weight learns at about the same speed, within 2 % of $\alpha^2 = 9$: plain regression from 0 on a faster clock, fitted (its loss down to 1 % of the start's) at $t = 0.20$. Descent with $\eta = 0.05$ lands beside it, 0.0007 away. The place is sharp: $S = 11.4$ where the flow ends.",
         set: by_hand(EQ[0], EQ[1], EQ[2], 3.0, 0.05),
         lens: Lens::Weights,
     },
     Trial {
         button: "the same, a small start",
-        caption: r"The same equation from $\alpha = 0.001$. $\beta$ starts at 0 all the same, but now each weight learns at a speed set by its own size (about $2|\beta_i|$ once it is well past $\alpha^2$): $\beta_1$, on the larger input, gets ahead and stays ahead, and the path bends onto the $\beta_1$ axis. The flow ends at $(1.00, 0.0005)$, 0.00056 from $(1, 0)$, the fit of least $|\beta_1| + |\beta_2|$, where the rose diamond touches the line: one weight in use. The dashed white curve, along which $\sum_i q(\beta_i)$ is as at the flow's end, is now nearly that diamond: all round it, its $|\beta_1| + |\beta_2|$ is within 5 % of the diamond's. The faint lines are the flow from $\alpha = 10^{-4}$, 0.001, 0.01, 0.1, 0.3, 1 and 3: their ends are 0.0001, 0.0006, 0.0056, 0.055, 0.16, 0.38 and 0.45 from $(1, 0)$. A small start costs time: fitted by $t = 8.70$, against 0.20.",
+        caption: r"The same equation from $\alpha = 0.001$. $\beta$ starts at 0 all the same, but now each weight learns at a speed set by its own size (about $2|\beta_i|$ once it is well past $\alpha^2$): $\beta_1$, on the larger input, gets ahead and stays ahead, and the path runs along the $\beta_1$ axis (never more than 0.0005 from it). The flow ends at $(1.00, 0.0005)$, 0.00056 from $(1, 0)$, the fit of least $|\beta_1| + |\beta_2|$, where the rose diamond touches the line: one weight in use. The dashed white curve, along which $\sum_i q(\beta_i)$ is as at the flow's end, is now nearly that diamond: all round it, its $|\beta_1| + |\beta_2|$ is within 5 % of the diamond's. The faint lines are the flow from $\alpha = 10^{-4}$, 0.001, 0.01, 0.1, 0.3, 1 and 3: their ends are 0.0001, 0.0006, 0.0056, 0.055, 0.16, 0.38 and 0.45 from $(1, 0)$. A small start costs time: fitted by $t = 8.70$, against 0.20.",
         set: by_hand(EQ[0], EQ[1], EQ[2], 1e-3, 0.05),
         lens: Lens::Weights,
     },
     Trial {
         button: "the start as a dial",
-        caption: r"Where the flow ends, against the size of the start (top chart): from the shortest fit on the right to the least sum on the left, sliding along the line of fits as $\alpha$ shrinks. Below $\alpha = 0.1$ its distance to $(1, 0)$ is in proportion to $\alpha$: 0.0551, 0.00558, 0.000559 and 0.0000559 at $\alpha = 0.1$, 0.01, 0.001 and $10^{-4}$. The price (bottom chart): over the same starts the time to fit grows by 2.30 for each tenfold smaller start, from 4.10 to 11.00, which is $\ln 10$: while it is small, $\beta_1$ grows about like $\alpha^2 e^{2|g_1| t}$, and $g_1 = -1$ at the start. Drag the line of this start (or the slider) to turn the dial.",
+        caption: r"Where the flow ends, against the size of the start (top chart): from the shortest fit on the right to the least sum on the left, sliding along the line of fits as $\alpha$ shrinks. For this equation, below $\alpha = 0.1$ its distance to $(1, 0)$ is in proportion to $\alpha$: 0.0551, 0.00558, 0.000559 and 0.0000559 at $\alpha = 0.1$, 0.01, 0.001 and $10^{-4}$. The price (bottom chart): over the same starts the time to fit grows by 2.30 for each tenfold smaller start, from 4.10 to 11.00, which is $\ln 10$: while it is small, $\beta_1$ grows about like $\alpha^2 e^{2|g_1| t}$, and $g_1 = -1$ at the start. Drag the line of this start (or the slider) to turn the dial.",
         set: by_hand(EQ[0], EQ[1], EQ[2], 0.1, 0.05),
         lens: Lens::Dial,
     },
@@ -973,31 +991,31 @@ const TRIALS: [Trial; 9] = [
     },
     Trial {
         button: "twelve weights: a small start",
-        caption: r"The same data from $\alpha = 0.001$. The weights wait near 0, then rise one at a time: $\beta_1$ is half-way to its end at $t = 3.2$, $\beta_{11}$ at $t = 8.9$, and the rest stay near 0. The flow ends with 2 of the 12 weights in use, 0.00038 from the truth: here the fit of least $\sum_i |\beta_i|$ is the truth itself, and the only one. Descent with $\eta = 0.1$ ends 0.0025 from the truth. It is fitted by $t = 9.6$, and the place is flatter: $S = 4.57$.",
+        caption: r"The same data from $\alpha = 0.001$. The weights wait near 0, then rise one at a time: $\beta_1$ is half-way to its end at $t = 3.2$, $\beta_{11}$ at $t = 8.9$, and the rest stay near 0. The flow ends with 2 of the 12 weights in use, 0.00038 from the truth: here the fit of least $\sum_i |\beta_i|$ is the truth itself, and the only one. Descent with $\eta = 0.1$ ends a little farther from the truth, 0.00048. It is fitted by $t = 9.6$, and the place is flatter: $S = 4.57$.",
         set: drawn(12, 5, 2, 26, 1e-3, 0.1),
         lens: Lens::Weights,
     },
     Trial {
         button: "the price of a small start",
-        caption: r"The time to fit against the start's size (bottom chart): each tenfold smaller start costs about the same time more, 2.81, 2.78 and 2.78 from $\alpha = 0.1$ down to $10^{-4}$ (from 3.99 to 12.37; from $\alpha = 3$ it takes 0.12): over that range it grows like $\ln(1/\alpha)$. What it buys (middle chart): the gap to the truth shrinks about fifteenfold for each tenfold smaller start, 0.081, 0.0056, 0.00038 and 0.000026 at $\alpha = 0.1$, 0.01, 0.001 and $10^{-4}$, like a power of $\alpha$ ($\alpha^{1.17}$ over that range). Descent with $\eta = 0.1$ (the dots) does not close it so far: 0.0019 from the truth at $\alpha = 10^{-4}$.",
+        caption: r"The time to fit against the start's size (bottom chart): each tenfold smaller start costs about the same time more, 2.81, 2.78 and 2.78 from $\alpha = 0.1$ down to $10^{-4}$ (from 3.99 to 12.37; from $\alpha = 3$ it takes 0.12): on this data it grows like $\ln(1/\alpha)$ over that range. What it buys on this data (middle chart; with seed 1 the gap closes far more slowly): the gap to the truth shrinks about fifteenfold for each tenfold smaller start, 0.081, 0.0056, 0.00038 and 0.000026 at $\alpha = 0.1$, 0.01, 0.001 and $10^{-4}$, like a power of $\alpha$ ($\alpha^{1.17}$ over that range). Descent's ends with $\eta = 0.1$ (the dots) are a little farther from the truth: 0.000036 at $\alpha = 10^{-4}$, against the flow's 0.000026.",
         set: drawn(12, 5, 2, 26, 1e-3, 0.1),
         lens: Lens::Dial,
     },
     Trial {
         button: "a truth with every weight in use",
-        caption: r"A truth with all 12 weights in use. The small start still ends with few weights in use (5, within 0.053 of the least sum), and that is now the worse guess: 3.60 from the truth, against 1.65 for the shortest fit, which the flow from $\alpha = 3$ ends 0.028 from (1.66 from the truth). On the middle chart the flow's end comes nearer the truth the larger the start, all the way. Nothing makes a small start better: it prefers fits with few weights in use, which helps when the truth is one.",
+        caption: r"A truth with all 12 weights in use. The small start still ends with few weights in use (5, within 0.053 of the least sum), and that is now the worse guess: 3.60 from the truth, against 1.65 for the shortest fit, which the flow from $\alpha = 3$ ends 0.028 from (1.66 from the truth). On the middle chart the flow's end comes nearer the truth the larger the start, all the way. A small start is not better in itself: it prefers fits with few weights in use, which can help when the truth is one (the next experiment shows it need not).",
         set: drawn(12, 5, 12, 7, 1e-3, 0.1),
         lens: Lens::Dial,
     },
     Trial {
         button: "too few data for the truth",
-        caption: r"Three data points for a truth with 2 weights in use: too few. The fit of least $\sum_i |\beta_i|$ is then not the truth: it uses 3 other weights, with a sum of 0.756 against the truth's 2.19, and is 1.65 from it. The small start finds it all the same (the flow ends 0.0057 from it), farther from the truth than the shortest fit is (1.47). The weights switch on one at a time: $\beta_8$ is half-way to its end at $t = 4.2$, and the loss then waits at about 1 % of the start's (1.18 %, 1.15 % and 1.11 % at $t = 10$, 20 and 30) until $\beta_3$ comes (half-way at $t = 54$), and $\beta_2$ last (at 100).",
+        caption: r"Three data points for a truth with 2 weights in use: too few. The fit of least $\sum_i |\beta_i|$ is here not the truth: it uses 3 other weights, with a sum of 0.756 against the truth's 2.19, and is 1.65 from it. The small start finds it all the same (the flow ends 0.0057 from it), farther from the truth than the shortest fit is (1.47). The weights switch on one at a time: $\beta_8$ is half-way to its end at $t = 4.2$, and the loss then waits at about 1 % of the start's (1.18 %, 1.15 % and 1.11 % at $t = 10$, 20 and 30) until $\beta_3$ comes (half-way at $t = 54$), and $\beta_2$ last (at 100).",
         set: drawn(12, 3, 2, 6, 1e-3, 0.1),
         lens: Lens::Weights,
     },
     Trial {
         button: "a longer step",
-        caption: r"Descent with $\eta = 0.4$ from $\alpha = 0.001$: where the flow ends $S = 4.57$, under $2/\eta = 5$, so descent can rest near there. Each step multiplies each input's $w_{1i}^2 - w_{2i}^2$ by $1 - \eta^2 g_i^2$, the most where the gradient is large: for $\beta_1$, learned first, it ends under $10^{-4}$ of $\alpha^2$, for $\beta_{11}$ at 0.049 of it. Descent's end is near the flow's but not at it: 0.0037 from the truth against the flow's 0.00038, $\sum_i |\beta_i| = 1.8845$ against 1.8830. In these runs a longer step makes the answer a little less sparse, not more: with $\eta = 0.01$, 0.1, 0.2, 0.3 and 0.4 descent ends 0.0022, 0.0025, 0.0028, 0.0032 and 0.0037 from the truth. With $\eta = 0.5$, $2/\eta = 4$ is under 4.57 and descent cannot rest there: in that run it is still moving at $t = 400$, 0.64 from the truth with 6 weights in use.",
+        caption: r"Descent with $\eta = 0.4$ from $\alpha = 0.001$: where the flow ends $S = 4.57$, under $2/\eta = 5$, so descent can rest near there. Each step multiplies each input's $w_{1i}^2 - w_{2i}^2$ by $1 - \eta^2 g_i^2$, the most where the gradient is large: for $\beta_1$, learned first, it ends under $10^{-4}$ of $\alpha^2$, for $\beta_{11}$ at 0.049 of it. Descent's end is near the flow's but not at it: 0.00089 from the truth against the flow's 0.00038, $\sum_i |\beta_i| = 1.8835$ against 1.8830. On this data a longer step leaves descent's end a little farther from the truth, not nearer: with $\eta = 0.01$, 0.1, 0.2, 0.3 and 0.4 it ends 0.00039, 0.00048, 0.00060, 0.00074 and 0.00089 from it, each with 2 weights in use. When the charts' time runs out, at $t = 16.1$, both runs are still creeping on: descent, after its 40 steps, is 0.0037 from the truth, the flow 0.0021. With $\eta = 0.5$, $2/\eta = 4$ is under 4.57 and descent cannot rest there: in that run it is still moving at $t = 400$, 0.64 from the truth with 6 weights in use.",
         set: drawn(12, 5, 2, 26, 1e-3, 0.4),
         lens: Lens::Kept,
     },
@@ -1759,7 +1777,7 @@ impl Scene for ProdDiag {
             return None;
         }
         let s = &self.set;
-        let mut out = format!("d={}&n={}&k={}&seed={}&noise={}&a={}&eta={}&lens={}", s.d, s.n, s.k, s.seed, s.noise, s.alpha, s.eta, self.lens.tag());
+        let mut out = format!("d={}&n={}&m={}&seed={}&noise={}&a={}&eta={}&lens={}", s.d, s.n, s.m, s.seed, s.noise, s.alpha, s.eta, self.lens.tag());
         if let Some([x1, x2, y]) = s.hand {
             out.push_str(&format!("&eq={x1},{x2},{y}"));
         }
@@ -1781,7 +1799,8 @@ impl Scene for ProdDiag {
             match key {
                 "d" => s.d = count.unwrap_or(s.d),
                 "n" => s.n = count.unwrap_or(s.n),
-                "k" => s.k = count.unwrap_or(s.k),
+                // (`k` in links made before the count was called m)
+                "m" | "k" => s.m = count.unwrap_or(s.m),
                 "seed" => s.seed = value.parse::<u64>().unwrap_or(s.seed),
                 "noise" => s.noise = number.unwrap_or(s.noise),
                 "a" => s.alpha = number.unwrap_or(s.alpha),
@@ -1986,18 +2005,19 @@ impl ProdDiag {
 
     /// How descent ends, in a few words.
     fn ending_words(run: &Run) -> String {
-        match run.ending {
-            Ending::Thrown(k) => format!("descent is thrown off after {} steps", num_count(k)),
-            Ending::Hops => "descent ends hopping between two places".to_string(),
-            Ending::Moving => format!(r"descent is still moving at $t = {}$", short(run.horizon, 2)),
-            Ending::Fits => {
-                let b = run.desc_end().beta();
+        match (run.ending, run.desc_lim.as_ref()) {
+            (Ending::Thrown(k), _) => format!("descent is thrown off after {} steps", num_count(k)),
+            (Ending::Hops, _) => "descent ends hopping between two places".to_string(),
+            (Ending::Moving, _) => format!(r"descent is still moving at $t = {}$", short(run.horizon, 2)),
+            (Ending::Fits, Some(w)) => {
+                let b = w.beta();
                 if run.set.plane() {
-                    format!(r"descent ends at ${}$", Self::point(&b))
+                    format!(r"descent approaches ${}$", Self::point(&b))
                 } else {
-                    format!(r"descent ends with {} of {} weights in use, $\sum_i |\beta_i| = {}$", in_use(&b, IN_USE), run.data.d(), num(size_sum(&b), 2))
+                    format!(r"descent approaches {} of {} in use, $\sum_i |\beta_i| = {}$", in_use(&b, IN_USE), run.data.d(), num(size_sum(&b), 2))
                 }
             }
+            (Ending::Fits, None) => format!(r"descent at $t = {}$: no end found", short(run.horizon, 2)),
         }
     }
 
@@ -2351,16 +2371,19 @@ impl ProdDiag {
         let plane = run.set.plane();
         let d = data.d();
         let truth = data.truth.as_ref();
-        let far = |b: &[f64]| {
+        let far_to = |b: &[f64], figures: usize| {
             truth.map_or(String::new(), |t| {
                 let d = distance(b, t);
                 if d <= 1e-9 * (1.0 + length(t)) {
                     ", the truth itself".to_string()
                 } else {
-                    format!(r", ${}$ from the truth", n3(d))
+                    format!(r", ${}$ from the truth", num_sig(d, figures))
                 }
             })
         };
+        let far = |b: &[f64]| far_to(b, 3);
+        // (descent's end is worked out to about 10⁻⁷: two figures)
+        let far_desc = |b: &[f64]| far_to(b, DESC_FIGURES);
         let what = |b: &[f64]| {
             if plane {
                 format!(r"${}$, {} in use", Self::point(b), in_use(b, IN_USE))
@@ -2374,11 +2397,12 @@ impl ProdDiag {
                 lines.push((format!("the flow approaches {}{}", what(e), far(e)), FLOW));
             }
             let b = run.desc_end().beta();
-            let ends = match run.ending {
-                Ending::Fits => format!("descent ends at {}{}", what(&b), far(&b)),
-                Ending::Moving => format!(r"descent, still moving at $t = {}$: {}{}", short(run.horizon, 1), what(&b), far(&b)),
-                Ending::Hops => "descent ends hopping between two places".to_string(),
-                Ending::Thrown(k) => format!("descent is thrown off after {} steps", num_count(k)),
+            let ends = match (run.ending, run.desc_lim.as_ref()) {
+                (Ending::Fits, Some(w)) => format!("descent approaches {}{}", what(&w.beta()), far_desc(&w.beta())),
+                (Ending::Fits, None) => format!(r"descent at $t = {}$ (no end found): {}{}", short(run.horizon, 1), what(&b), far(&b)),
+                (Ending::Moving, _) => format!(r"descent, still moving at $t = {}$: {}{}", short(run.horizon, 1), what(&b), far(&b)),
+                (Ending::Hops, _) => "descent ends hopping between two places".to_string(),
+                (Ending::Thrown(k), _) => format!("descent is thrown off after {} steps", num_count(k)),
             };
             lines.push((ends, DESCENT));
         } else {
@@ -2797,7 +2821,7 @@ impl ProdDiag {
 /// The controls, with what each does (hover text, and the notes at the foot).
 const C_D: Control = (r"inputs $d$", r"how many inputs each data point has, and so how many weights $\beta_i$: from 2 (the plane can be drawn whole) to 24");
 const C_N: Control = (r"data points $n$", r"how many data points, from 1 to $d$: with fewer data than weights a whole flat of $\beta$ fits them exactly");
-const C_K: Control = (r"weights in use in the truth $k$", r"how many of the truth's $d$ weights are not 0 (each between 0.5 and 1.5 in size, of either sign)");
+const C_M: Control = (r"weights in use in the truth $m$", r"how many of the truth's $d$ weights are not 0 (each between 0.5 and 1.5 in size, of either sign)");
 const C_NOISE: Control = (r"noise on $y$", r"the spread of an error added to each $y$: the fits then fit the error too");
 const C_SEED: Control = ("seed", "which draw of the data: the inputs, the truth and the noise; \"new data\" takes the next");
 const C_HAND: Control = ("the equation by hand", r"with one data point and two weights: set the equation $x_1 \beta_1 + x_2 \beta_2 = y$ yourself, or drag the blue dot in the plane (the line of fits passes through it at right angles to its direction from 0, keeping $|x|$)");
@@ -2819,7 +2843,7 @@ impl ProdDiag {
         // reading matter is at the foot: this is a bench to explore with.)
         ui::note(
             ui,
-            r"Each weight is a product of two numbers, $\beta_i = w_{1i} w_{2i}$, and there are more weights than data, so that many $\beta$ fit the data exactly. Gradient flow fits them from every start, and so does descent with a short enough step; how large the start is decides which fit they find: the shortest from a large start, one with few weights in use from a small one.",
+            r"Each weight is a product of two numbers, $\beta_i = w_{1i} w_{2i}$, and there are more weights than data, so that many $\beta$ fit the data exactly. Gradient flow fits them from every start, and so does descent with a short enough step; how large the start is decides which fit they find: nearly the shortest from a large start, and from a small one a fit with fewer weights in use, nearer the one of least $\sum_i |\beta_i|$.",
         );
         ui::section(ui, "The data");
         let mut s = self.set;
@@ -2831,9 +2855,9 @@ impl ProdDiag {
         if hovered(ui, C_N, |ui| ui::slider_int(ui, C_N.0, &mut n, 1..=s.d.max(1))) {
             s.n = n;
         }
-        let mut k = s.k;
-        if hovered(ui, C_K, |ui| ui::slider_int(ui, C_K.0, &mut k, 0..=s.d)) {
-            s.k = k;
+        let mut m = s.m;
+        if hovered(ui, C_M, |ui| ui::slider_int(ui, C_M.0, &mut m, 0..=s.d)) {
+            s.m = m;
         }
         let mut noise = s.noise as f32;
         if hovered(ui, C_NOISE, |ui| ui::slider(ui, C_NOISE.0, &mut noise, 0.0..=NOISE_MOST as f32)) {
@@ -2931,12 +2955,12 @@ impl ProdDiag {
         ui::section(ui, "What this is");
         ui::note(
             ui,
-            r"$n$ data points with $d$ inputs each: $X$ is $n \times d$ (row $k$ the $k$-th input) and $y$ has $n$ entries. Every input $x_i$ goes through two weights in a row, $w_{2i}$ first and then $w_{1i}$ (many texts number the layers the other way), so the model is",
+            r"$n$ data points with $d$ inputs each: $X$ is $n \times d$ (row $j$ the $j$-th data point) and $y$ has $n$ entries. Every input $x_i$ goes through two weights in a row, $w_{2i}$ first and then $w_{1i}$ (many texts number the layers the other way), so the model is",
         );
-        ui::equation(ui, r"y = \sum_i w_{1i} w_{2i}\, x_i = \sum_i \beta_i x_i, \qquad L = \tfrac12 \operatorname{mean}_k (x_k \cdot \beta - y_k)^2");
+        ui::equation(ui, r"y = \sum_i w_{1i} w_{2i}\, x_i = \sum_i \beta_i x_i, \qquad L = \tfrac{1}{2n}|X\beta - y|^2");
         ui::note(
             ui,
-            r"With fewer data than inputs ($n < d$) every $\beta$ on a whole flat fits exactly: the floor, here the exact fits. Two of them are named: the shortest (nearest 0) and the one of least $\sum_i |\beta_i|$, which usually has only a few weights in use. Every run starts at $w_{1i} = \alpha$, $w_{2i} = 0$: $\beta = 0$ whatever $\alpha$ is, and $\alpha$ alone is the size of the start. Gradient descent takes steps $w \to w - \eta \nabla L$; gradient flow is the path those steps trace as $\eta$ shrinks to nothing; step $k$ of descent is at time $t = k\eta$.",
+            r"With fewer data than inputs ($n < d$) every $\beta$ on a whole flat fits exactly: the floor, here the exact fits. Two of them are named: the shortest (nearest 0) and the one of least $\sum_i |\beta_i|$, which uses at most $n$ weights when it is the only one. Every run starts at $w_{1i} = \alpha$, $w_{2i} = 0$: $\beta = 0$ whatever $\alpha$ is, and $\alpha$ alone is the size of the start. Gradient descent takes steps $w \to w - \eta \nabla L$; gradient flow is the path those steps trace as $\eta$ shrinks to nothing; step $k$ of descent is at time $t = k\eta$.",
         );
         ui::note(
             ui,
@@ -2945,11 +2969,11 @@ impl ProdDiag {
         ui::equation(ui, r"\dot\beta_i = -\sqrt{\alpha^4 + 4\beta_i^2}\; g_i");
         ui::note(
             ui,
-            r"A weight learns at a speed set by its own size: about $\alpha^2$ while it is small, about $2|\beta_i|$ once it is large. From a large start every speed is about $\alpha^2$: plain regression on a faster clock, which ends at the shortest fit. From a small one the weights that are already larger grow fastest, and few of them end up in use. Exactly, the flow ends at $\beta_i = \tfrac{\alpha^2}{2}\sinh(2(X^\top\nu)_i)$ for the $\nu$ that makes $X\beta = y$: the exact fit of least $\sum_i q(\beta_i)$, with $q'(b) = \tfrac12 \operatorname{arcsinh}(2b/\alpha^2)$: about $b^2/(2\alpha^2)$ where $|b|$ is much smaller than $\alpha^2$, and about $|b| \ln(1/\alpha)$ as the start shrinks to nothing. Descent multiplies each $w_{1i}^2 - w_{2i}^2$ by $1 - \eta^2 g_i^2$ at every step, the most where the gradient is largest: its answer is in general not the flow's.",
+            r"A weight learns at a speed set by its own size: about $\alpha^2$ while it is small, about $2|\beta_i|$ once it is large. From a large start every speed is about $\alpha^2$: plain regression on a faster clock, which ends at the shortest fit. From a small one the weights that are already larger grow fastest, and fewer of them end up in use. Exactly, the flow ends at $\beta_i = \tfrac{\alpha^2}{2}\sinh(2(X^\top\nu)_i)$ for the $\nu$ that makes $X\beta = y$: the exact fit of least $\sum_i q(\beta_i)$, with $q'(b) = \tfrac12 \operatorname{arcsinh}(2b/\alpha^2)$: about $b^2/(2\alpha^2)$ where $|b|$ is much smaller than $\alpha^2$, and about $|b| \ln(1/\alpha)$ as the start shrinks to nothing. Descent multiplies each $w_{1i}^2 - w_{2i}^2$ by $1 - \eta^2 g_i^2$ at every step, the most where the gradient is largest: its answer is in general not the flow's.",
         );
 
         ui::section(ui, "The controls");
-        bench::about(ui, &[C_D, C_N, C_K, C_NOISE, C_SEED, C_HAND, C_ALPHA, C_ETA, C_FILM]);
+        bench::about(ui, &[C_D, C_N, C_M, C_NOISE, C_SEED, C_HAND, C_ALPHA, C_ETA, C_FILM]);
         bench::about(ui, &controls);
         ui::term(ui, "On the picture:", "every kind of thing drawn has a switch of its own, and the circle and diamond and the other starts' paths a slider beside theirs that makes them fainter. \"a bare picture\" leaves the two runs' paths and their points; \"everything\" brings the rest back.");
         ui::term(ui, "The page's address:", "it holds every setting, the lens and what is switched on, a moment after any changes: copy it to come back to this very picture.");
@@ -2977,8 +3001,9 @@ impl ProdDiag {
         ui::term(ui, "The size of the start:", r"$\alpha$: every $w_{1i}$ starts at $\alpha$, every $w_{2i}$ at 0.");
         ui::term(ui, "The truth:", r"the $\beta^*$ the data were made from, $y = X\beta^* + \text{noise}$; an equation set by hand has none.");
         ui::term(ui, "Fitted:", "the loss down to 1 % of the start's: the time this takes is the price of a start.");
-        ui::term(ui, "Sharpness $S$:", r"the largest second derivative of the loss in the $2d$ weights. At an exact fit it is the largest eigenvalue of $\tfrac1n X \operatorname{diag}(w_{1i}^2 + w_{2i}^2) X^\top$: a large start ends in a sharp place.");
+        ui::term(ui, "Sharpness $S$:", r"the largest second derivative of the loss in the $2d$ weights. At an exact fit it is the largest eigenvalue of $\tfrac1n X \operatorname{diag}(w_{1i}^2 + w_{2i}^2) X^\top$: the flow from a large start ends in a sharp place.");
         ui::term(ui, "Gradient flow:", "descent with steps of length 0, followed here by Dormand and Prince's method with a step chosen for an error under about a ten-billionth; where it ends is found exactly by Newton's method. It comes ever closer to its end without arriving.");
+        ui::term(ui, "Descent's end:", r"where descent goes on to once its loss is under a millionth of the start's. Each step changes $\tfrac12 \operatorname{arcsinh}(2\beta_i / (w_{1i}^2 - w_{2i}^2))$ by $-\operatorname{artanh}(\eta g_i)$, nearly $-\eta g_i$ once the gradient is small, which is always $X^\top$ times something, as for the flow; and it changes $w_{1i}^2 - w_{2i}^2$ by a share of only $\eta^2 g_i^2$. So the end is found as the flow's is, from where descent is by then, with each $w_{1i}^2 - w_{2i}^2$ as it is there. In the experiments' runs descent, run on, comes within $10^{-7}$ of it; its distances are given to two figures.");
 
         ui::see_also(
             ui,
@@ -2996,16 +3021,17 @@ impl ProdDiag {
         let run = &self.run;
         let data = &run.data;
         let truth = data.truth.as_ref();
-        let far = |b: &[f64]| {
+        let far_to = |b: &[f64], figures: usize| {
             truth.map_or("no truth".to_string(), |t| {
                 let d = distance(b, t);
                 if d <= 1e-9 * (1.0 + length(t)) {
                     "0: the truth itself".to_string()
                 } else {
-                    format!("${}$", n3(d))
+                    format!("${}$", num_sig(d, figures))
                 }
             })
         };
+        let far = |b: &[f64]| far_to(b, 3);
         ui::readout(ui, "the start's loss", format!("${}$", n3(data.start_loss)));
         if let Some(b) = data.shortest.as_ref() {
             ui::readout_colored(ui, "the shortest fit: in use", format!("{} of {}", in_use(b, IN_USE), data.d()), SHORTEST);
@@ -3041,22 +3067,29 @@ impl ProdDiag {
             }
         }
         ui::readout_colored(ui, "the flow fits (1 %) at", run.flow_fitted.map_or("not by the end".to_string(), |t| format!("$t = {}$", num(t, 2))), FLOW);
-        let end = run.desc_end();
-        let b = end.beta();
+        ui::readout(ui, "the charts' time runs to", format!("$t = {}$", n3(run.horizon)));
         let how = match run.ending {
             Ending::Fits => "fits".to_string(),
             Ending::Moving => "still moving".to_string(),
             Ending::Hops => "hops".to_string(),
             Ending::Thrown(k) => format!("thrown off at step {}", num_count(k)),
         };
-        ui::readout_colored(ui, "descent at the end", how, DESCENT);
+        ui::readout_colored(ui, "descent at that time", how, DESCENT);
+        // (where descent ends, worked out as the flow's end is; with no end, where it is
+        // at the end of the charts' time)
+        // (the end keeps each w₁ᵢ² − w₂ᵢ² as descent has it by then)
+        let (end, kept, label, figures) = match run.desc_lim.as_ref() {
+            Some(w) => (w.clone(), run.w.kept(), "descent's end: in use", DESC_FIGURES),
+            None => (run.desc_end(), run.desc_end().kept(), "descent then: in use", 3),
+        };
+        let b = end.beta();
         if !matches!(run.ending, Ending::Thrown(_)) {
-            ui::readout_colored(ui, "in use", format!("{} of {}", in_use(&b, IN_USE), data.d()), DESCENT);
+            ui::readout_colored(ui, label, format!("{} of {}", in_use(&b, IN_USE), data.d()), DESCENT);
             ui::readout_colored(ui, r"its $\sum_i |\beta_i|$", format!("${}$", n3(size_sum(&b))), DESCENT);
-            ui::readout_colored(ui, "to the truth", far(&b), DESCENT);
+            ui::readout_colored(ui, "to the truth", far_to(&b, figures), DESCENT);
             ui::readout_colored(ui, "$S$ there", format!("${}$", n3(run.desc_end_sharpness())), DESCENT);
             let a2 = run.set.alpha * run.set.alpha;
-            let least = end.kept().iter().fold(f64::INFINITY, |m, k| m.min(*k / a2));
+            let least = kept.iter().fold(f64::INFINITY, |m, k| m.min(*k / a2));
             ui::readout_colored(ui, r"least $(w_{1i}^2 - w_{2i}^2)/\alpha^2$", format!("${}$", n3(least)), KEPT);
         }
         ui::readout_colored(ui, "descent fits (1 %) at", run.desc_fitted.map_or("not by the end".to_string(), |k| format!(r"step {} ($t = {}$)", num_count(k), num(k as f64 * run.set.eta, 2))), DESCENT);
@@ -3125,6 +3158,11 @@ mod tests {
         r.data.truth.clone().unwrap_or_default()
     }
 
+    /// Where descent ends in a worked-out run (NaN where it has no end).
+    fn desc_end_of(r: &Run) -> Vec<f64> {
+        r.desc_lim.as_ref().map_or_else(|| vec![f64::NAN; r.data.d()], |w| w.beta())
+    }
+
     fn least_of(r: &Run) -> Vec<f64> {
         r.data.least.as_ref().map(|l| l.beta.clone()).unwrap_or_default()
     }
@@ -3156,11 +3194,14 @@ mod tests {
         let off = r.flow.iter().map(|b| (b[0] * short[1] - b[1] * short[0]).abs() / len).fold(0.0f64, f64::max);
         assert!(shows(off, "0.0014") && shows(distance(&end, &short), "0.0014") && in_use(&end, IN_USE) == 2);
         assert!(shows(r.flow_fitted.unwrap_or(0.0), "0.20") && shows(r.flow_end_sharpness().unwrap_or(0.0), "11.4"));
-        assert!(shows(distance(&r.desc_end().beta(), &end), "0.0007"));
+        // (descent's end, and the flow's: two ends)
+        assert!(r.ending == Ending::Fits && shows(distance(&desc_end_of(r), &end), "0.0007"));
         // every weight's speed √(α⁴ + 4β²) stays within 1 % of α² = 9 along the way
         let fastest = r.flow.iter().flatten().map(|b| (81.0 + 4.0 * b * b).sqrt() / 9.0).fold(0.0f64, f64::max);
         assert!(fastest < 1.02, "{fastest}");
-        written(0, &["0.0014", "$t = 0.20$", "0.0007", "$S = 11.4$", "$(0.8, 0.4)$"]);
+        // fitted at 0.20 (the crossing rounds to it; it is past 0.20)
+        assert!(r.flow_fitted.unwrap_or(0.0) > 0.2);
+        written(0, &["0.0014", "at $t = 0.20$", "0.0007", "$S = 11.4$", "$(0.8, 0.4)$"]);
     }
 
     #[test]
@@ -3172,6 +3213,10 @@ mod tests {
         assert!(shows(end[0], "1.00") && shows(end[1], "0.0005") && shows(distance(&end, &least), "0.00056") && in_use(&end, IN_USE) == 1);
         // β₁ ahead all the way
         assert!(r.flow.iter().skip(1).all(|b| b[0] > b[1] && b[1] > 0.0));
+        // along the β₁ axis, never more than 0.0005 from it: β₂ only grows (the residual
+        // keeps its sign, and x₂ > 0), so it is never more than where it ends, under 0.0005
+        assert!(r.flow.windows(2).all(|w| w[1][1] >= w[0][1]) && end[1] < 0.0005);
+        assert!(r.flow.iter().all(|b| b[1] <= end[1]));
         // the faint lines: the ends of the flows from the ladder of starts
         let want = ["0.0001", "0.0006", "0.0056", "0.055", "0.16", "0.38", "0.45"];
         for (a, w) in LADDER.iter().zip(want) {
@@ -3185,14 +3230,15 @@ mod tests {
             let last = s.ladder.paths[i].last().copied().unwrap_or([f64::NAN; 2]);
             assert!(distance(&last, &e) < 1e-3, "{a}");
         }
-        assert!(shows(r.flow_fitted.unwrap_or(0.0), "8.70"));
+        // fitted by 8.70: no later
+        assert!(shows(r.flow_fitted.unwrap_or(0.0), "8.70") && r.flow_fitted.unwrap_or(9.0) <= 8.70);
         // the curve of Σq through the end is nearly the diamond: within 3 % of the least sum's
         // |β₁| + |β₂| all the way round
         let a2 = 1e-6;
         let level = diagnet::potential(end[0], a2) + diagnet::potential(end[1], a2);
         let most = level_curve(a2, level, 240).iter().map(|b| (size_sum(b) / size_sum(&least) - 1.0).abs()).fold(0.0f64, f64::max);
         assert!(most < 0.05, "{most}");
-        written(1, &["$(1.00, 0.0005)$", "within 5 %", "0.00056", "0.0001, 0.0006, 0.0056, 0.055, 0.16, 0.38 and 0.45", "$t = 8.70$", "0.20"]);
+        written(1, &["runs along the $\\beta_1$ axis (never more than 0.0005 from it)", "$(1.00, 0.0005)$", "within 5 %", "0.00056", "0.0001, 0.0006, 0.0056, 0.055, 0.16, 0.38 and 0.45", "$t = 8.70$", "0.20"]);
     }
 
     #[test]
@@ -3222,7 +3268,7 @@ mod tests {
             assert!(shows(step, "2.30") && (step - 10f64.ln() / g[0].abs()).abs() < 0.01, "{step}");
         }
         assert!(shows(time(0.1), "4.10") && shows(time(1e-4), "11.00"));
-        written(2, &["0.0551, 0.00558, 0.000559 and 0.0000559", "2.30", "4.10 to 11.00", "$g_1 = -1$"]);
+        written(2, &["For this equation, below", "0.0551, 0.00558, 0.000559 and 0.0000559", "2.30", "4.10 to 11.00", "$g_1 = -1$"]);
     }
 
     #[test]
@@ -3234,7 +3280,8 @@ mod tests {
         let end = r.flow_end.clone().unwrap_or_default();
         assert!(shows(distance(&end, &short), "0.0030") && in_use(&end, IN_USE) == 9);
         assert!(shows(distance(&end, &truth), "0.674") && shows(distance(&short, &truth), "0.676"));
-        assert!(shows(r.flow_fitted.unwrap_or(0.0), "0.12") && shows(r.flow_end_sharpness().unwrap_or(0.0), "37.4"));
+        // (fitted by 0.12: no later)
+        assert!(shows(r.flow_fitted.unwrap_or(0.0), "0.12") && r.flow_fitted.unwrap_or(1.0) <= 0.12 && shows(r.flow_end_sharpness().unwrap_or(0.0), "37.4"));
         written(3, &["0.0030", "9 of the 12", "0.674", "0.676", "$t = 0.12$", "$S = 37.4$"]);
     }
 
@@ -3249,9 +3296,10 @@ mod tests {
         assert!(in_use(&end, IN_USE) == 2 && end[0].abs() > 1.0 && end[10].abs() > 0.5);
         assert!(r.flow.iter().all(|b| (0..12).filter(|i| *i != 0 && *i != 10).all(|i| b[i].abs() < 0.05)));
         assert!(shows(distance(&end, &truth), "0.00038") && distance(&least, &truth) < 1e-9 && r.data.least.as_ref().is_some_and(|l| l.unique == Some(true)));
-        assert!(shows(distance(&r.desc_end().beta(), &truth), "0.0025") && r.ending == Ending::Fits);
-        assert!(shows(r.flow_fitted.unwrap_or(0.0), "9.6") && shows(r.flow_end_sharpness().unwrap_or(0.0), "4.57"));
-        written(4, &["$t = 3.2$", "$t = 8.9$", "2 of the 12", "0.00038", "0.0025", "$t = 9.6$", "$S = 4.57$"]);
+        // descent's end (held against a long run in `descent_ends_where_long_runs_of_descent_get`)
+        assert!(r.ending == Ending::Fits && shows(distance(&desc_end_of(r), &truth), "0.00048"));
+        assert!(shows(r.flow_fitted.unwrap_or(0.0), "9.6") && r.flow_fitted.unwrap_or(10.0) <= 9.6 && shows(r.flow_end_sharpness().unwrap_or(0.0), "4.57"));
+        written(4, &["$t = 3.2$", "$t = 8.9$", "2 of the 12", "0.00038", "a little farther from the truth, 0.00048", "$t = 9.6$", "$S = 4.57$"]);
     }
 
     #[test]
@@ -3270,9 +3318,18 @@ mod tests {
         // about fifteenfold each time (14 to 16), and the power over the three decades
         assert!(gaps.windows(2).all(|w| w[0] / w[1] > 14.0 && w[0] / w[1] < 16.0));
         assert!(shows((gaps[0] / gaps[3]).log10() / 3.0, "1.17"));
-        let desc = s.dial.desc[on_dial(1e-4)].0.clone().unwrap_or_default();
-        assert!(shows(distance(&desc, &truth), "0.0019"));
-        written(5, &["2.81, 2.78 and 2.78", "3.99 to 12.37", "0.12", "0.081, 0.0056, 0.00038 and 0.000026", "1.17", "0.0019"]);
+        // descent's ends, the dots: a little farther from the truth than the flow's, every
+        // one from α = 10⁻⁴ to 0.1 (held against a long run in
+        // `descent_ends_where_long_runs_of_descent_get`)
+        let desc = |a: f64| distance(&s.dial.desc[on_dial(a)].0.clone().unwrap_or_default(), &truth);
+        assert!(shows(desc(1e-4), "0.000036"), "{}", desc(1e-4));
+        assert!((0..=30).all(|j| s.dial.desc[j].0.is_some() && desc(dial_alpha(j)) > gap(dial_alpha(j))));
+        // with seed 1 (the same sizes) the gap closes far more slowly: less than fivefold
+        // over the three tenfold steps, against more than three thousandfold here
+        let (p, t1) = diagnet::draw(12, 5, 2, 1, 0.0);
+        let gap1 = |a: f64| distance(&p.flow_end(&[a * a; 12], &[0.0; 12]).unwrap_or_default(), &t1);
+        assert!(gap1(0.1) / gap1(1e-4) < 5.0 && gaps[0] / gaps[3] > 3000.0, "{} {}", gap1(0.1), gap1(1e-4));
+        written(5, &["on this data it grows like", "What it buys on this data (middle chart; with seed 1 the gap closes far more slowly)", "2.81, 2.78 and 2.78", "3.99 to 12.37", "0.12", "0.081, 0.0056, 0.00038 and 0.000026", "1.17", "0.000036", "0.000026"]);
     }
 
     #[test]
@@ -3292,7 +3349,9 @@ mod tests {
             let (a, b) = (s.dial.ends[j - 1].clone().unwrap_or_default(), s.dial.ends[j].clone().unwrap_or_default());
             assert!(distance(&b, &truth) < distance(&a, &truth), "{j}");
         }
-        written(6, &["(5, within 0.053", "3.60", "1.65", "0.028", "1.66"]);
+        // (the next experiment: a truth with 2 weights in use, and the small start farther
+        // from it than the shortest fit is; `too_few_data_do_what_the_caption_says`)
+        written(6, &["(5, within 0.053", "3.60", "1.65", "0.028", "1.66", "A small start is not better in itself", "which can help when the truth is one (the next experiment shows it need not)"]);
     }
 
     #[test]
@@ -3305,11 +3364,14 @@ mod tests {
         assert!(shows(size_sum(&least), "0.756") && shows(size_sum(&truth), "2.19") && shows(distance(&least, &truth), "1.65"));
         let end = r.flow_end.clone().unwrap_or_default();
         assert!(shows(distance(&end, &least), "0.0057") && shows(distance(&short, &truth), "1.47"));
+        // (a truth with few weights in use, and the small start's end farther from it than
+        // the shortest fit: what the experiment before says this one shows)
+        assert!(truth.iter().filter(|b| **b != 0.0).count() == 2 && distance(&end, &truth) > distance(&short, &truth));
         // one at a time, and the wait at about 1 %
         assert!(shows(half_way(r, 7).unwrap_or(0.0), "4.2") && shows(half_way(r, 2).unwrap_or(0.0), "54") && shows(half_way(r, 1).unwrap_or(0.0), "100"));
         let share = |t: f64| 100.0 * r.data.p.loss(&r.flow_at(t)) / r.data.start_loss;
         assert!(shows(share(10.0), "1.18") && shows(share(20.0), "1.15") && shows(share(30.0), "1.11"));
-        written(7, &["0.756", "2.19", "1.65", "0.0057", "1.47", "$t = 4.2$", "1.18 %, 1.15 % and 1.11 %", "$t = 54$", "(at 100)"]);
+        written(7, &["is here not the truth", "0.756", "2.19", "1.65", "0.0057", "1.47", "$t = 4.2$", "1.18 %, 1.15 % and 1.11 %", "$t = 54$", "(at 100)"]);
     }
 
     #[test]
@@ -3319,21 +3381,125 @@ mod tests {
         let truth = truth_of(r);
         let (fs, limit) = (r.flow_end_sharpness().unwrap_or(0.0), 2.0 / r.set.eta);
         assert!(shows(fs, "4.57") && limit == 5.0);
-        let w = r.desc_end();
-        let kept: Vec<f64> = w.kept().iter().map(|k| k / (r.set.alpha * r.set.alpha)).collect();
+        // what each input keeps where descent ends (the same as at the end of the charts'
+        // time: the end keeps it; a long run holds it in
+        // `descent_ends_where_long_runs_of_descent_get`)
+        let w = r.desc_lim.clone().expect("an end");
+        let kept: Vec<f64> = r.w.kept().iter().map(|k| k / (r.set.alpha * r.set.alpha)).collect();
         assert!(kept[0] < 1e-4 && shows(kept[10], "0.049"), "{kept:?}");
+        assert!(w.kept().iter().zip(r.w.kept()).all(|(a, b)| (a - b).abs() < 1e-12));
+        // descent's end and the flow's: near, not the same
         let (b, end) = (w.beta(), r.flow_end.clone().unwrap_or_default());
-        assert!(r.ending == Ending::Fits && shows(distance(&b, &truth), "0.0037") && shows(distance(&end, &truth), "0.00038"));
-        assert!(shows(size_sum(&b), "1.8845") && shows(size_sum(&end), "1.8830"));
-        let want = ["0.0022", "0.0025", "0.0028", "0.0032", "0.0037"];
+        assert!(r.ending == Ending::Fits && shows(distance(&b, &truth), "0.00089") && shows(distance(&end, &truth), "0.00038"));
+        assert!(shows(size_sum(&b), "1.8835") && shows(size_sum(&end), "1.8830"));
+        // the longer the step, the farther from the truth descent's end, each with 2 weights
+        // in use
+        let want = ["0.00039", "0.00048", "0.00060", "0.00074", "0.00089"];
+        let mut was = distance(&end, &truth);
         for (eta, w) in [0.01, 0.1, 0.2, 0.3, 0.4].iter().zip(want) {
             let other = worked(Setting { eta: *eta, ..r.set });
-            assert!(other.ending == Ending::Fits && shows(distance(&other.desc_end().beta(), &truth), w), "{eta}");
+            let e = desc_end_of(&other);
+            assert!(other.ending == Ending::Fits && shows(distance(&e, &truth), w) && in_use(&e, IN_USE) == 2, "{eta}: {}", distance(&e, &truth));
+            assert!(distance(&e, &truth) > was);
+            was = distance(&e, &truth);
         }
+        // at the end of the charts' time, both still on their way
+        assert!(shows(r.horizon, "16.1") && r.steps() == 40 && r.desc_end() == r.w);
+        assert!(shows(distance(&r.desc_end().beta(), &truth), "0.0037") && shows(distance(&r.flow_at(r.horizon), &truth), "0.0021"));
+        // (and where descent ends does not hang on where the charts' time ends: from where
+        // it is when its loss is first under a millionth of the start's, the same end)
+        let mut first = Weights::start(12, r.set.alpha);
+        while r.data.p.loss(&first.beta()) > OVER * r.data.start_loss {
+            first = r.data.p.step(&first, r.set.eta);
+        }
+        let early = r.data.p.descent_end(&first, r.set.eta).expect("an end");
+        assert!(distance(&early.beta(), &b) < 1e-9, "{}", distance(&early.beta(), &b));
         let over = worked(Setting { eta: 0.5, ..r.set });
         let b = over.desc_end().beta();
-        assert!(over.ending == Ending::Moving && over.horizon == 400.0 && shows(distance(&b, &truth), "0.64") && in_use(&b, IN_USE) == 6);
-        written(8, &["$S = 4.57$", "0.049", "0.0037", "0.00038", "1.8845", "1.8830", "0.0022, 0.0025, 0.0028, 0.0032 and 0.0037", "$t = 400$", "0.64", "6 weights"]);
+        assert!(over.ending == Ending::Moving && over.desc_lim.is_none() && over.horizon == 400.0 && shows(distance(&b, &truth), "0.64") && in_use(&b, IN_USE) == 6);
+        written(8, &["$S = 4.57$", "0.049", "0.00089 from the truth against the flow's 0.00038", "1.8835", "1.8830", "On this data a longer step", "0.00039, 0.00048, 0.00060, 0.00074 and 0.00089", "each with 2 weights in use", "$t = 16.1$", "after its 40 steps, is 0.0037", "the flow 0.0021", "$t = 400$", "0.64", "6 weights"]);
+    }
+
+    /// Where descent ends, as the scene works it out (from where it is at the end of the
+    /// charts' time, or for the dial once its loss is under a millionth of the start's), is
+    /// within 10⁻⁷ of where descent run on for a long time gets, and so to the figures
+    /// written: for every experiment's run, the steps of experiment 9, and the dial's dot
+    /// at α = 10⁻⁴ in experiment 6. (Ignored: it takes tens of millions of steps, some
+    /// seconds; run it with `-- --include-ignored`.)
+    #[test]
+    #[ignore = "tens of millions of steps of descent: some seconds"]
+    fn descent_ends_where_long_runs_of_descent_get() {
+        let mut runs: Vec<(Setting, Option<&str>)> = TRIALS.iter().map(|t| (t.set, None)).collect();
+        // (the figures written of where descent gets: experiments 5 and 9)
+        runs[4].1 = Some("0.00048");
+        runs[8].1 = Some("0.00089");
+        runs.extend([(0.01, "0.00039"), (0.1, "0.00048"), (0.2, "0.00060"), (0.3, "0.00074")].map(|(eta, w)| (Setting { eta, ..TRIALS[8].set }, Some(w))));
+        for (set, written) in runs {
+            let r = worked(set);
+            // (experiments 1 to 9 all fit, and end)
+            let end = r.desc_lim.clone().unwrap_or_else(|| panic!("{set:?}: no end"));
+            let (w, still) = run_on(&r.data.p, r.w.clone(), set.eta);
+            let gap = distance(&w.beta(), &end.beta());
+            assert!(still && gap < 1e-7, "{set:?}: {gap}");
+            // (and it keeps what it kept: each w₁ᵢ² − w₂ᵢ² within a thousandth of α² of it,
+            // the rounding of a difference of two nearly equal squares included)
+            let drift = w.kept().iter().zip(end.kept()).fold(0.0f64, |m, (a, b)| m.max((a - b).abs())) / (set.alpha * set.alpha);
+            assert!(drift < 1e-3, "{set:?}: {drift}");
+            if let Some(shown) = written {
+                assert!(shows(distance(&w.beta(), &truth_of(&r)), shown), "{set:?}");
+            }
+            // (experiment 1: beside the flow's end; experiment 9: its sum, and what β₁₁ keeps)
+            if set == TRIALS[0].set {
+                assert!(shows(distance(&w.beta(), r.flow_end.as_ref().expect("an end")), "0.0007"));
+            }
+            if set == TRIALS[8].set {
+                assert!(shows(size_sum(&w.beta()), "1.8835") && shows(w.kept()[10] / 1e-6, "0.049") && w.kept()[0] < 1e-10);
+            }
+        }
+        // the dot at α = 10⁻⁴ (η = 0.1), from where descent is once its loss is under a
+        // millionth of the start's: it is slow to get there
+        let (p, truth) = diagnet::draw(12, 5, 2, 26, 0.0);
+        let over = OVER * p.loss(&[0.0; 12]);
+        let mut w = Weights::start(12, 1e-4);
+        while p.loss(&w.beta()) > over {
+            w = p.step(&w, 0.1);
+        }
+        let end = p.descent_end(&w, 0.1).expect("an end").beta();
+        let (w, still) = run_on(&p, w, 0.1);
+        let gap = distance(&w.beta(), &end);
+        assert!(still && gap < 1e-7 && shows(distance(&w.beta(), &truth), "0.000036"), "{gap}");
+    }
+
+    /// Descent run on from `w` until it no longer moves (by under 10⁻¹⁰ over a time of
+    /// 10⁴), or for a time of 3·10⁶ at most: where it gets, and whether it got still.
+    fn run_on(p: &Problem, mut w: Weights, eta: f64) -> (Weights, bool) {
+        let chunk = (1e4 / eta).ceil() as usize;
+        for _ in 0..300 {
+            let was = w.beta();
+            for _ in 0..chunk {
+                w = p.step(&w, eta);
+            }
+            if distance(&w.beta(), &was) < 1e-10 {
+                return (w, true);
+            }
+        }
+        (w, false)
+    }
+
+    /// From a small start the flow ends with fewer weights in use than from a large one,
+    /// and nearer the fit of least Σ|βᵢ|: over 40 draws of each of four sizes of data.
+    #[test]
+    fn a_small_start_ends_with_fewer_weights_in_use_over_many_draws() {
+        for (d, n, m) in [(12, 5, 2), (12, 5, 12), (12, 3, 2), (20, 6, 3)] {
+            for seed in 1..=40 {
+                let (p, _) = diagnet::draw(d, n, m, seed, 0.0);
+                let end = |a: f64| p.flow_end(&vec![a * a; d], &vec![0.0; d]).unwrap_or_default();
+                let (small, large) = (end(1e-3), end(3.0));
+                let least = p.least_sum().expect("a least sum").beta;
+                assert!(in_use(&small, IN_USE) < in_use(&large, IN_USE), "{d} {n} {m} {seed}");
+                assert!(distance(&small, &least) < distance(&large, &least), "{d} {n} {m} {seed}");
+            }
+        }
     }
 
     /// A link leads back to the state it was made in, and one that says nothing, or
@@ -3365,7 +3531,7 @@ mod tests {
         }
         let mut odd = ProdDiag::new();
         odd.open_link("d=99&n=0&k=50&seed=0&noise=-3&a=nan&eta=1e9&eq=1,x&lens=nothing&look=zzz&zzz");
-        assert!(odd.set == Setting { d: D_MOST, n: 1, k: D_MOST, seed: 1, noise: 0.0, hand: None, alpha: TRIALS[OPENING].set.alpha, eta: ETA_HI }.kept() && odd.lens == TRIALS[OPENING].lens && odd.look == Look::FULL, "{:?}", odd.set);
+        assert!(odd.set == Setting { d: D_MOST, n: 1, m: D_MOST, seed: 1, noise: 0.0, hand: None, alpha: TRIALS[OPENING].set.alpha, eta: ETA_HI }.kept() && odd.lens == TRIALS[OPENING].lens && odd.look == Look::FULL, "{:?}", odd.set);
     }
 
     /// Whatever is asked, by buttons, links or hands, every number stays finite, the words
@@ -3385,12 +3551,12 @@ mod tests {
             by_hand(1.0, 1.0, 1.0, 1e-3, 0.1),
             by_hand(1.0, 0.5, 0.0, 0.1, 0.1),
             by_hand(f64::NAN, f64::INFINITY, 1e9, f64::NAN, -1.0),
-            Setting { d: 0, n: 99, k: 99, seed: 0, noise: f64::NAN, hand: None, alpha: 0.0, eta: 1e9 },
+            Setting { d: 0, n: 99, m: 99, seed: 0, noise: f64::NAN, hand: None, alpha: 0.0, eta: 1e9 },
         ];
         for set in sets {
             let r = worked(set);
             let k = r.set;
-            assert!(k.alpha > 0.0 && k.eta > 0.0 && k.d >= 2 && k.n >= 1 && k.n <= k.d && k.k <= k.d, "{k:?}");
+            assert!(k.alpha > 0.0 && k.eta > 0.0 && k.d >= 2 && k.n >= 1 && k.n <= k.d && k.m <= k.d, "{k:?}");
             assert!(r.horizon.is_finite() && r.horizon > 0.0, "{k:?}");
             assert!(r.flow.len() == RECORDS + 1 && r.flow.iter().flatten().all(|v| v.is_finite()), "{k:?}");
             assert!(r.desc.iter().all(|(_, w)| w.finite()) && r.first.iter().all(|w| w.finite()), "{k:?}");
