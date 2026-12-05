@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::math::product::{imbalance2, Fate, Pair};
+use crate::scenes::linalg::bench;
 use crate::scenes::stats::plot::{self, Axis, Film, Label, Labels, Plot, Rect};
 
 pub const DEF: SceneDef = SceneDef {
@@ -578,6 +579,10 @@ struct Trial {
     caption: &'static str,
     set: Setting,
     lens: Lens,
+    /// What on the picture its caption points at (the purple dot, the yellow stretch,
+    /// the chart), by the letters a link knows the switches by: the experiment turns
+    /// those on, and leaves every other switch as it is.
+    shows: &'static str,
 }
 
 const fn setting(a: f64, c: f64, eta: f64, w1: f64, w2: f64) -> Setting {
@@ -596,48 +601,61 @@ const TRIALS: [Trial; 8] = [
         caption: r"The start $w_1 = w_2 = 0.1$, product 0.01, is near the saddle, where the slope of the loss is nearly 0: for a long time little happens (the loss stays above 0.4 until $t = 1.23$), then the product shoots up and levels off at $a = 1$. For a start on $w_1 = w_2$ its curve is the logistic $a/(1 + (a/p_0 - 1)e^{-2cat})$, half-way (for $p_0 < a/2$) at $t = \ln(a/p_0 - 1)/(2ca) = 2.30$. Descent with $\eta = 0.1$ is half-way at step 24 ($t = 2.40$): near the saddle each step multiplies $w_1 + w_2$ by about $1 + \eta ca = 1.1$, a little less than the flow's $e^{\eta ca} = 1.105$ over the same time. At the flow's half-way time the two are 0.033 apart; with $\eta = 0.05$, 0.016; with 0.025, 0.0080: in proportion to $\eta$. Both stay on the line $w_1 = w_2$ (an imbalance of 0, multiplied by anything, stays 0) and end at $(1, 1)$, the flattest point of the floor, $S = 2$.",
         set: setting(1.0, 1.0, 0.1, SMALL[0], SMALL[1]),
         lens: Lens::Product,
+        shows: "",
     },
     Trial {
         button: "a thousand times smaller",
         caption: r"The same direction, the product a thousand times smaller ($10^{-5}$). The flow is half-way at $t = 5.76$ instead of 2.30: 3.46 later, close to $\ln(1000)/(2ca) = 3.45$, not a thousand times later. Descent is half-way at step 60 instead of 24. The chart has the half-way time of starts of every size in this direction: the flow's (white) lies on $\ln(a/p_0 - 1)/(2ca)$ (green, exact here since $w_1 = w_2$), 2.30 later for each tenfold smaller size $|w|$ (a hundredfold smaller product), from $|w| = 10^{-4}$ to 0.1; descent's (cyan) 2.4 later, as near the saddle its steps grow $w_1 + w_2$ at the rate $\ln(1 + \eta ca)/\eta = 0.95$ against the flow's $ca = 1$.",
         set: setting(1.0, 1.0, 0.1, TINY[0], TINY[1]),
         lens: Lens::Time,
+        // (the chart, with the flow's half-way times (white) and descent's (cyan))
+        shows: "cdg",
     },
     Trial {
         button: "a lopsided start",
         caption: r"The same product, 0.01, but $w_1 = 2.5$ and $w_2 = 0.004$. No slow start: $w_2$ moves nearly alone, and the product closes on $a$ at nearly the constant rate $c w_1^2 = 6.25$ (half-way at $t = 0.109$, where that rate alone gives $\ln(1.98)/6.25 = 0.109$), while $w_1$ only goes from 2.5 to 2.53. It lands far out along the arm, at $(2.53, 0.40)$, where the floor is sharp: $S = 6.56$, against 2 at its flattest. Starts of product 0.01 and imbalance 0, 0.1, 1 and 6.25 are half-way at times 2.30, 1.72, 0.59 and 0.109, and land where the floor's sharpness is 2.00, 2.00, 2.24 and 6.56: the more lopsided, the sooner it learns and the sharper the place it lands. Descent with $\eta = 0.05$ lands beside the flow, at $S = 6.53$.",
         set: setting(1.0, 1.0, 0.05, LOPSIDED[0], LOPSIDED[1]),
         lens: Lens::Weights,
+        shows: "",
     },
     Trial {
         button: "the line into the saddle",
         caption: r"A start on the line $w_1 = -w_2$ never leaves it and heads straight for the saddle (under descent, if the step is short enough): from $(0.8, -0.8)$ descent comes to rest there after 239 steps, and the flow ends there too, the loss falling to $\tfrac12 ca^2 = 0.5$ and no further. This start is a hair off the line, at $(0.8, -0.79)$. It slides in along the line, waits near the saddle (its product passes 0 at $t = 2.29$, as close as it comes, $\sqrt{|w_1^2 - w_2^2|} = 0.13$ away) and leaves along $w_1 = w_2$, the direction that leads away; half-way at $t = 5.05$ (descent 5.30), it lands at $(1.00, 1.00)$. From $(0.79, -0.8)$, a hair off on the other side, it lands at $(-1.00, -1.00)$: under the flow, the line divides the starts that end on one branch of the floor from those that end on the other.",
         set: setting(1.0, 1.0, 0.1, 0.8, -0.79),
         lens: Lens::Product,
+        // (the line into the saddle, and the direction that leads away: its arrows)
+        shows: "s",
     },
     Trial {
         button: "a longer step",
         caption: r"The lopsided start with $\eta = 0.3$: $2/\eta = 6.67$ is above $S = 6.56$ where the flow lands, so that place could hold descent. Yet descent lands lower on the arm, at $(2.25, 0.45)$, where $S = 5.25$. Each step multiplies the imbalance by $1 - \eta^2 c^2 r^2$: by 0.91 at the first ($r = -0.99$), then 0.93, 0.95, 0.98, ... as the product swings across $a$ and $r$ shrinks, taking it from 6.25 to 4.85; the flow keeps it at 6.25. On the floor a smaller imbalance is a flatter place. With steps of 0.05, 0.1, 0.2 and 0.3 descent lands where the sharpness is 6.53, 6.49, 6.31 and 5.25. If $|\eta c r| \le \sqrt 2$ at every step, every factor is between −1 and 1: the imbalance never grows, and a run that settles on the floor lands no sharper than the flow. One longer step on the way can make it grow: with $\eta = 0.4$, 112 of the map's starts settle sharper than their flow.",
         set: setting(1.0, 1.0, 0.3, LOPSIDED[0], LOPSIDED[1]),
         lens: Lens::Kept,
+        shows: "",
     },
     Trial {
         button: "too long for where the flow lands",
         caption: r"$\eta = 0.4$: $2/\eta = 5$, and where the flow lands $S = 6.56$: descent cannot rest there. Its first step overshoots the floor (the product jumps from 0.01 to 2.49), the next goes past 0 (to −0.94), and in three such bounces the imbalance falls from 6.25 to 1.35: descent is thrown down the arm, and settles after 13 steps at $(1.35, 0.74)$, where $S = 2.38$, well inside the yellow stretch. With $\eta = 0.5$ it lands on the other branch, at $(-1.04, -0.96)$; with 0.6 and more it is thrown off. What such a step does near the floor is the subject of the scene on two weights too sharp to stay.",
         set: setting(1.0, 1.0, 0.4, LOPSIDED[0], LOPSIDED[1]),
         lens: Lens::Sharp,
+        // (the yellow stretch)
+        shows: "y",
     },
     Trial {
         button: "where every start ends",
         caption: r"Every start in the square, coloured by where descent with $\eta = 0.4$ ends (left) and where the flow ends (right); press a cell to start there. The flow's map: each start lands at the point of the floor with its own imbalance, on its own side of the line $w_1 = -w_2$ (the white cells on it end at the saddle), brighter where that is sharper, out along the arms. Descent's: nothing brighter than $S = 2/\eta = 5$. Of its 4 096 starts, 3 368 settle on the floor: 3 204 of them flatter than the flow from the same start, 52 (on $w_1 = w_2$) as flat and 112 sharper; 522 of them on the other branch from the flow's (the white lines part the two). 686 are thrown off (red), and 42 come to rest at the saddle. With $\eta = 0.05$ every one of the map's starts off the lines $w_1 = \pm w_2$ settles on the floor flatter than its flow, on the same branch, by at most 0.74 in $S$.",
         set: setting(1.0, 1.0, 0.4, LOPSIDED[0], LOPSIDED[1]),
         lens: Lens::Ends,
+        // (the two maps, left and right, their white cells and lines and red)
+        shows: "c",
     },
     Trial {
         button: "a start on the wrong side",
         caption: r"Its product, −0.3, has the wrong sign: to reach $a = 1$ it must pass 0, which it can only do on an axis. The flow keeps $w_1^2 - w_2^2 = 0.11$, so it crosses where $w_2 = 0$ and $w_1 = \sqrt{0.11} = 0.33$ (the purple dot), that close to the saddle, where the ground is nearly flat, at $t = 1.09$; half-way at $t = 2.86$, it lands at $(1.03, 0.97)$. Starts of the same product with imbalance 2, 0.5, 0.11 and 0.01 cross 1.41, 0.71, 0.33 and 0.10 from the saddle, at times 0.13, 0.45, 1.09 and 2.27: the nearer, the later. Each tenfold smaller imbalance adds $\ln(10)/(2ca) = 1.15$ (measured from 0.01 down to $10^{-6}$).",
         set: setting(1.0, 1.0, 0.1, 0.6, -0.5),
         lens: Lens::Product,
+        // (the purple dot)
+        shows: "k",
     },
 ];
 
@@ -652,6 +670,146 @@ const HAND_REST: f64 = 0.25;
 /// it has them after it has jumped.
 const DOTS_FOLLOW: f64 = 0.035;
 const CATCH_UP: f64 = 0.1;
+
+// ----- what is drawn -----------------------------------------------------------------------------
+
+/// Which kinds of thing the picture draws, for a visitor who wants a barer picture: a
+/// switch for each, and how strongly the level lines are drawn. The two moving points,
+/// the start's handle and the buttons over the picture are always drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Parts {
+    /// The loss's level lines: whether they are drawn, and how strongly, from faint to 1.
+    levels_on: bool,
+    levels: f32,
+    /// The floor and its name; the stretch of it where descent can rest, with every
+    /// other mark of 2/η; the curves of what is kept, with the dot where the flow's
+    /// product is 0; the saddle's arrows, its name and its loss on the chart.
+    floor: bool,
+    limit: bool,
+    kept: bool,
+    saddle: bool,
+    /// Each rule's path in the plane and where it ends, its curves on the charts and its
+    /// line in the data (its point now stays).
+    descent: bool,
+    flow: bool,
+    /// The slope a: its line in the data, and a and a/2 on the product chart.
+    target: bool,
+    /// The axes with their numbers, the lines through the origin and 0 on the charts;
+    /// every word on the picture (the heading, the titles, the labels, the maps' key).
+    axes: bool,
+    words: bool,
+    /// The pictures beside the plane: the data, and the lens's charts or maps (each
+    /// with its handles).
+    data: bool,
+    charts: bool,
+}
+
+/// As faint as the level lines go (where the slider beside their switch ends).
+const FAINTEST: f32 = 0.15;
+
+impl Parts {
+    const FULL: Parts = Parts { levels_on: true, levels: 1.0, floor: true, limit: true, kept: true, saddle: true, descent: true, flow: true, target: true, axes: true, words: true, data: true, charts: true };
+    /// The two runs' paths, and nothing else.
+    const BARE: Parts = Parts { levels_on: false, levels: 1.0, floor: false, limit: false, kept: false, saddle: false, descent: true, flow: true, target: false, axes: false, words: false, data: false, charts: false };
+
+    /// The switches, each with the letter a link knows it by.
+    fn switches(&mut self) -> [(char, &mut bool); 12] {
+        [
+            ('l', &mut self.levels_on),
+            ('f', &mut self.floor),
+            ('y', &mut self.limit),
+            ('k', &mut self.kept),
+            ('s', &mut self.saddle),
+            ('d', &mut self.descent),
+            ('g', &mut self.flow),
+            ('a', &mut self.target),
+            ('x', &mut self.axes),
+            ('t', &mut self.words),
+            ('p', &mut self.data),
+            ('c', &mut self.charts),
+        ]
+    }
+
+    /// The letters of the switches that are off.
+    fn off(mut self) -> String {
+        self.switches().into_iter().filter(|(_, on)| !**on).map(|(letter, _)| letter).collect()
+    }
+
+    /// What a link adds for them: the switches that are off, and how strongly the level
+    /// lines are drawn where that is not in full. Nothing while everything is on.
+    fn link(self) -> String {
+        let mut out = String::new();
+        let off = self.off();
+        if !off.is_empty() {
+            out += &format!("&off={off}");
+        }
+        if self.levels != 1.0 {
+            out += &format!("&levels={}", bench::link_number(self.levels));
+        }
+        out
+    }
+
+    /// Turn on the switches with these letters, and leave the rest as they are.
+    fn turn_on(&mut self, letters: &str) {
+        for (letter, on) in self.switches() {
+            if letters.contains(letter) {
+                *on = true;
+            }
+        }
+    }
+
+    /// What the folded part of the panel says beside its heading.
+    fn note(self) -> String {
+        let off = self.off();
+        if off.is_empty() {
+            if self.levels == 1.0 {
+                String::new()
+            } else {
+                "fainter".to_string()
+            }
+        } else if off == Parts::BARE.off() {
+            "bare".to_string()
+        } else {
+            format!("{} hidden", off.len())
+        }
+    }
+}
+
+/// `color` for a thing whose switch is on; for one whose switch is off, nothing, drawn
+/// in its place all the same (so that its batch keeps its count).
+fn ink(on: bool, color: Color) -> Color {
+    if on {
+        color
+    } else {
+        Color::CLEAR
+    }
+}
+
+// The switches, each with what it does (said on hovering over it).
+const OPT_LEVELS: bench::Control = (
+    "level lines of the loss",
+    r"The grey curves along which the loss is the same: where the product $w_1 w_2$ is $a \pm \tfrac14$, $a \pm \tfrac12$, $a \pm 1$, $a \pm 2$, $a \pm 4$ and $a \pm 8$. The slider beside it makes them fainter.",
+);
+const OPT_FLOOR: bench::Control = (r"the floor, $w_1 w_2 = a$", "The curve of minima, brighter where it is sharper, and its name.");
+const OPT_LIMIT: bench::Control = (
+    r"where descent can rest, $S \le 2/\eta$",
+    r"The yellow stretch of floor where descent can rest, a mark at each of its ends, and its label; the level $2/\eta$ on the sharpness chart and on the maps' scale. The yellow dot on the sharpness chart can still be dragged.",
+);
+const OPT_KEPT: bench::Control = (
+    "the curves of what is kept",
+    r"Purple: the curve $w_1^2 - w_2^2 = \text{its value at the start}$, which the flow never leaves, and, faint, descent's where it is now; from a start on the wrong side, the purple dot where the flow's product is 0.",
+);
+const OPT_SADDLE: bench::Control = ("the saddle's arrows", "At the origin, the direction that leads away from the saddle and the one that leads in, and its name; on the chart of the loss, the saddle's loss.");
+const OPT_DESCENT: bench::Control = ("descent's path", "Gradient descent's path, with a dot at each step, and where it ends; its curves on the charts, and its line in the data. Its point now stays.");
+const OPT_FLOW: bench::Control = ("the flow's path", "Gradient flow's dashed path, and where it ends; its curves on the charts, and its line in the data. Its point now stays.");
+const OPT_TARGET: bench::Control = (r"the slope $a$", r"The green line of slope $a$ through the data, and the levels $a$ and $a/2$ on the chart of the product. The green dot in the data can still be dragged.");
+const OPT_AXES: bench::Control = ("the axes and their numbers", "Round the plane, the data and the charts, with their names, the lines through the origin, and the level 0 on the charts.");
+const OPT_WORDS: bench::Control = ("the words on the picture", "The heading, the titles, the labels, and the key under the maps.");
+const OPT_DATA: bench::Control = ("the picture of the data", "The points and the lines through them, with the dots that drag the slope and the spread.");
+const OPT_CHARTS: bench::Control = (
+    "the charts",
+    r"The charts of the lens chosen, or its maps, with the yellow dot of $2/\eta$ on the sharpness chart. A click on a lens's tab over the picture brings them back.",
+);
 
 // ----- where things go ---------------------------------------------------------------------------
 
@@ -805,6 +963,8 @@ pub struct Prod1 {
     /// to where it has them more slowly than they follow it as it plays.
     catching: bool,
     look: Look,
+    /// What the picture draws.
+    parts: Parts,
     /// The start under the pointer on a map, and which map.
     hover: Option<(usize, [f64; 2])>,
 }
@@ -866,6 +1026,7 @@ impl Prod1 {
             time_drawn: [0.0; 2],
             catching: false,
             look: Look::default(),
+            parts: Parts::FULL,
             hover: None,
             run,
         };
@@ -879,6 +1040,7 @@ impl Prod1 {
     fn set_up(&mut self, k: usize) {
         let Some(t) = TRIALS.get(k) else { return };
         self.ask(t.set, t.lens);
+        self.parts.turn_on(t.shows);
     }
 
     /// A setting asked for by a button: it glides in, and then its film plays.
@@ -1393,16 +1555,20 @@ impl Scene for Prod1 {
 
     fn link(&self) -> Option<String> {
         let opening = &TRIALS[OPENING];
-        if self.set == opening.set.kept() && self.lens == opening.lens {
+        // (what is switched off goes on the end: with everything on, nothing)
+        let parts = self.parts.link();
+        if self.set == opening.set.kept() && self.lens == opening.lens && parts.is_empty() {
             return None;
         }
         let s = &self.set;
-        Some(format!("a={}&c={}&eta={}&w={},{}&lens={}", s.a, s.c, s.eta, s.start[0], s.start[1], self.lens.tag()))
+        Some(format!("a={}&c={}&eta={}&w={},{}&lens={}{parts}", s.a, s.c, s.eta, s.start[0], s.start[1], self.lens.tag()))
     }
 
     fn open_link(&mut self, state: &str) {
         let mut s = self.set;
         let mut lens = self.lens;
+        // (a link that says nothing of the switches is one made with everything on)
+        let mut parts = Parts::FULL;
         for part in state.split('&') {
             let Some((key, value)) = part.split_once('=') else { continue };
             let number = value.parse::<f64>().ok().filter(|v| v.is_finite());
@@ -1422,10 +1588,21 @@ impl Scene for Prod1 {
                         lens = *l;
                     }
                 }
+                "off" => {
+                    for (letter, on) in parts.switches() {
+                        *on = !value.contains(letter);
+                    }
+                }
+                "levels" => {
+                    if let Some(v) = value.parse::<f32>().ok().filter(|v| v.is_finite()) {
+                        parts.levels = v.clamp(FAINTEST, 1.0);
+                    }
+                }
                 _ => {}
             }
         }
         self.lens = lens;
+        self.parts = parts;
         self.hand(s);
         // (a link is a fresh visit: nothing waits for a hand to rest)
         self.hand_at = f64::NEG_INFINITY;
@@ -1498,7 +1675,9 @@ impl Prod1 {
             }
             for (k, lens) in Lens::ALL.iter().enumerate() {
                 if plot::button(f, lay.tabs[k], lens.word(), lay.small, self.lens == *lens) {
+                    // (a lens asked for is a lens to be seen: the charts come back)
                     self.lens = *lens;
+                    self.parts.charts = true;
                 }
             }
         }
@@ -1511,19 +1690,26 @@ impl Prod1 {
         if lay.compact {
             return;
         }
-        let data = Self::data_plot(lay);
-        // the slope: a dot on the green line, near the right-hand edge (or the top)
-        let x = (0.85 * DATA_X).min(0.85 * data.y[1] / shown.a.abs().max(1e-9));
-        if let Some(to) = plot::screen_handle(f, 2, data.at(x, shown.a * x), TARGET) {
-            let (tx, ty) = (data.x_at(to.x), data.y_at(to.y));
-            if tx > 0.2 {
-                self.hand(Setting { a: ty / tx, ..self.set });
+        // (the handles of a picture beside the plane go with it when it is switched off)
+        if self.parts.data {
+            let data = Self::data_plot(lay);
+            // the slope: a dot on the green line, near the right-hand edge (or the top)
+            let x = (0.85 * DATA_X).min(0.85 * data.y[1] / shown.a.abs().max(1e-9));
+            if let Some(to) = plot::screen_handle(f, 2, data.at(x, shown.a * x), TARGET) {
+                let (tx, ty) = (data.x_at(to.x), data.y_at(to.y));
+                if tx > 0.2 {
+                    self.hand(Setting { a: ty / tx, ..self.set });
+                }
+            }
+            // the spread: a dot on the x axis at √c, the inputs' root mean square
+            if let Some(to) = plot::screen_handle(f, 3, data.at(shown.c.sqrt(), 0.0), pal::DIM) {
+                let x = data.x_at(to.x).max(C_LO.sqrt()).min(C_HI.sqrt());
+                self.hand(Setting { c: x * x, ..self.set });
             }
         }
-        // the spread: a dot on the x axis at √c, the inputs' root mean square
-        if let Some(to) = plot::screen_handle(f, 3, data.at(shown.c.sqrt(), 0.0), pal::DIM) {
-            let x = data.x_at(to.x).max(C_LO.sqrt()).min(C_HI.sqrt());
-            self.hand(Setting { c: x * x, ..self.set });
+        if !self.parts.charts {
+            self.hover = None;
+            return;
         }
         match self.lens {
             Lens::Sharp => {
@@ -1643,6 +1829,9 @@ impl Prod1 {
     }
 
     fn heading(&mut self, f: &mut Frame, lay: &Layout) {
+        if !self.parts.words {
+            return;
+        }
         let s = self.shown();
         let long = format!(r"$L = \tfrac12 c\,(w_1 w_2 - a)^2$,  slope $a = {}$,  $c = {}$,  step $\eta = {}$", short(s.a, 2), short(s.c, 2), short(s.eta, 3));
         let mid = format!(r"$a = {}$,  $c = {}$,  step $\eta = {}$", short(s.a, 2), short(s.c, 2), short(s.eta, 3));
@@ -1668,18 +1857,23 @@ impl Prod1 {
         let (a, c, eta) = (s.a, s.c, s.eta);
         let pair = Pair::new(a, c);
         let small = lay.small;
+        let parts = self.parts;
         // the axes: numbers round the square, and the lines through the origin
-        self.look.axes[0].x(f, &p, p.x, "", small);
-        self.look.axes[1].y(f, &p, p.y, "", small);
         let o = p.at(0.0, 0.0);
-        plot::line_of(f, AXES, Vec2::new(p.rect.0.x, o.y), Vec2::new(p.rect.1.x, o.y), 1.0, pal::DIM.a(0.3));
-        plot::line_of(f, AXES, Vec2::new(o.x, p.rect.0.y), Vec2::new(o.x, p.rect.1.y), 1.0, pal::DIM.a(0.3));
-        // the loss's level lines: the products a ± d
-        for (k, d) in [0.25, 0.5, 1.0, 2.0, 4.0, 8.0].iter().enumerate() {
-            for q in [a - d, a + d] {
-                for dir in 0..4 {
-                    let pts = pressed(&p, quarter(q, dir, 40).into_iter().map(|w| (w, 1.0)));
-                    seen_line(f, LEVELS, false, &pts, 1.0, pal::DIM.a(0.30 - 0.03 * k as f32));
+        if parts.axes {
+            self.look.axes[0].x(f, &p, p.x, "", small);
+            self.look.axes[1].y(f, &p, p.y, "", small);
+            plot::line_of(f, AXES, Vec2::new(p.rect.0.x, o.y), Vec2::new(p.rect.1.x, o.y), 1.0, pal::DIM.a(0.3));
+            plot::line_of(f, AXES, Vec2::new(o.x, p.rect.0.y), Vec2::new(o.x, p.rect.1.y), 1.0, pal::DIM.a(0.3));
+        }
+        // the loss's level lines: the products a ± d (as strongly as asked for)
+        if parts.levels_on {
+            for (k, d) in [0.25, 0.5, 1.0, 2.0, 4.0, 8.0].iter().enumerate() {
+                for q in [a - d, a + d] {
+                    for dir in 0..4 {
+                        let pts = pressed(&p, quarter(q, dir, 40).into_iter().map(|w| (w, 1.0)));
+                        seen_line(f, LEVELS, false, &pts, 1.0, pal::DIM.a((0.30 - 0.03 * k as f32) * parts.levels));
+                    }
                 }
             }
         }
@@ -1696,10 +1890,10 @@ impl Prod1 {
                     (*w, ((limit - s) / (0.03 * limit) + 0.5).clamp(0.0, 1.0) as f32)
                 }),
             );
-            seen_line(f, FLOOR, false, &band, 11.0, LIMIT.a(0.22));
+            seen_line(f, FLOOR, false, &band, 11.0, ink(parts.limit, LIMIT.a(0.22)));
             let placed = pressed(&p, floor.iter().map(|w| (*w, 1.0)));
             let colors: Vec<Color> = floor.iter().map(|w| sharp_color(pair.sharpness(*w), lo, hi)).collect();
-            let pts: Vec<(Vec3, Color)> = placed.iter().zip(&colors).map(|((q, seen), col)| (f.hud(if q.is_finite() { *q } else { AWAY }), col.a(*seen))).collect();
+            let pts: Vec<(Vec3, Color)> = placed.iter().zip(&colors).map(|((q, seen), col)| (f.hud(if q.is_finite() { *q } else { AWAY }), ink(parts.floor, col.a(*seen)))).collect();
             let batch = plot::apart(f, FLOOR, false);
             batch.brk();
             for (q, col) in pts {
@@ -1715,53 +1909,65 @@ impl Prod1 {
                     let at = p.at(w[0], w[1]);
                     // (across the floor: along the gradient of w₁w₂, (w₂, w₁))
                     let n = Vec2::new(w[1] as f32, -(w[0] as f32)).normalize_or(Vec2::X) * 9.0;
-                    plot::line_of(f, FLOOR, at - n, at + n, 2.4, LIMIT);
+                    plot::line_of(f, FLOOR, at - n, at + n, 2.4, ink(parts.limit, LIMIT));
                 }
                 _ => plot::line_of(f, FLOOR, AWAY, AWAY + Vec2::X, 1.0, Color::CLEAR),
             }
         }
-        // the curve the flow keeps to, w₁² − w₂² as at the start
-        let kept = pressed(&p, kept_curve(s.start, 150).into_iter().map(|w| (w, 1.0)));
-        dashed_even(f, KEPT_K, &kept, 700, 1.5, KEPT.a(0.85));
-        // and descent's, where it is now (where a step has changed it)
-        let now = self.drawn[0];
-        let differs = !self.waiting && (imbalance2(now) - imbalance2(s.start)).abs() > 0.02 * (0.05 + imbalance2(s.start).abs());
-        let kept_now = pressed(&p, kept_curve(now, 150).into_iter().map(|w| (w, if differs { 1.0 } else { 0.0 })));
-        seen_line(f, KEPT_NOW, false, &kept_now, 1.2, KEPT.a(0.45));
-        // the saddle: the direction that leads away from it, and the one that leads in
-        let px = p.width() / (2.0 * W) as f32;
-        let (away, into) = if a >= 0.0 { (Vec2::new(1.0, -1.0), Vec2::new(1.0, 1.0)) } else { (Vec2::new(1.0, 1.0), Vec2::new(1.0, -1.0)) };
-        let (away, into) = (away.normalize(), into.normalize());
-        let len = (0.16 * px).clamp(26.0, 46.0);
-        let seen = if a != 0.0 { 1.0 } else { 0.0 };
-        for sgn in [1.0, -1.0] {
-            arrow_of(f, ARROWS, o + away * sgn * 6.0, o + away * sgn * len, 1.4, pal::DIM.mix(pal::TEXT, 0.4).a(seen));
-            arrow_of(f, ARROWS, o + into * sgn * len, o + into * sgn * 6.0, 1.4, pal::DIM.mix(pal::TEXT, 0.4).a(seen));
+        if parts.kept {
+            // the curve the flow keeps to, w₁² − w₂² as at the start
+            let kept = pressed(&p, kept_curve(s.start, 150).into_iter().map(|w| (w, 1.0)));
+            dashed_even(f, KEPT_K, &kept, 700, 1.5, KEPT.a(0.85));
+            // and descent's, where it is now (where a step has changed it)
+            let now = self.drawn[0];
+            let differs = !self.waiting && (imbalance2(now) - imbalance2(s.start)).abs() > 0.02 * (0.05 + imbalance2(s.start).abs());
+            let kept_now = pressed(&p, kept_curve(now, 150).into_iter().map(|w| (w, if differs { 1.0 } else { 0.0 })));
+            seen_line(f, KEPT_NOW, false, &kept_now, 1.2, KEPT.a(0.45));
+        }
+        if parts.saddle {
+            // the saddle: the direction that leads away from it, and the one that leads in
+            let px = p.width() / (2.0 * W) as f32;
+            let (away, into) = if a >= 0.0 { (Vec2::new(1.0, -1.0), Vec2::new(1.0, 1.0)) } else { (Vec2::new(1.0, 1.0), Vec2::new(1.0, -1.0)) };
+            let (away, into) = (away.normalize(), into.normalize());
+            let len = (0.16 * px).clamp(26.0, 46.0);
+            let seen = if a != 0.0 { 1.0 } else { 0.0 };
+            for sgn in [1.0, -1.0] {
+                arrow_of(f, ARROWS, o + away * sgn * 6.0, o + away * sgn * len, 1.4, pal::DIM.mix(pal::TEXT, 0.4).a(seen));
+                arrow_of(f, ARROWS, o + into * sgn * len, o + into * sgn * 6.0, 1.4, pal::DIM.mix(pal::TEXT, 0.4).a(seen));
+            }
         }
 
         // the two runs
         let run = &self.run;
         let t = self.now();
         if self.waiting {
-            away_line(f, FLOW_K, false, 700);
-            away_line(f, DESC_K, false, PATH_POINTS);
-            for _ in 0..=ITER_DOTS {
-                dot_in(f, D_ITER, AWAY, p.rect, 1.0, Color::CLEAR);
+            if parts.flow {
+                away_line(f, FLOW_K, false, 700);
+            }
+            if parts.descent {
+                away_line(f, DESC_K, false, PATH_POINTS);
+                for _ in 0..=ITER_DOTS {
+                    dot_in(f, D_ITER, AWAY, p.rect, 1.0, Color::CLEAR);
+                }
             }
         } else {
-            let upto = t / run.horizon * FLOW_N as f64;
-            let flow = pressed(&p, run.flow.iter().enumerate().map(|(j, w)| (*w, ((upto - j as f64) + 1.0).clamp(0.0, 1.0) as f32)));
-            dashed_even(f, FLOW_K, &flow, 900, 1.6, FLOW.a(0.9));
-            let steps = run.steps().min(run.z.len() - 1);
-            let pts: Vec<(f64, f64)> = run.z[..=steps].iter().map(|w| (w[0], w[1])).collect();
-            p.reveal(f, DESC_K, &pts, t / run.set.eta, true, PATH_POINTS, 2.0, DESCENT);
-            // a dot at each of its first steps (a fixed number of dots, those past the
-            // run's last unseen on it)
-            let shown = t / run.set.eta;
-            for k in 0..=ITER_DOTS {
-                let q = pts[k.min(pts.len() - 1)];
-                let seen = if k < pts.len() { ((shown - k as f64) + 1.0).clamp(0.0, 1.0) as f32 } else { 0.0 };
-                dot_in(f, D_ITER, p.at(q.0, q.1), p.rect, 4.5, DESCENT.a(0.8 * seen));
+            if parts.flow {
+                let upto = t / run.horizon * FLOW_N as f64;
+                let flow = pressed(&p, run.flow.iter().enumerate().map(|(j, w)| (*w, ((upto - j as f64) + 1.0).clamp(0.0, 1.0) as f32)));
+                dashed_even(f, FLOW_K, &flow, 900, 1.6, FLOW.a(0.9));
+            }
+            if parts.descent {
+                let steps = run.steps().min(run.z.len() - 1);
+                let pts: Vec<(f64, f64)> = run.z[..=steps].iter().map(|w| (w[0], w[1])).collect();
+                p.reveal(f, DESC_K, &pts, t / run.set.eta, true, PATH_POINTS, 2.0, DESCENT);
+                // a dot at each of its first steps (a fixed number of dots, those past the
+                // run's last unseen on it)
+                let shown = t / run.set.eta;
+                for k in 0..=ITER_DOTS {
+                    let q = pts[k.min(pts.len() - 1)];
+                    let seen = if k < pts.len() { ((shown - k as f64) + 1.0).clamp(0.0, 1.0) as f32 } else { 0.0 };
+                    dot_in(f, D_ITER, p.at(q.0, q.1), p.rect, 4.5, DESCENT.a(0.8 * seen));
+                }
             }
         }
         // where they are now
@@ -1771,38 +1977,64 @@ impl Prod1 {
         // where they end (once the film has got there)
         let done = !self.waiting && self.film.ended();
         let fe = run.flow_end;
-        dot_in(f, D_MARK, p.at(fe[0], fe[1]), p.rect, 7.0, if done { FLOW.a(0.9) } else { Color::CLEAR });
+        dot_in(f, D_MARK, p.at(fe[0], fe[1]), p.rect, 7.0, if done && parts.flow { FLOW.a(0.9) } else { Color::CLEAR });
         // from the wrong side, where the flow's product is 0: on an axis, √|δ| from the saddle
         let cross = crossing(a, s.start);
         let cross_at = cross.map_or(Vec2::NAN, |w| p.at(w[0], w[1]));
-        dot_in(f, D_MARK, cross_at, p.rect, 7.0, KEPT);
+        dot_in(f, D_MARK, cross_at, p.rect, 7.0, ink(parts.kept, KEPT));
 
         // the names
+        let labels = self.plane_labels(&p);
+        let moving = self.look.labels[L_PLANE].place(f, p.rect, small + 0.5, LEADERS, labels);
+        self.look.labels_moving |= moving;
+    }
+
+    /// The names on the plane: of each thing drawn whose name is wanted (the words on,
+    /// and the thing itself), and the axes' names with the axes.
+    fn plane_labels(&self, p: &Plot) -> Vec<Label> {
+        let s = self.shown();
+        let (a, c) = (s.a, s.c);
+        let limit = 2.0 / s.eta;
+        let ends = stretch_ends(a, c, s.eta);
+        let o = p.at(0.0, 0.0);
+        let run = &self.run;
+        let done = !self.waiting && self.film.ended();
+        let fe = run.flow_end;
+        let cross = crossing(a, s.start);
+        let cross_at = cross.map_or(Vec2::NAN, |w| p.at(w[0], w[1]));
+        let parts = self.parts;
+        let named = |on: bool| parts.words && on;
         let mut labels: Vec<Label> = Vec::new();
         let start_at = p.at(s.start[0], s.start[1]);
-        labels.push(Label::new(start_at + Vec2::new(10.0, -8.0), Align2::LEFT_BOTTOM, "start", DESCENT).or(start_at + Vec2::new(10.0, 8.0), Align2::LEFT_TOP).key("start"));
-        if a != 0.0 {
+        if parts.words {
+            labels.push(Label::new(start_at + Vec2::new(10.0, -8.0), Align2::LEFT_BOTTOM, "start", DESCENT).or(start_at + Vec2::new(10.0, 8.0), Align2::LEFT_TOP).key("start"));
+        }
+        if a != 0.0 && named(parts.saddle) {
             labels.push(Label::new(o + Vec2::new(-10.0, 12.0), Align2::RIGHT_TOP, "saddle", pal::TEXT.a(0.8)).or(o + Vec2::new(10.0, 12.0), Align2::LEFT_TOP).key("saddle"));
         }
         // the floor's name, out along its arm on the right
-        let arm = quarter(a, 0, 90).into_iter().map(|w| p.at(w[0], w[1])).rfind(|q| plot::within(*q, p.rect, -20.0));
-        if let Some(q) = arm {
-            labels.push(Label::new(q + Vec2::new(-4.0, -10.0), Align2::RIGHT_BOTTOM, r"the floor, $w_1 w_2 = a$", CURVATURE).or(q + Vec2::new(-4.0, 10.0), Align2::RIGHT_TOP).key("floor"));
+        if named(parts.floor) {
+            let arm = quarter(a, 0, 90).into_iter().map(|w| p.at(w[0], w[1])).rfind(|q| plot::within(*q, p.rect, -20.0));
+            if let Some(q) = arm {
+                labels.push(Label::new(q + Vec2::new(-4.0, -10.0), Align2::RIGHT_BOTTOM, r"the floor, $w_1 w_2 = a$", CURVATURE).or(q + Vec2::new(-4.0, 10.0), Align2::RIGHT_TOP).key("floor"));
+            }
         }
-        if let Some(e) = ends.first().filter(|e| plot::within(p.at(e[0], e[1]), p.rect, 0.0)) {
-            let q = p.at(e[0], e[1]);
-            labels.push(Label::new(q + Vec2::new(10.0, -10.0), Align2::LEFT_BOTTOM, format!(r"$S = 2/\eta = {}$", short(limit, 2)), LIMIT).or(q + Vec2::new(10.0, 10.0), Align2::LEFT_TOP).leader(q).key("limit"));
+        if named(parts.limit) {
+            if let Some(e) = ends.first().filter(|e| plot::within(p.at(e[0], e[1]), p.rect, 0.0)) {
+                let q = p.at(e[0], e[1]);
+                labels.push(Label::new(q + Vec2::new(10.0, -10.0), Align2::LEFT_BOTTOM, format!(r"$S = 2/\eta = {}$", short(limit, 2)), LIMIT).or(q + Vec2::new(10.0, 10.0), Align2::LEFT_TOP).leader(q).key("limit"));
+            }
+            if ends.is_empty() && a != 0.0 {
+                let q = p.at(a.abs().sqrt(), a.signum() * a.abs().sqrt());
+                labels.push(
+                    Label::new(q + Vec2::new(10.0, -10.0), Align2::LEFT_BOTTOM, format!(r"no point flat enough: $S \ge {} > 2/\eta$", short(2.0 * c * a.abs(), 2)), LIMIT)
+                        .or(q + Vec2::new(10.0, 10.0), Align2::LEFT_TOP)
+                        .leader(q)
+                        .key("limit"),
+                );
+            }
         }
-        if ends.is_empty() && a != 0.0 {
-            let q = p.at(a.abs().sqrt(), a.signum() * a.abs().sqrt());
-            labels.push(
-                Label::new(q + Vec2::new(10.0, -10.0), Align2::LEFT_BOTTOM, format!(r"no point flat enough: $S \ge {} > 2/\eta$", short(2.0 * c * a.abs(), 2)), LIMIT)
-                    .or(q + Vec2::new(10.0, 10.0), Align2::LEFT_TOP)
-                    .leader(q)
-                    .key("limit"),
-            );
-        }
-        if let (Some(w), true) = (cross, cross_at.is_finite()) {
+        if let (Some(w), true, true) = (cross, cross_at.is_finite(), named(parts.kept)) {
             let r = (w[0] * w[0] + w[1] * w[1]).sqrt();
             labels.push(
                 Label::new(cross_at + Vec2::new(10.0, 8.0), Align2::LEFT_TOP, format!(r"product 0, ${}$ from the saddle", num(r, 2)), KEPT)
@@ -1812,7 +2044,7 @@ impl Prod1 {
             );
         }
         if done {
-            if let Some(se) = run.flow_end_sharpness() {
+            if let (Some(se), true) = (run.flow_end_sharpness(), named(parts.flow)) {
                 let q = p.at(fe[0], fe[1]);
                 labels.push(Label::new(q + Vec2::new(10.0, 8.0), Align2::LEFT_TOP, format!(r"the flow ends: $S = {}$", num(se, 2)), FLOW).or(q + Vec2::new(-10.0, 8.0), Align2::RIGHT_TOP).leader(q).key("flow end"));
             }
@@ -1823,15 +2055,16 @@ impl Prod1 {
                 Fate::Wanders { at } => Some((at, "descent is still moving".to_string())),
                 Fate::Escapes { .. } => None,
             };
-            if let Some((at, text)) = end_words {
+            if let (Some((at, text)), true) = (end_words, named(parts.descent)) {
                 let q = p.at(at[0], at[1]);
                 labels.push(Label::new(q + Vec2::new(-10.0, -8.0), Align2::RIGHT_BOTTOM, text, DESCENT).or(q + Vec2::new(10.0, -8.0), Align2::LEFT_BOTTOM).leader(q).key("descent end"));
             }
         }
-        labels.push(Label::new(Vec2::new(p.rect.1.x - 4.0, o.y - 4.0), Align2::RIGHT_BOTTOM, "$w_1$", pal::DIM).key("w1"));
-        labels.push(Label::new(Vec2::new(o.x + 6.0, p.rect.0.y + 2.0), Align2::LEFT_TOP, "$w_2$", pal::DIM).key("w2"));
-        let moving = self.look.labels[L_PLANE].place(f, p.rect, small + 0.5, LEADERS, labels);
-        self.look.labels_moving |= moving;
+        if parts.axes {
+            labels.push(Label::new(Vec2::new(p.rect.1.x - 4.0, o.y - 4.0), Align2::RIGHT_BOTTOM, "$w_1$", pal::DIM).key("w1"));
+            labels.push(Label::new(Vec2::new(o.x + 6.0, p.rect.0.y + 2.0), Align2::LEFT_TOP, "$w_2$", pal::DIM).key("w2"));
+        }
+        labels
     }
 }
 
@@ -1872,15 +2105,23 @@ fn stretch_ends(a: f64, c: f64, eta: f64) -> Vec<[f64; 2]> {
 
 impl Prod1 {
     fn draw_data(&mut self, f: &mut Frame, lay: &Layout) {
+        let parts = self.parts;
+        if !parts.data {
+            return;
+        }
         let p = Self::data_plot(lay);
         let s = self.shown();
         let small = lay.small;
-        f.text_px(Vec2::new(p.rect.0.x - if lay.narrow { 30.0 } else { 36.0 }, p.rect.0.y - 6.0), r"the data, and the lines $y = w_1 w_2\, x$", lay.text, pal::TEXT, Align2::LEFT_BOTTOM);
-        self.look.axes[2].x(f, &p, p.x, "", small);
-        self.look.axes[3].y(f, &p, p.y, "", small);
-        let o = p.at(0.0, 0.0);
-        plot::line_of(f, AXES, Vec2::new(p.rect.0.x, o.y), Vec2::new(p.rect.1.x, o.y), 1.0, pal::DIM.a(0.3));
-        plot::line_of(f, AXES, Vec2::new(o.x, p.rect.0.y), Vec2::new(o.x, p.rect.1.y), 1.0, pal::DIM.a(0.3));
+        if parts.words {
+            f.text_px(Vec2::new(p.rect.0.x - if lay.narrow { 30.0 } else { 36.0 }, p.rect.0.y - 6.0), r"the data, and the lines $y = w_1 w_2\, x$", lay.text, pal::TEXT, Align2::LEFT_BOTTOM);
+        }
+        if parts.axes {
+            self.look.axes[2].x(f, &p, p.x, "", small);
+            self.look.axes[3].y(f, &p, p.y, "", small);
+            let o = p.at(0.0, 0.0);
+            plot::line_of(f, AXES, Vec2::new(p.rect.0.x, o.y), Vec2::new(p.rect.1.x, o.y), 1.0, pal::DIM.a(0.3));
+            plot::line_of(f, AXES, Vec2::new(o.x, p.rect.0.y), Vec2::new(o.x, p.rect.1.y), 1.0, pal::DIM.a(0.3));
+        }
         // the points
         let (xi, eps) = scatter();
         let rc = s.c.sqrt();
@@ -1892,16 +2133,19 @@ impl Prod1 {
         // products where the film has them
         let [d, w] = self.drawn;
         let line = |m: f64| pressed(&p, (0..=48).map(|i| -DATA_X + 2.0 * DATA_X * i as f64 / 48.0).map(|x| ([x, m * x], 1.0)));
-        seen_line(f, DATA_K, false, &line(s.a), 2.2, TARGET);
-        seen_line(f, DATA_K, false, &line(d[0] * d[1]), 1.8, DESCENT);
-        dashed_even(f, DATA_K, &line(w[0] * w[1]), 300, 1.6, FLOW);
+        seen_line(f, DATA_K, false, &line(s.a), 2.2, ink(parts.target, TARGET));
+        seen_line(f, DATA_K, false, &line(d[0] * d[1]), 1.8, ink(parts.descent, DESCENT));
+        dashed_even(f, DATA_K, &line(w[0] * w[1]), 300, 1.6, ink(parts.flow, FLOW));
         // the spread: √c, the inputs' root mean square, on the x axis
         let q = p.at(rc, 0.0);
         plot::line_of(f, MARKS, q - Vec2::new(0.0, 5.0), q + Vec2::new(0.0, 5.0), 1.5, pal::DIM);
-        let labels = vec![
-            Label::new(q + Vec2::new(6.0, 6.0), Align2::LEFT_TOP, format!(r"$\sqrt{{c}} = {}$", short(rc, 2)), pal::DIM).key("spread"),
-            Label::new(p.at(0.85 * DATA_X, 0.0) + Vec2::new(0.0, -8.0), Align2::RIGHT_BOTTOM, format!("slope $a = {}$", short(s.a, 2)), TARGET).key("slope"),
-        ];
+        let mut labels = Vec::new();
+        if parts.words {
+            labels.push(Label::new(q + Vec2::new(6.0, 6.0), Align2::LEFT_TOP, format!(r"$\sqrt{{c}} = {}$", short(rc, 2)), pal::DIM).key("spread"));
+        }
+        if parts.words && parts.target {
+            labels.push(Label::new(p.at(0.85 * DATA_X, 0.0) + Vec2::new(0.0, -8.0), Align2::RIGHT_BOTTOM, format!("slope $a = {}$", short(s.a, 2)), TARGET).key("slope"));
+        }
         let moving = self.look.labels[L_DATA].place(f, p.rect, small, LEADERS, labels);
         self.look.labels_moving |= moving;
     }
@@ -1911,6 +2155,9 @@ impl Prod1 {
 
 impl Prod1 {
     fn draw_lens(&mut self, f: &mut Frame, lay: &Layout) {
+        if !self.parts.charts {
+            return;
+        }
         match self.lens {
             Lens::Product => self.lens_product(f, lay),
             Lens::Weights => self.lens_weights(f, lay),
@@ -1927,18 +2174,22 @@ impl Prod1 {
     fn time_chart(&mut self, f: &mut Frame, lay: &Layout, title_at: Vec2, rect: Rect, title: &str, y: ([f64; 2], [f64; 2]), axis: usize, log: bool, foot: bool) -> Plot {
         let t_hi = self.look.ranges.get(R_T) as f64;
         let p = Plot::new(rect, [0.0, t_hi], y.0);
-        f.text_px(title_at, title, lay.text, pal::TEXT, Align2::LEFT_TOP);
+        if self.parts.words {
+            f.text_px(title_at, title, lay.text, pal::TEXT, Align2::LEFT_TOP);
+        }
         if p.tiny() {
             return p;
         }
-        // (the ticks of the ranges the chart is gliding to, which move with it)
-        let name = if foot { "$t$" } else { "" };
-        let t_goal = self.axes_goal()[R_T] as f64;
-        self.look.axes[axis].x(f, &p, [0.0, t_goal], name, lay.small);
-        if log {
-            self.look.axes[axis + 1].log_y(f, &p, y.1, "", lay.small);
-        } else {
-            self.look.axes[axis + 1].y(f, &p, y.1, "", lay.small);
+        if self.parts.axes {
+            // (the ticks of the ranges the chart is gliding to, which move with it)
+            let name = if foot { "$t$" } else { "" };
+            let t_goal = self.axes_goal()[R_T] as f64;
+            self.look.axes[axis].x(f, &p, [0.0, t_goal], name, lay.small);
+            if log {
+                self.look.axes[axis + 1].log_y(f, &p, y.1, "", lay.small);
+            } else {
+                self.look.axes[axis + 1].y(f, &p, y.1, "", lay.small);
+            }
         }
         // the film's now
         let t = self.time_drawn[1];
@@ -2031,24 +2282,33 @@ impl Prod1 {
         let a = self.shown().a;
         // (what is wanted of the run, taken out before the charts borrow the scene)
         let (half_flow, half_desc, eta, pair) = (self.run.half_flow, self.run.half_desc, self.run.set.eta, self.run.pair());
+        let parts = self.parts;
         if let Some(&(title, rect)) = charts.first() {
             let p = self.time_chart(f, lay, title, rect, r"the product $w_1 w_2$: descent's at each step, the flow's (dashed)", prod, 4, false, false);
-            p.hline(f, CURVES, a, 1.6, TARGET.a(0.8), false);
-            p.hline(f, CURVES, 0.5 * a, 1.0, TARGET.a(0.5), true);
-            self.desc_curve(f, &p, DESC_CHART, |w| w[0] * w[1], 1.8, DESCENT);
-            self.flow_curve(f, &p, |w| w[0] * w[1], 1.6, FLOW);
+            p.hline(f, CURVES, a, 1.6, ink(parts.target, TARGET.a(0.8)), false);
+            p.hline(f, CURVES, 0.5 * a, 1.0, ink(parts.target, TARGET.a(0.5)), true);
+            if parts.descent {
+                self.desc_curve(f, &p, DESC_CHART, |w| w[0] * w[1], 1.8, DESCENT);
+            }
+            if parts.flow {
+                self.flow_curve(f, &p, |w| w[0] * w[1], 1.6, FLOW);
+            }
             // when each is half-way
             let done = !self.waiting;
             let t = self.now();
-            let mut labels = vec![Label::new(Vec2::new(p.rect.1.x - 4.0, p.px_y(a) - 3.0), Align2::RIGHT_BOTTOM, format!("the slope $a = {}$", short(a, 2)), TARGET).key("a")];
+            let mut labels = Vec::new();
+            if parts.words && parts.target {
+                labels.push(Label::new(Vec2::new(p.rect.1.x - 4.0, p.px_y(a) - 3.0), Align2::RIGHT_BOTTOM, format!("the slope $a = {}$", short(a, 2)), TARGET).key("a"));
+            }
             let half = |when: Option<f64>| when.filter(|h| done && *h <= t + 1e-9);
             let hf = half(half_flow);
             let hd = half(half_desc.map(|k| k as f64 * eta));
             for (k, (when, color)) in [(hf, FLOW), (hd, DESCENT)].into_iter().enumerate() {
                 let x = when.map_or(AWAY.x, |_| p.px_x(self.look.halves.get(k) as f64));
                 let y = p.px_y(0.5 * a);
-                plot::line_of(f, GUIDES, Vec2::new(x, y - 7.0), Vec2::new(x, y + 7.0), 2.0, color.a(if when.is_some() { 1.0 } else { 0.0 }));
-                if let Some(h) = when {
+                let on = if k == 0 { parts.flow } else { parts.descent };
+                plot::line_of(f, GUIDES, Vec2::new(x, y - 7.0), Vec2::new(x, y + 7.0), 2.0, ink(on, color.a(if when.is_some() { 1.0 } else { 0.0 })));
+                if let (Some(h), true) = (when, parts.words && on) {
                     let text = if k == 0 { format!(r"half-way: $t = {}$", num(h, 2)) } else { format!(r"descent: $t = {}$", num(h, 2)) };
                     let at = Vec2::new(x, y);
                     labels.push(if k == 0 {
@@ -2064,13 +2324,17 @@ impl Prod1 {
         if let Some(&(title, rect)) = charts.get(1) {
             let p = self.time_chart(f, lay, title, rect, r"the loss $L$ (logarithmic)", loss, 6, true, true);
             let log = |w: [f64; 2]| pair.loss(w).max(1e-300).log10();
-            self.desc_curve(f, &p, DESC_CHART2, log, 1.8, DESCENT);
+            if parts.descent {
+                self.desc_curve(f, &p, DESC_CHART2, log, 1.8, DESCENT);
+            }
             // (the flow's on the same kind as the chart above's: one batch of dashes)
-            self.flow_curve(f, &p, log, 1.6, FLOW);
+            if parts.flow {
+                self.flow_curve(f, &p, log, 1.6, FLOW);
+            }
             // the saddle's loss, where learning waits
             let saddle = 0.5 * pair.scale * pair.target * pair.target;
             if saddle > 0.0 {
-                p.hline(f, CURVES, saddle.log10(), 1.0, pal::DIM.a(0.6), true);
+                p.hline(f, CURVES, saddle.log10(), 1.0, ink(parts.saddle, pal::DIM.a(0.6)), true);
             }
         }
     }
@@ -2080,15 +2344,20 @@ impl Prod1 {
         let range = self.range(R_W, R_W + 1);
         if let Some(&(title, rect)) = charts.first() {
             let p = self.time_chart(f, lay, title, rect, r"the weights: $\textcolor{blue}{w_1}$ and $\textcolor{pink}{w_2}$ (descent's solid, the flow's dashed)", range, 4, false, true);
-            p.hline(f, CURVES, 0.0, 1.0, pal::DIM.a(0.4), false);
-            self.desc_curve(f, &p, DESC_CHART, |w| w[0], 1.8, OUTER);
-            self.desc_curve(f, &p, DESC_CHART2, |w| w[1], 1.8, INNER);
+            let parts = self.parts;
+            p.hline(f, CURVES, 0.0, 1.0, ink(parts.axes, pal::DIM.a(0.4)), false);
+            if parts.descent {
+                self.desc_curve(f, &p, DESC_CHART, |w| w[0], 1.8, OUTER);
+                self.desc_curve(f, &p, DESC_CHART2, |w| w[1], 1.8, INNER);
+            }
             // (both of the flow's in the one dashed batch)
-            if self.waiting {
-                away_line(f, FLOW_K, false, 1400);
-            } else {
-                for (i, color) in [(0usize, OUTER), (1, INNER)] {
-                    self.flow_curve(f, &p, |w| w[i], 1.5, color.mix(pal::WHITE, 0.35));
+            if parts.flow {
+                if self.waiting {
+                    away_line(f, FLOW_K, false, 1400);
+                } else {
+                    for (i, color) in [(0usize, OUTER), (1, INNER)] {
+                        self.flow_curve(f, &p, |w| w[i], 1.5, color.mix(pal::WHITE, 0.35));
+                    }
                 }
             }
         }
@@ -2100,17 +2369,24 @@ impl Prod1 {
         let f_lo = self.range(R_FACTOR, R_FACTOR);
         let fac = ([f_lo.0[0], 1.08], [f_lo.1[0], 1.08]);
         let (pair, eta) = (self.run.pair(), self.run.set.eta);
+        let parts = self.parts;
         if let Some(&(title, rect)) = charts.first() {
             let p = self.time_chart(f, lay, title, rect, r"the imbalance $w_1^2 - w_2^2$: the flow keeps it, each step multiplies it", imb, 4, false, false);
-            p.hline(f, CURVES, 0.0, 1.0, pal::DIM.a(0.4), false);
-            self.desc_curve(f, &p, DESC_CHART, imbalance2, 1.8, DESCENT);
-            self.flow_curve(f, &p, imbalance2, 1.6, FLOW);
+            p.hline(f, CURVES, 0.0, 1.0, ink(parts.axes, pal::DIM.a(0.4)), false);
+            if parts.descent {
+                self.desc_curve(f, &p, DESC_CHART, imbalance2, 1.8, DESCENT);
+            }
+            if parts.flow {
+                self.flow_curve(f, &p, imbalance2, 1.6, FLOW);
+            }
         }
         if let Some(&(title, rect)) = charts.get(1) {
             let p = self.time_chart(f, lay, title, rect, r"what each step multiplies it by, $1 - \eta^2 c^2 r^2$ (the flow: 1)", fac, 6, false, true);
-            p.hline(f, CURVES, 1.0, 1.4, FLOW.a(0.7), true);
-            p.hline(f, CURVES, 0.0, 1.0, pal::DIM.a(0.4), false);
-            self.desc_curve(f, &p, DESC_CHART2, |w| 1.0 - (eta * pair.scale * pair.residual(w)).powi(2), 1.8, DESCENT);
+            p.hline(f, CURVES, 1.0, 1.4, ink(parts.flow, FLOW.a(0.7)), true);
+            p.hline(f, CURVES, 0.0, 1.0, ink(parts.axes, pal::DIM.a(0.4)), false);
+            if parts.descent {
+                self.desc_curve(f, &p, DESC_CHART2, |w| 1.0 - (eta * pair.scale * pair.residual(w)).powi(2), 1.8, DESCENT);
+            }
         }
     }
 
@@ -2119,19 +2395,26 @@ impl Prod1 {
         let top = self.range(R_SHARP, R_SHARP);
         let (pair, flow_end) = (self.run.pair(), self.run.flow_end_sharpness());
         let eta = self.shown().eta;
+        let parts = self.parts;
         if let Some(&(title, rect)) = charts.first() {
             let p = self.time_chart(f, lay, title, rect, r"the sharpness $S$ where each run is, against $\textcolor{yellow}{2/\eta}$", ([0.0, top.0[1]], [0.0, top.1[1]]), 4, false, true);
-            self.desc_curve(f, &p, DESC_CHART, |w| pair.sharpness(w), 1.8, DESCENT);
-            self.flow_curve(f, &p, |w| pair.sharpness(w), 1.6, FLOW);
-            let limit = 2.0 / eta;
-            p.hline(f, CURVES, limit, 1.8, LIMIT, false);
-            let mut labels = Vec::new();
-            if limit <= top.0[1] {
-                labels.push(Label::new(Vec2::new(p.px_x(0.86 * p.x[1]), p.px_y(limit) - 4.0), Align2::RIGHT_BOTTOM, format!(r"$2/\eta = {}$: descent rests only below", short(limit, 2)), LIMIT).key("limit"));
-            } else {
-                labels.push(Label::new(Vec2::new(p.rect.1.x - 4.0, p.rect.0.y + 4.0), Align2::RIGHT_TOP, format!(r"$2/\eta = {}$, above", short(limit, 2)), LIMIT).key("limit"));
+            if parts.descent {
+                self.desc_curve(f, &p, DESC_CHART, |w| pair.sharpness(w), 1.8, DESCENT);
             }
-            if let Some(s) = flow_end.filter(|_| !self.waiting && self.film.ended()) {
+            if parts.flow {
+                self.flow_curve(f, &p, |w| pair.sharpness(w), 1.6, FLOW);
+            }
+            let limit = 2.0 / eta;
+            p.hline(f, CURVES, limit, 1.8, ink(parts.limit, LIMIT), false);
+            let mut labels = Vec::new();
+            if parts.words && parts.limit {
+                if limit <= top.0[1] {
+                    labels.push(Label::new(Vec2::new(p.px_x(0.86 * p.x[1]), p.px_y(limit) - 4.0), Align2::RIGHT_BOTTOM, format!(r"$2/\eta = {}$: descent rests only below", short(limit, 2)), LIMIT).key("limit"));
+                } else {
+                    labels.push(Label::new(Vec2::new(p.rect.1.x - 4.0, p.rect.0.y + 4.0), Align2::RIGHT_TOP, format!(r"$2/\eta = {}$, above", short(limit, 2)), LIMIT).key("limit"));
+                }
+            }
+            if let Some(s) = flow_end.filter(|_| !self.waiting && self.film.ended() && parts.words && parts.flow) {
                 labels.push(Label::new(Vec2::new(p.rect.1.x - 4.0, p.px_y(s) + 4.0), Align2::RIGHT_TOP, format!(r"where the flow ends: $S = {}$", num(s, 2)), FLOW).key("flow end"));
             }
             let moving = self.look.labels[L_TOP].place(f, p.rect, lay.small, LEADERS, labels);
@@ -2224,8 +2507,11 @@ impl Prod1 {
         } else {
             [format!(r"gradient descent, $\eta = {}$", short(s.eta, 3)), "gradient flow".to_string()]
         };
+        let parts = self.parts;
         for (m, (title, rect)) in maps.iter().enumerate() {
-            f.text_px(*title, &titles[m], lay.text, pal::TEXT, Align2::LEFT_TOP);
+            if parts.words {
+                f.text_px(*title, &titles[m], lay.text, pal::TEXT, Align2::LEFT_TOP);
+            }
             hud_rect(f, rect.0, rect.1, Color::hex(0x0B0F1A));
             if m == 0 && ready {
                 let map = &self.map;
@@ -2262,7 +2548,10 @@ impl Prod1 {
         let limit = 2.0 / s.eta;
         let at_limit = bar.0.x + (bar.1.x - bar.0.x) * sharp_share(limit, lo, hi);
         let seen = if limit > lo && limit < hi { 1.0 } else { 0.0 };
-        plot::line_of(f, MARKS, Vec2::new(at_limit, bar.0.y - 3.0), Vec2::new(at_limit, bar.1.y + 3.0), 2.0, LIMIT.a(seen));
+        plot::line_of(f, MARKS, Vec2::new(at_limit, bar.0.y - 3.0), Vec2::new(at_limit, bar.1.y + 3.0), 2.0, ink(parts.limit, LIMIT.a(seen)));
+        if !parts.words {
+            return;
+        }
         let small = lay.small;
         let scale = if lay.narrow {
             format!(r"$S$ where it lands: ${}$ to ${}$", short(lo, 2), short(hi, 1))
@@ -2322,13 +2611,18 @@ impl Prod1 {
         let Some(&(title, rect)) = charts.first() else { return };
         let top = self.look.ranges.get(R_HALF) as f64;
         let p = Plot::new(rect, [SIZE_LO, SIZE_HI], [0.0, top]);
-        f.text_px(title, r"when the product is half-way, at $a/2$, against the size of the start $|w|$", lay.text, pal::TEXT, Align2::LEFT_TOP);
+        let parts = self.parts;
+        if parts.words {
+            f.text_px(title, r"when the product is half-way, at $a/2$, against the size of the start $|w|$", lay.text, pal::TEXT, Align2::LEFT_TOP);
+        }
         if p.tiny() {
             return;
         }
-        self.look.axes[4].log_x(f, &p, p.x, r"$|w|$, the start's size, in its direction", lay.small);
-        let top_goal = self.axes_goal()[R_HALF] as f64;
-        self.look.axes[5].y(f, &p, [0.0, top_goal], "", lay.small);
+        if parts.axes {
+            self.look.axes[4].log_x(f, &p, p.x, r"$|w|$, the start's size, in its direction", lay.small);
+            let top_goal = self.axes_goal()[R_HALF] as f64;
+            self.look.axes[5].y(f, &p, [0.0, top_goal], "", lay.small);
+        }
         let s = self.set;
         let ready = !self.waiting && self.sizes.fits(&s);
         let n = if ready { self.sizes.flow.len() } else { 0 };
@@ -2348,20 +2642,24 @@ impl Prod1 {
                 _ => (Vec2::NAN, 0.0),
             })
             .collect();
-        dashed_even(f, FLOW_K, &flow, 500, 1.6, FLOW);
+        if parts.flow {
+            dashed_even(f, FLOW_K, &flow, 500, 1.6, FLOW);
+        }
         // descent's, dots
         let mut line = Vec::with_capacity(SIZES);
         for i in 0..SIZES {
             let at = self.sizes.desc.get(i).copied().flatten().filter(|_| i < n).map_or(Vec2::NAN, |t| p.at(size_at(i).log10(), t));
-            dot_in(f, D_SIZES, at, p.rect, 5.0, DESCENT);
+            dot_in(f, D_SIZES, at, p.rect, 5.0, ink(parts.descent, DESCENT));
             line.push((if at.is_finite() { at.max(p.rect.0).min(p.rect.1) } else { at }, if at.is_finite() && plot::within(at, p.rect, 0.5) { 0.6 } else { 0.0 }));
         }
-        seen_line(f, DESC_CHART, false, &line, 1.2, DESCENT);
+        if parts.descent {
+            seen_line(f, DESC_CHART, false, &line, 1.2, DESCENT);
+        }
         // this start's own, on both
         let r = s.start[0].hypot(s.start[1]);
         let own = |t: Option<f64>| t.filter(|_| !self.waiting).map_or(Vec2::NAN, |t| p.at(r.max(1e-300).log10(), t));
-        dot_in(f, D_SIZES, own(self.run.half_flow), p.rect, 8.0, FLOW);
-        dot_in(f, D_SIZES, own(self.run.half_desc.map(|k| k as f64 * s.eta)), p.rect, 8.0, DESCENT);
+        dot_in(f, D_SIZES, own(self.run.half_flow), p.rect, 8.0, ink(parts.flow, FLOW));
+        dot_in(f, D_SIZES, own(self.run.half_desc.map(|k| k as f64 * s.eta)), p.rect, 8.0, ink(parts.descent, DESCENT));
         // the law for a balanced start, ln(a/p₀ − 1)/(2ca), where p₀ = |w|² w₁w₂/|w|²
         let d = direction(s.start);
         let law: Vec<([f64; 2], f32)> = (0..=120)
@@ -2378,8 +2676,11 @@ impl Prod1 {
         let x = p.px_x(r.max(1e-300).log10());
         let seen = if !self.waiting && x >= p.rect.0.x && x <= p.rect.1.x { 0.5 } else { 0.0 };
         plot::line_of(f, MARKS, Vec2::new(x.max(p.rect.0.x).min(p.rect.1.x), p.rect.0.y), Vec2::new(x.max(p.rect.0.x).min(p.rect.1.x), p.rect.1.y), 1.0, DESCENT.a(seen));
-        let mut labels = vec![Label::new(Vec2::new(x + 6.0, p.rect.0.y + 4.0), Align2::LEFT_TOP, "this start", DESCENT).or(Vec2::new(x - 6.0, p.rect.0.y + 4.0), Align2::RIGHT_TOP).key("this")];
-        labels.push(Label::new(p.at(SIZE_LO + 0.3, 0.0) + Vec2::new(0.0, -6.0), Align2::LEFT_BOTTOM, r"$\ln(a/p_0 - 1)/(2ca)$, exact where $w_1 = w_2$", TARGET.a(0.8)).key("law"));
+        let mut labels = Vec::new();
+        if parts.words {
+            labels.push(Label::new(Vec2::new(x + 6.0, p.rect.0.y + 4.0), Align2::LEFT_TOP, "this start", DESCENT).or(Vec2::new(x - 6.0, p.rect.0.y + 4.0), Align2::RIGHT_TOP).key("this"));
+            labels.push(Label::new(p.at(SIZE_LO + 0.3, 0.0) + Vec2::new(0.0, -6.0), Align2::LEFT_BOTTOM, r"$\ln(a/p_0 - 1)/(2ca)$, exact where $w_1 = w_2$", TARGET.a(0.8)).key("law"));
+        }
         let moving = self.look.labels[L_TOP].place(f, p.rect, lay.small, LEADERS, labels);
         self.look.labels_moving |= moving;
     }
@@ -2435,6 +2736,30 @@ impl Prod1 {
         let names: Vec<&str> = Lens::ALL.iter().map(|l| l.word()).collect();
         if ui::choice(ui, &names, &mut lens) {
             self.lens = Lens::ALL[lens];
+            self.parts.charts = true;
+        }
+
+        // what the picture draws, a switch for each kind of thing on it
+        if bench::fold(ui, "On the picture", false, &self.parts.note()) {
+            let mut p = self.parts;
+            bench::fade(ui, &mut p.levels_on, &mut p.levels, OPT_LEVELS);
+            bench::option(ui, &mut p.floor, OPT_FLOOR);
+            bench::option(ui, &mut p.limit, OPT_LIMIT);
+            bench::option(ui, &mut p.kept, OPT_KEPT);
+            bench::option(ui, &mut p.saddle, OPT_SADDLE);
+            bench::option(ui, &mut p.descent, OPT_DESCENT);
+            bench::option(ui, &mut p.flow, OPT_FLOW);
+            bench::option(ui, &mut p.target, OPT_TARGET);
+            bench::option(ui, &mut p.axes, OPT_AXES);
+            bench::option(ui, &mut p.words, OPT_WORDS);
+            bench::option(ui, &mut p.data, OPT_DATA);
+            bench::option(ui, &mut p.charts, OPT_CHARTS);
+            match ui::buttons(ui, &["everything", "a bare picture"]) {
+                Some(0) => p = Parts::FULL,
+                Some(1) => p = Parts::BARE,
+                _ => {}
+            }
+            self.parts = p;
         }
 
         ui::section(ui, "Things to try");
@@ -2494,6 +2819,11 @@ impl Prod1 {
         ui::section(ui, "The controls");
         ui::term(ui, "The slope $a$ and $c$:", r"set them with the sliders, or drag the green dot on the slope and the grey one on the $x$ axis, at $\sqrt c$. $c$ multiplies every rate and every curvature: doubling it does to descent what doubling $\eta$ does, and makes the flow do everything in half the time.");
         ui::term(ui, "The start and the step:", r"type the start's two weights, drag the cyan dot in the plane, or press a start on a map. The step $\eta$ can also be set by dragging the yellow dot of $2/\eta$ on the sharpness chart.");
+        ui::term(
+            ui,
+            "On the picture:",
+            "a switch for each kind of thing drawn, and beside the level lines a slider that makes them fainter. The button \"a bare picture\" leaves the two runs' paths, their points now and the cyan dot of the start, and puts away the picture of the data and the charts, with their dots; \"everything\" brings the rest back. A thing to try leaves the switches as they are, but for turning on what its words point at (the chart, the yellow stretch, the purple dot); a click on a lens's tab over the picture brings the charts back.",
+        );
 
         ui::section(ui, "Reading the picture");
         ui::key(
@@ -3045,6 +3375,119 @@ mod tests {
         assert!(!scene.film.playing && close(scene.film.at(), scene.set.eta, 1e-9));
         scene.step_once();
         assert!(close(scene.film.at(), 2.0 * scene.set.eta, 1e-9));
+    }
+
+    /// The keys of the names on the plane, as the scene stands (in a desktop's window).
+    fn plane_keys(scene: &Prod1) -> Vec<String> {
+        let p = Prod1::plane_plot(&Layout::of(Vec2::new(1600.0, 1000.0), 0.0));
+        scene.plane_labels(&p).iter().map(|l| format!("{l:?}").split("Tag(\"").nth(1).and_then(|k| k.split('"').next()).unwrap_or("").to_string()).collect()
+    }
+
+    /// "A bare picture" leaves the two runs' paths and switches off everything else that
+    /// has a switch, "everything" brings it all back, and the names on the plane are
+    /// drawn only with the words and with the thing each names (the axes' with the axes).
+    #[test]
+    fn a_bare_picture_leaves_the_paths_and_everything_brings_the_rest_back() {
+        let mut bare = Parts::BARE;
+        let on: String = bare.switches().into_iter().filter(|(_, on)| **on).map(|(letter, _)| letter).collect();
+        assert_eq!((on.as_str(), Parts::BARE.off().as_str()), ("dg", "lfyksaxtpc"));
+        let mut full = Parts::FULL;
+        assert!(full.switches().into_iter().all(|(_, on)| *on) && full.levels == 1.0 && Parts::FULL.off().is_empty());
+        let mut letters: Vec<char> = full.switches().into_iter().map(|(letter, _)| letter).collect();
+        letters.sort();
+        letters.dedup();
+        assert_eq!(letters.len(), 12, "a letter for each switch");
+        assert!(Prod1::new().parts == Parts::FULL);
+        // the end of "too long for where the flow lands": every name but the crossing's
+        let mut scene = run(5);
+        let all = ["start", "saddle", "floor", "limit", "flow end", "descent end", "w1", "w2"];
+        assert_eq!(plane_keys(&scene), all);
+        scene.parts = Parts::BARE;
+        assert!(plane_keys(&scene).is_empty());
+        scene.parts = Parts::FULL;
+        assert_eq!(plane_keys(&scene), all);
+        // each switch takes its own names with it, and only those
+        for (letter, gone) in [('f', vec!["floor"]), ('y', vec!["limit"]), ('s', vec!["saddle"]), ('g', vec!["flow end"]), ('d', vec!["descent end"]), ('x', vec!["w1", "w2"]), ('t', all[..6].to_vec())] {
+            let mut parts = Parts::FULL;
+            for (l, on) in parts.switches() {
+                *on = l != letter;
+            }
+            scene.parts = parts;
+            let keys = plane_keys(&scene);
+            assert!(all.iter().all(|k| keys.contains(&k.to_string()) != gone.contains(k)), "{letter}: {keys:?}");
+        }
+        // from the wrong side, the crossing's name goes with the curves of what is kept
+        let mut scene = run(7);
+        assert!(plane_keys(&scene).contains(&"crossing".to_string()));
+        scene.parts.kept = false;
+        assert!(!plane_keys(&scene).contains(&"crossing".to_string()));
+        // what the folded part of the panel says
+        let mut one = Parts::FULL;
+        one.floor = false;
+        let faint = Parts { levels: 0.4, ..Parts::FULL };
+        assert_eq!([Parts::FULL.note(), Parts::BARE.note(), one.note(), faint.note()], ["", "bare", "1 hidden", "fainter"]);
+    }
+
+    /// A link carries what is switched off (and how faint the level lines are), and leads
+    /// back to it; with everything on it carries nothing more than it did, and a link
+    /// that says nothing of the switches, as every older one, opens with everything on.
+    #[test]
+    fn a_link_carries_the_switches_and_an_old_one_opens_with_everything_on() {
+        assert_eq!(Prod1::new().link(), None);
+        let mut scene = Prod1::new();
+        scene.parts.limit = false;
+        scene.parts.words = false;
+        let link = scene.link().expect("a link");
+        assert_eq!(link, "a=1&c=1&eta=0.1&w=0.1,0.1&lens=product&off=yt");
+        let mut other = Prod1::new();
+        other.open_link(&link);
+        assert!(other.parts == scene.parts && other.link() == Some(link));
+        for parts in [Parts::BARE, Parts { levels: 0.4, ..Parts::FULL }, Parts { levels_on: false, levels: 0.25, charts: false, ..Parts::FULL }] {
+            scene.hand(setting(-0.7, 2.5, 0.37, 1.25, -0.125));
+            scene.parts = parts;
+            let link = scene.link().expect("a link");
+            let mut other = Prod1::new();
+            other.open_link(&link);
+            assert!(other.parts == parts && other.set == scene.set && other.link() == Some(link.clone()), "{link}");
+        }
+        // everything on: the link as it always was
+        scene.parts = Parts::FULL;
+        assert_eq!(scene.link().as_deref(), Some("a=-0.7&c=2.5&eta=0.37&w=1.25,-0.125&lens=product"));
+        // an old link opens with everything on, whatever was switched off before
+        let mut old = Prod1::new();
+        old.parts = Parts::BARE;
+        old.open_link("a=-0.7&c=2.5&eta=0.37&w=1.25,-0.125&lens=ends");
+        assert!(old.parts == Parts::FULL && old.lens == Lens::Ends);
+        // what cannot be read: as faint as the slider goes at most, and no switch it knows
+        for (state, levels) in [("off=zz&levels=7", 1.0), ("levels=0.01", FAINTEST), ("levels=nan", 1.0), ("levels=x", 1.0)] {
+            let mut odd = Prod1::new();
+            odd.open_link(state);
+            assert!(odd.parts == Parts { levels, ..Parts::FULL }, "{state}: {:?}", odd.parts);
+        }
+    }
+
+    /// A thing to try leaves the switches as they are, but for turning on what its
+    /// caption points at on the picture.
+    #[test]
+    fn the_things_to_try_turn_on_only_what_their_words_point_at() {
+        let pointers = [(1, "The chart has"), (1, "(white)"), (1, "(cyan)"), (3, "the direction that leads away"), (5, "the yellow stretch"), (6, "(left)"), (6, "(red)"), (7, "(the purple dot)")];
+        for (k, words) in pointers {
+            assert!(TRIALS[k].caption.contains(words), "{k}: {words}");
+        }
+        let letters = Parts::BARE.off() + "dg";
+        for (k, t) in TRIALS.iter().enumerate() {
+            assert!(t.shows.chars().all(|letter| letters.contains(letter)), "{k}");
+            let mut scene = Prod1::new();
+            scene.parts = Parts { levels: 0.5, ..Parts::BARE };
+            scene.set_up(k);
+            let mut want = Parts { levels: 0.5, ..Parts::BARE };
+            want.turn_on(t.shows);
+            assert!(scene.parts == want, "{k}: {:?}", scene.parts);
+            let mut scene = Prod1::new();
+            scene.set_up(k);
+            assert!(scene.parts == Parts::FULL, "{k}");
+        }
+        assert_eq!(TRIALS.iter().map(|t| t.shows).collect::<Vec<_>>(), ["", "cdg", "", "s", "", "y", "c", "k"]);
     }
 
     /// Everything fits the canvas, from a phone to a desktop.

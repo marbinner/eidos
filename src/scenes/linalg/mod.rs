@@ -17,7 +17,8 @@ crate::scenes::topic!(
     expm, expskew, expsum, matfun, modes,
 );
 
-mod bench;
+// (the benches' panel helpers serve any scene with many controls, in other topics too)
+pub(crate) mod bench;
 mod shift;
 mod spectrum;
 

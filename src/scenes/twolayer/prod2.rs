@@ -19,6 +19,7 @@
 
 use super::*;
 use crate::math::product::{aligned, imbalance, plateaus, strengths, Mat, Pair, Svd, Task};
+use crate::scenes::linalg::bench;
 use crate::scenes::stats::plot::{self, Axis, Film, Glide, Label, Labels, Plot, Rect, AXES, CURVES, MARKS, OWN};
 use glam::DVec2;
 
@@ -874,6 +875,9 @@ struct Trial {
     caption: &'static str,
     setting: Setting,
     lens: Lens,
+    /// What its words point at on the picture: switched on with it (the rest of the
+    /// picture is left as the visitor has it).
+    points_at: &'static [Mark],
 }
 
 /// The target most experiments use: s = (2, 0.6), the inputs' directions turned 15° and
@@ -890,48 +894,64 @@ const TRIALS: [Trial; 8] = [
         caption: r"A small start, out of line (entries of spread 0.01), and a target that stretches by $s_1 = 2$ and $s_2 = 0.6$. The map is a speck at the origin that grows into a needle along $u_1$ and only then fattens along $u_2$: under the flow the first mode is half learned at $t = 2.24$, the second at $t = 7.26$ (descent with $\eta = 0.1$: 2.41 and 7.42). In between, the loss rests near $\tfrac12 s_2^2 = 0.18$ (the loss lens), at a saddle that holds the first mode and none of the second. To the hundredth, each mode waits as a pair of numbers would, $\ln(s_k/p_k - 1)/(2s_k)$, with $p_1 = |c_1|^2$ and $p_2 = |c_2|^2 - (c_1 \cdot c_2)^2/|c_1|^2$ from the start's growing part (Words): 2.24 and 7.26. The strengths stay within 0.0001 of that part's run (wide, faint).",
         setting: Setting { target: STRETCH, start: out_of_line(0.01, 3), hidden: 2, eta: 0.1 },
         lens: Lens::Strengths,
+        // (both rules' times, the level ½s₂² of the loss lens, the part's run, wide and faint)
+        points_at: &[Mark::Descent, Mark::Flow, Mark::Target, Mark::Reference],
     },
     Trial {
         button: "equal sizes: both at once",
         caption: r"The target is a turn by 45° that stretches every direction by 1.2: $s_1 = s_2 = 1.2$, so every direction is a mode and none comes first. From the same small start both of the map's singular values rise at the same rate, each from what the start's growing part holds of it (the eigenvalues of $M_0$, $3.2 \times 10^{-4}$ and $7.9 \times 10^{-5}$): half-way at $t = 3.42$ and $4.01$ under the flow, as $\ln(s/\lambda - 1)/(2s)$ says, 0.59 apart where the stretch of the first experiment put 5.02 between its two. The map's directions do not wait: from $t = 2$ on, its first input direction stays within 0.2° of 46°.",
         setting: Setting { target: Target { s: [1.2, 1.2], ..STRETCH }, start: out_of_line(0.01, 3), hidden: 2, eta: 0.1 },
         lens: Lens::Strengths,
+        // (the target's turn and its levels, the flow's times)
+        points_at: &[Mark::Flow, Mark::Target],
     },
     Trial {
         button: "lined up: two pairs of numbers",
         caption: r"Lined up with the target, each mode passes through a hidden unit of its own and is exactly a pair of numbers of the scene with two numbers, with the slope $s_k$. Both start at $(0.4, 0.1)$, $W_1$ four times $W_2$. In the pairs lens each moves along the hyperbola $x^2 - y^2 = 0.15$ that the flow keeps, mode 1 to its floor $xy = 2$ at $(1.44, 1.39)$, mode 2 to $xy = 0.6$ at $(0.82, 0.73)$. The strengths lie on the pairs' own curves (wide, faint) to $10^{-9}$ under the flow, and under descent step for step, to rounding.",
         setting: Setting { target: STRETCH, start: Start { kind: Kind::LinedUp, size: 0.2, ratio: 2.0, seed: 1 }, hidden: 2, eta: 0.1 },
         lens: Lens::Pairs,
+        // (both rules' pairs, the hyperbola the flow keeps, the floors, the pairs' own curves)
+        points_at: &[Mark::Descent, Mark::Flow, Mark::Kept, Mark::Target, Mark::Reference],
     },
     Trial {
         button: "out of line: the turn before the growth",
         caption: r"A start of entries of spread 0.001, out of line: in the lens of the two layers, $W_2$ reads 48° away from $v_1$, $W_1$ writes 70° away from $u_1$, and the two layers' hidden directions are 39° apart. All three angles are under 5° from $t = 2.00$ on, while the first strength is still 0.0018; it is half learned only at $t = 3.75$. The directions are found while the weights are small, and only then do they grow. The two layers grow together: their largest singular values are never more than 0.002 apart.",
         setting: Setting { target: STRETCH, start: out_of_line(0.001, 5), hidden: 2, eta: 0.05 },
         lens: Lens::Layers,
+        // (its angles and times are the flow's)
+        points_at: &[Mark::Flow],
     },
     Trial {
         button: "a large start: everything at once",
         caption: r"Entries of spread 0.7: the start already holds much of both modes (strengths 0.96 and 0.32). There is no pause: the loss falls from 1.58 to below 0.01 by $t = 1.12$ under the flow. It ends at zero loss, but not at the flattest place, for its two layers end unequal, $\sigma_1(W_1) = 1.81$ and $\sigma_1(W_2) = 1.11$: $S = \sigma_1(W_1)^2 + \sigma_1(W_2)^2 = 4.50$ (4.51 under descent), where a small start ends at $2s_1 = 4$. At zero loss $S \ge 2s_1$, with equality only when the two layers share the first mode evenly.",
         setting: Setting { target: STRETCH, start: out_of_line(0.7, 3), hidden: 2, eta: 0.05 },
         lens: Lens::Sharpness,
+        // (both rules' ends, and the level 2s₁, the flattest place)
+        points_at: &[Mark::Descent, Mark::Flow, Mark::Target],
     },
     Trial {
         button: "a narrow middle",
         caption: r"One hidden unit: the map has rank 1, its ellipse is a segment, and it can hold one mode at most. From a small start it learns the first (half at $t = 3.43$ under the flow) and stops there: the loss stays at $\tfrac12 s_2^2 = 0.18$, now the least it can reach, and the map goes to the best map of rank 1, $s_1 u_1 v_1^\top$. With $s_1 = s_2$ (try it) no direction is better than another: from this start the run ends with the input direction of the start's growing part, 92°, where $v_1$ is at 15° (it starts at 136°).",
         setting: Setting { target: STRETCH, start: out_of_line(0.01, 3), hidden: 1, eta: 0.1 },
         lens: Lens::Loss,
+        // (the flow's time, and the level ½s₂² the loss stays at)
+        points_at: &[Mark::Flow, Mark::Target],
     },
     Trial {
         button: "a longer step",
         caption: r"$\eta = 0.55$, longer than $1/s_1 = 0.5$: every point of zero loss has $S \ge 2s_1 = 4 > 2/\eta = 3.64$, so none can hold descent. The flow, from the same start, learns both modes and ends at $S = 4.00$. Descent learns the second mode as the flow does, but the first, the sharper, has nowhere to rest: it ends hopping for ever between strengths 1.33 and 2.49, the loss 0.12 and 0.23 by turns, just as the first mode's own pair of numbers does with this step (more on such bounces in the scene “Too sharp to stay”). With $\eta$ between $1/s_1$ and $1/s_2 = 1.67$ the first mode's pair has no point of its floor flat enough, and the second's has.",
         setting: Setting { target: STRETCH, start: out_of_line(0.01, 3), hidden: 2, eta: 0.55 },
         lens: Lens::Sharpness,
+        // (both rules' ends, the level 2s₁ and the line 2/η)
+        points_at: &[Mark::Descent, Mark::Flow, Mark::Target, Mark::Limit],
     },
     Trial {
         button: "a flip, from the wrong side",
         caption: r"The target turns the plane over ($\det A = -1.2$) and the start does not ($\det P = 0.039$): its second strength is $-0.20$. Since $\det P = \det W_1 \det W_2$ moves continuously along the flow, it has to pass through 0 on the way: at $t = 1.04$ under the flow the map flattens onto a line, its ellipse a segment, and then opens out the other way round (its second strength passes 0 a moment before, at 1.03). Descent's steps jump that moment (its second strength changes sign between $t = 1.0$ and $1.1$). Then the second mode is learned as from a small start: half at $t = 3.01$.",
         setting: Setting { target: Target { flip: true, ..STRETCH }, start: Start { kind: Kind::WrongSide, size: 0.5, ratio: 1.2, seed: 1 }, hidden: 2, eta: 0.1 },
         lens: Lens::Strengths,
+        // (the target that turns the plane over, both rules' moments)
+        points_at: &[Mark::Descent, Mark::Flow, Mark::Target],
     },
 ];
 
@@ -945,6 +965,294 @@ const PRESETS: [(&str, Target); 4] = [
     ("a squash onto a line", Target { s: [1.6, 0.0], ..STRETCH }),
     ("a flip", Target { flip: true, ..STRETCH }),
 ];
+
+// ----- what the picture shows ------------------------------------------------------------
+
+/// The kinds of thing on the picture that a switch can take away, as the drawing asks
+/// after them (`Shown::seen`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    /// Each rule's own marks: its product's ellipse on the plane and where it sends v₁
+    /// and v₂, its lines on the charts and its points on the pairs' chart (and
+    /// descent's, the dot and the line of this run's step on the chart of steps).
+    Descent,
+    Flow,
+    /// The paths on the plane of where each rule has sent v₁ and v₂ so far.
+    DescentPaths,
+    FlowPaths,
+    /// The wide, faint reference curves under the strengths, and the grey line in
+    /// proportion to η on the chart of steps.
+    Reference,
+    /// The hyperbolas the flow keeps, on the pairs' chart.
+    Kept,
+    /// The target's ellipse and half-axes on the plane, its levels on the charts (sₖ,
+    /// √sₖ, 2s₁, where the loss can pause) and the floors xy = sₖ.
+    Target,
+    /// The circle of inputs, and v₁ and v₂ on it.
+    Inputs,
+    /// The line 2/η on the sharpness chart.
+    Limit,
+    /// The axes with their numbers (on the plane, and along every chart); the faint
+    /// lines across the charts over time at the ticks.
+    Axes,
+    Grid,
+    /// The sentences on the picture: the key under the plane, the line under each
+    /// lens's heading and the words at its foot.
+    Words,
+    /// The matrices under the plane.
+    Matrices,
+}
+
+impl Mark {
+    #[cfg(test)]
+    const ALL: [Mark; 13] = [
+        Mark::Descent,
+        Mark::Flow,
+        Mark::DescentPaths,
+        Mark::FlowPaths,
+        Mark::Reference,
+        Mark::Kept,
+        Mark::Target,
+        Mark::Inputs,
+        Mark::Limit,
+        Mark::Axes,
+        Mark::Grid,
+        Mark::Words,
+        Mark::Matrices,
+    ];
+}
+
+/// Which kinds of thing the picture draws, and how strongly the faint ones are drawn
+/// (from faint to 1): the part of the panel "On the picture", for a visitor who wants a
+/// barer picture. The headings and the line under the plane's, the charts' backings and
+/// titles, the film's moment on them, the dots of the chart of steps and the handles are
+/// drawn whatever it says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shown {
+    descent: bool,
+    flow: bool,
+    paths: bool,
+    paths_strength: f32,
+    target: bool,
+    inputs: bool,
+    reference: bool,
+    reference_strength: f32,
+    kept: bool,
+    limit: bool,
+    axes: bool,
+    grid: bool,
+    grid_strength: f32,
+    /// The names on the picture: of the half-axes, of v₁ and v₂, of the levels and the
+    /// floors, at the tips of the lines; each only while what it names is drawn.
+    names: bool,
+    words: bool,
+    matrices: bool,
+}
+
+/// All of a thing (1), or none of it (0).
+fn lit(on: bool) -> f32 {
+    if on {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// How strongly a thing with a slider beside its switch is drawn.
+fn strength(on: bool, strength: f32) -> f32 {
+    if on {
+        strength
+    } else {
+        0.0
+    }
+}
+
+/// `color` with its alpha scaled by `k`: as it is at 1, unseen in its place at 0 (for a
+/// mark whose batch must keep its count, or a name that must keep its room).
+fn dimmed(color: Color, k: f32) -> Color {
+    if k >= 1.0 {
+        color
+    } else {
+        color.a(color.0[3] as f32 / 255.0 * k.max(0.0))
+    }
+}
+
+/// The faint end of a slider beside a switch (`bench::fade`'s).
+const FAINTEST: f32 = 0.15;
+
+impl Shown {
+    const FULL: Shown = Shown {
+        descent: true,
+        flow: true,
+        paths: true,
+        paths_strength: 1.0,
+        target: true,
+        inputs: true,
+        reference: true,
+        reference_strength: 1.0,
+        kept: true,
+        limit: true,
+        axes: true,
+        grid: true,
+        grid_strength: 1.0,
+        names: true,
+        words: true,
+        matrices: true,
+    };
+    /// The two rules' paths and their moving points (and the handles, which are always
+    /// there), and nothing else.
+    const BARE: Shown = Shown { target: false, inputs: false, reference: false, kept: false, limit: false, axes: false, grid: false, names: false, words: false, matrices: false, ..Shown::FULL };
+
+    /// How much of a kind of thing is seen: 1 as it always was, less where its slider
+    /// has made it fainter, 0 where it is switched off.
+    fn seen(&self, mark: Mark) -> f32 {
+        let paths = strength(self.paths, self.paths_strength);
+        match mark {
+            Mark::Descent => lit(self.descent),
+            Mark::Flow => lit(self.flow),
+            Mark::DescentPaths => lit(self.descent) * paths,
+            Mark::FlowPaths => lit(self.flow) * paths,
+            Mark::Reference => strength(self.reference, self.reference_strength),
+            Mark::Kept => lit(self.kept),
+            Mark::Target => lit(self.target),
+            Mark::Inputs => lit(self.inputs),
+            Mark::Limit => lit(self.limit),
+            Mark::Axes => lit(self.axes),
+            Mark::Grid => strength(self.grid, self.grid_strength),
+            Mark::Words => lit(self.words),
+            Mark::Matrices => lit(self.matrices),
+        }
+    }
+
+    fn shows(&self, mark: Mark) -> bool {
+        self.seen(mark) > 0.0
+    }
+
+    /// How much of the name of a thing is seen: all of it while the names are on and
+    /// the thing is drawn at all, and none otherwise.
+    fn name(&self, of: Mark) -> f32 {
+        lit(self.names && self.shows(of))
+    }
+
+    /// Switch a kind of thing on (an experiment whose words point at it).
+    fn turn_on(&mut self, mark: Mark) {
+        match mark {
+            Mark::Descent => self.descent = true,
+            Mark::Flow => self.flow = true,
+            Mark::DescentPaths => (self.descent, self.paths) = (true, true),
+            Mark::FlowPaths => (self.flow, self.paths) = (true, true),
+            Mark::Reference => self.reference = true,
+            Mark::Kept => self.kept = true,
+            Mark::Target => self.target = true,
+            Mark::Inputs => self.inputs = true,
+            Mark::Limit => self.limit = true,
+            Mark::Axes => self.axes = true,
+            Mark::Grid => self.grid = true,
+            Mark::Words => self.words = true,
+            Mark::Matrices => self.matrices = true,
+        }
+    }
+
+    /// The switches, each by a letter, for a link.
+    fn switches(&mut self) -> [(char, &mut bool); 13] {
+        [
+            ('d', &mut self.descent),
+            ('f', &mut self.flow),
+            ('p', &mut self.paths),
+            ('t', &mut self.target),
+            ('i', &mut self.inputs),
+            ('r', &mut self.reference),
+            ('k', &mut self.kept),
+            ('l', &mut self.limit),
+            ('a', &mut self.axes),
+            ('g', &mut self.grid),
+            ('n', &mut self.names),
+            ('w', &mut self.words),
+            ('m', &mut self.matrices),
+        ]
+    }
+
+    /// The sliders, each by the letter of its switch.
+    fn sliders(&mut self) -> [(char, &mut f32); 3] {
+        [('p', &mut self.paths_strength), ('r', &mut self.reference_strength), ('g', &mut self.grid_strength)]
+    }
+
+    /// What a link adds for them: the letters of the switches that are off, and the
+    /// strengths of the sliders below full. Nothing while everything is on at full
+    /// strength, so that a link made before there were switches means just that.
+    fn link(mut self) -> String {
+        let off: String = self.switches().into_iter().filter(|(_, on)| !**on).map(|(letter, _)| letter).collect();
+        let faint: Vec<String> = self.sliders().into_iter().filter(|(_, s)| **s < 1.0).map(|(letter, s)| format!("{letter}{}", bench::link_number(*s))).collect();
+        let mut out = String::new();
+        if !off.is_empty() {
+            out += &format!("&off={off}");
+        }
+        if !faint.is_empty() {
+            out += &format!("&faint={}", faint.join(","));
+        }
+        out
+    }
+
+    /// Take up a part of a link that is theirs (`off`, `faint`); what cannot be read is
+    /// left as it is.
+    fn open(&mut self, key: &str, value: &str) {
+        match key {
+            "off" => {
+                for (letter, on) in self.switches() {
+                    *on = !value.contains(letter);
+                }
+            }
+            "faint" => {
+                for part in value.split(',') {
+                    let (Some(letter), Some(number)) = (part.chars().next(), part.get(1..)) else { continue };
+                    let Some(v) = number.parse::<f32>().ok().filter(|v| v.is_finite()) else { continue };
+                    for (l, at) in self.sliders() {
+                        if l == letter {
+                            *at = v.clamp(FAINTEST, 1.0);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// What the heading of their part of the panel says of them while it is folded:
+    /// how many switches are off, or that something is fainter; nothing while
+    /// everything is on at full strength.
+    fn note(mut self) -> String {
+        let off = self.switches().into_iter().filter(|(_, on)| !**on).count();
+        let faint = self.sliders().into_iter().any(|(_, s)| *s < 1.0);
+        match (off, faint) {
+            (0, false) => String::new(),
+            (0, true) => "fainter".to_string(),
+            (n, _) => format!("{n} off"),
+        }
+    }
+}
+
+const OPT_DESCENT: bench::Control = (
+    "gradient descent",
+    r"Its marks, in cyan: its product's ellipse on the plane and where it sends $v_1$ and $v_2$, its lines on the charts, its points on the pairs' chart, and the dot and the line of this run's step on the chart of steps.",
+);
+const OPT_FLOW: bench::Control = ("gradient flow", r"Its marks, white and dashed: its product's ellipse on the plane and where it sends $v_1$ and $v_2$, and its lines on the charts.");
+const OPT_PATHS: bench::Control = ("the paths of $v_1$ and $v_2$", r"On the plane, faint: where each rule has sent $v_1$ and $v_2$ so far. The slider beside it makes them fainter.");
+const OPT_TARGET: bench::Control = (
+    "the target's marks",
+    r"In green: the target's ellipse and its half-axes $Av_1$ and $Av_2$ on the plane (their tips stay, to be dragged), its levels on the charts ($s_k$, $\sqrt{s_k}$, $2s_1$, where the loss can pause) and the floors $xy = s_k$.",
+);
+const OPT_INPUTS: bench::Control = ("the circle of inputs, $v_1$ and $v_2$", r"On the plane: the circle the maps are drawn on, and the target's input directions $v_1$ and $v_2$ on it ($v_1$'s tip stays, to be dragged).");
+const OPT_REFERENCE: bench::Control = (
+    "the reference curves",
+    r"Wide and faint, under the strengths: what each mode's pair of numbers does, or the start's growing part alone; and the grey line in proportion to $\eta$ on the chart of steps. The slider beside it makes them fainter.",
+);
+const OPT_KEPT: bench::Control = ("the hyperbolas the flow keeps", r"In purple, on the pairs' chart of a lined-up start: the hyperbola along which each mode's $x^2 - y^2$ stays as it starts.");
+const OPT_LIMIT: bench::Control = (r"the line $2/\eta$", r"In yellow, on the sharpness chart: the sharpest place descent can rest at with this step. Its handle stays, to be dragged.");
+const OPT_AXES: bench::Control = ("the axes and their numbers", "The axes through the plane's origin, with a tick at each whole number, and every chart's axes with their numbers and names.");
+const OPT_GRID: bench::Control = ("the grid across the charts", "Faint lines across each chart over time, at the numbers of its axis. The slider beside it makes them fainter.");
+const OPT_NAMES: bench::Control = ("names on the picture", r"The names of the half-axes and of $v_1$ and $v_2$, of the levels and the floors, and at the tips of the lines.");
+const OPT_WORDS: bench::Control = ("the sentences", "The key under the plane, the line under each lens's heading and the words at its foot.");
+const OPT_MATRICES: bench::Control = ("the matrices under the plane", r"$W_1$, $W_2$ and their product for each rule at the film's moment, and the target $A$, where there is room for them.");
 
 // ----- the scene -------------------------------------------------------------------------
 
@@ -965,6 +1273,8 @@ pub struct Prod2 {
     clock: f64,
     hand_at: f64,
     look: Look,
+    /// Which kinds of thing are drawn (the visitor's switches).
+    shown: Shown,
     canvas: Option<Vec2>,
     dragging: bool,
 }
@@ -1013,15 +1323,20 @@ impl Prod2 {
         let work = Work::new(t.setting);
         let mut film = Film::new(work.horizon, FILM_SECONDS);
         film.play();
-        let mut s = Prod2 { setting: work.setting, work, lens: t.lens, film, clock: 0.0, hand_at: f64::NEG_INFINITY, look: Look::default(), canvas: None, dragging: false };
+        let mut s = Prod2 { setting: work.setting, work, lens: t.lens, film, clock: 0.0, hand_at: f64::NEG_INFINITY, look: Look::default(), shown: Shown::FULL, canvas: None, dragging: false };
         s.snap_look();
         s
     }
 
     /// Set up experiment `k`: everything it depends on, and the film from the start.
+    /// What its words point at on the picture is switched on; the rest of the picture is
+    /// left as the visitor has it (a picture made bare stays bare).
     fn set_up(&mut self, k: usize) {
         let Some(t) = TRIALS.get(k) else { return };
         self.lens = t.lens;
+        for mark in t.points_at {
+            self.shown.turn_on(*mark);
+        }
         self.ask(t.setting);
         self.film.play();
     }
@@ -1458,6 +1773,16 @@ fn reveal_dashed(f: &mut Frame, p: &Plot, kind: u8, points: &[(f64, f64)], upto:
     dashed_line(f, kind, &screen, p.rect, upto, n, width, color);
 }
 
+/// Faint lines across a chart at the ticks of its y axis, as `Plot::y_grid` draws them,
+/// `strength` times as strong (1: just as it does).
+fn y_grid(f: &mut Frame, p: &Plot, strength: f32) {
+    let (min, max) = p.rect;
+    for v in plot::Ticks::of(p.y[0], p.y[1], p.height() * 1.6).values() {
+        let y = p.px_y(v);
+        plot::line_of(f, AXES, Vec2::new(min.x, y), Vec2::new(max.x, y), 1.0, pal::DIM.a(0.14 * strength));
+    }
+}
+
 /// A number for a page's address: as Rust writes it, to nine significant figures (more than
 /// for a slider's position), with nothing but digits, a point and a minus sign.
 fn plain(v: f64) -> String {
@@ -1499,14 +1824,17 @@ impl Scene for Prod2 {
 
     fn link(&self) -> Option<String> {
         let opening = &TRIALS[OPENING];
-        if self.setting == opening.setting.tidy() && self.lens == opening.lens {
+        // (what is switched off or made fainter on the picture, at the end: nothing while
+        // everything is on, as it was before there were switches)
+        let shown = self.shown.link();
+        if self.setting == opening.setting.tidy() && self.lens == opening.lens && shown.is_empty() {
             return None;
         }
         let s = &self.setting;
         let t = &s.target;
         let st = &s.start;
         Some(format!(
-            "s={},{}&i={}&o={}&f={}&k={}&z={}&r={}&n={}&h={}&e={}&l={}",
+            "s={},{}&i={}&o={}&f={}&k={}&z={}&r={}&n={}&h={}&e={}&l={}{}",
             plain(t.s[0]),
             plain(t.s[1]),
             plain(t.turn_in),
@@ -1518,12 +1846,15 @@ impl Scene for Prod2 {
             st.seed,
             s.hidden,
             plain(s.eta),
-            Lens::NAMES[self.lens.index()]
+            Lens::NAMES[self.lens.index()],
+            shown
         ))
     }
 
     fn open_link(&mut self, state: &str) {
         let mut s = self.setting;
+        // (a link that says nothing of the picture is one with everything on it)
+        self.shown = Shown::FULL;
         for part in state.split('&') {
             let Some((key, value)) = part.split_once('=') else { continue };
             let number = value.parse::<f64>().ok().filter(|v| v.is_finite());
@@ -1552,6 +1883,7 @@ impl Scene for Prod2 {
                         self.lens = Lens::ALL[i];
                     }
                 }
+                "off" | "faint" => self.shown.open(key, value),
                 _ => {}
             }
         }
@@ -1633,6 +1965,7 @@ impl Prod2 {
     fn draw_plane(&mut self, f: &mut Frame, lay: &Layout) {
         let now = self.now();
         let work = &self.work;
+        let shown = self.shown;
         // the heading
         let title = if lay.narrow { r"The map $P = W_1W_2$ on the circle of inputs" } else { r"What the map $P = W_1W_2$ does to the circle of inputs" };
         f.text_px(lay.head, title, lay.big, pal::TEXT, Align2::LEFT_TOP);
@@ -1652,21 +1985,24 @@ impl Prod2 {
         }
         p.backing(f, 4.0, 4.0, 4.0, 4.0);
         // the axes through the origin, with a tick at each whole number
-        p.hline(f, AXES, 0.0, 1.0, pal::DIM.a(0.3), false);
-        p.vline(f, AXES, 0.0, 1.0, pal::DIM.a(0.3), false);
-        let whole = reach.floor() as i64;
-        for i in -whole..=whole {
-            if i == 0 {
-                continue;
-            }
-            let x = i as f64;
-            plot::line_of(f, AXES, p.at(x, 0.0) - Vec2::new(0.0, 3.0), p.at(x, 0.0) + Vec2::new(0.0, 3.0), 1.0, pal::DIM.a(0.5));
-            plot::line_of(f, AXES, p.at(0.0, x) - Vec2::new(3.0, 0.0), p.at(0.0, x) + Vec2::new(3.0, 0.0), 1.0, pal::DIM.a(0.5));
-            if i > 0 {
-                f.text_px(p.at(x, 0.0) + Vec2::new(0.0, 5.0), format!("{i}"), lay.small - 1.0, pal::DIM.a(0.7), Align2::CENTER_TOP);
+        if shown.shows(Mark::Axes) {
+            p.hline(f, AXES, 0.0, 1.0, pal::DIM.a(0.3), false);
+            p.vline(f, AXES, 0.0, 1.0, pal::DIM.a(0.3), false);
+            let whole = reach.floor() as i64;
+            for i in -whole..=whole {
+                if i == 0 {
+                    continue;
+                }
+                let x = i as f64;
+                plot::line_of(f, AXES, p.at(x, 0.0) - Vec2::new(0.0, 3.0), p.at(x, 0.0) + Vec2::new(0.0, 3.0), 1.0, pal::DIM.a(0.5));
+                plot::line_of(f, AXES, p.at(0.0, x) - Vec2::new(3.0, 0.0), p.at(0.0, x) + Vec2::new(3.0, 0.0), 1.0, pal::DIM.a(0.5));
+                if i > 0 {
+                    f.text_px(p.at(x, 0.0) + Vec2::new(0.0, 5.0), format!("{i}"), lay.small - 1.0, pal::DIM.a(0.7), Align2::CENTER_TOP);
+                }
             }
         }
-        // the circle of inputs, and v₁ and v₂ on it
+        // the circle of inputs, and v₁ and v₂ on it (each mark taken away is drawn
+        // unseen in its place: its batch keeps its count)
         let ring = |m: [f64; 4]| -> Vec<(f64, f64)> {
             (0..=120)
                 .map(|i| {
@@ -1676,7 +2012,8 @@ impl Prod2 {
                 })
                 .collect()
         };
-        p.path_even(f, K_PLANE, ring([1.0, 0.0, 0.0, 1.0]), 160, 1.2, pal::DIM.a(0.7));
+        let inputs = shown.seen(Mark::Inputs);
+        p.path_even(f, K_PLANE, ring([1.0, 0.0, 0.0, 1.0]), 160, 1.2, pal::DIM.a(0.7 * inputs));
         let tg: Vec<f64> = (0..5).map(|i| self.look.target.get(i) as f64).collect();
         let a_drawn = [tg[0], tg[1], tg[2], tg[3]];
         let v1 = at_angle(tg[4]);
@@ -1684,12 +2021,13 @@ impl Prod2 {
         let send = |m: [f64; 4], q: DVec2| DVec2::new(m[0] * q.x + m[1] * q.y, m[2] * q.x + m[3] * q.y);
         let tips = [send(a_drawn, v[0]), send(a_drawn, v[1])];
         // the target: its ellipse and half-axes
-        p.path_even(f, K_PLANE, ring(a_drawn), 200, 2.2, TARGET.a(0.95));
+        let aim = shown.seen(Mark::Target);
+        p.path_even(f, K_PLANE, ring(a_drawn), 200, 2.2, TARGET.a(0.95 * aim));
         for tip in tips {
-            plot::line_of(f, CURVES, p.at(0.0, 0.0), p.at(tip.x, tip.y), 1.2, TARGET.a(0.55));
+            plot::line_of(f, CURVES, p.at(0.0, 0.0), p.at(tip.x, tip.y), 1.2, TARGET.a(0.55 * aim));
         }
         for q in v {
-            plot::line_of(f, CURVES, p.at(0.0, 0.0), p.at(q.x, q.y), 1.0, pal::DIM.a(0.6));
+            plot::line_of(f, CURVES, p.at(0.0, 0.0), p.at(q.x, q.y), 1.0, pal::DIM.a(0.6 * inputs));
         }
         // where v₁ and v₂ have been sent along each run, up to now
         let seen = self.seen();
@@ -1698,21 +2036,22 @@ impl Prod2 {
         let flipped = work.setting.target.flip;
         for (kk, width) in [(0usize, 1.3), (1, 1.0)] {
             let path: Vec<(f64, f64)> = work.descent.facts.iter().map(|q| (q.sends[kk].x, q.sends[kk].y)).collect();
-            p.reveal(f, K_TRAIL, &path, reach_d, false, 300, width, DESCENT.a(0.4 * seen));
+            p.reveal(f, K_TRAIL, &path, reach_d, false, 300, width, DESCENT.a(0.4 * seen * shown.seen(Mark::DescentPaths)));
             let path: Vec<(f64, f64)> = work.flow.facts.iter().map(|q| (q.sends[kk].x, q.sends[kk].y)).collect();
-            reveal_dashed(f, &p, K_TRAIL_DASH, &path, reach_f, 500, width, FLOW.a(0.35 * seen));
+            reveal_dashed(f, &p, K_TRAIL_DASH, &path, reach_f, 500, width, FLOW.a(0.35 * seen * shown.seen(Mark::FlowPaths)));
         }
         // the two products, as drawn
+        let (descent, flow) = (shown.seen(Mark::Descent), shown.seen(Mark::Flow));
         let m: Vec<f64> = (0..8).map(|i| self.look.maps.get(i) as f64).collect();
         let (md, mf) = ([m[0], m[1], m[2], m[3]], [m[4], m[5], m[6], m[7]]);
-        p.path_even(f, K_PLANE, ring(md), 200, 2.2, DESCENT.a(seen));
+        p.path_even(f, K_PLANE, ring(md), 200, 2.2, DESCENT.a(seen * descent));
         let flow_ring: Vec<Vec2> = ring(mf).into_iter().map(|q| p.at(q.0, q.1)).collect();
-        dashed_line(f, K_PLANE_DASH, &flow_ring, p.rect, f64::INFINITY, 900, 1.8, FLOW.a(0.9 * seen));
+        dashed_line(f, K_PLANE_DASH, &flow_ring, p.rect, f64::INFINITY, 900, 1.8, FLOW.a(0.9 * seen * flow));
         let dots: Vec<(f64, f64)> = [send(md, v[0]), send(md, v[1])].iter().map(|q| (q.x, q.y)).collect();
-        p.dots(f, D_PLANE, &dots, 8.0, DESCENT.a(seen));
+        p.dots(f, D_PLANE, &dots, 8.0, DESCENT.a(seen * descent));
         let dots: Vec<(f64, f64)> = [send(mf, v[0]), send(mf, v[1])].iter().map(|q| (q.x, q.y)).collect();
-        p.dots(f, D_PLANE, &dots, 5.0, FLOW.a(seen));
-        p.dots(f, D_PLANE, &[(v[1].x, v[1].y)], 6.0, pal::TEXT);
+        p.dots(f, D_PLANE, &dots, 5.0, FLOW.a(seen * flow));
+        p.dots(f, D_PLANE, &[(v[1].x, v[1].y)], 6.0, dimmed(pal::TEXT, inputs));
 
         // the handles: the target's half-axes, and v₁
         let mut target = self.setting.target;
@@ -1747,25 +2086,27 @@ impl Prod2 {
             d * gap
         };
         let named = |at: DVec2| p.at(at.x, at.y);
+        // (a name taken away is drawn unseen in its place, and the others stay where they are)
+        let (axes_named, vs_named) = (shown.name(Mark::Target), shown.name(Mark::Inputs));
         let mut labels = vec![
-            Label::new(named(tips[0]) + out(tips[0], 12.0), Align2::CENTER_CENTER, r"$Av_1$", TARGET).key("Av1").leader(named(tips[0])),
-            Label::new(named(tips[1]) + out(tips[1], 12.0), Align2::CENTER_CENTER, r"$Av_2$", TARGET).key("Av2").leader(named(tips[1])),
-            Label::new(named(v[0]) + out(v[0], 12.0), Align2::CENTER_CENTER, r"$v_1$", pal::TEXT).key("v1").leader(named(v[0])),
-            Label::new(named(v[1]) + out(v[1], 12.0), Align2::CENTER_CENTER, r"$v_2$", pal::TEXT).key("v2").leader(named(v[1])),
+            Label::new(named(tips[0]) + out(tips[0], 12.0), Align2::CENTER_CENTER, r"$Av_1$", dimmed(TARGET, axes_named)).key("Av1").leader(named(tips[0])),
+            Label::new(named(tips[1]) + out(tips[1], 12.0), Align2::CENTER_CENTER, r"$Av_2$", dimmed(TARGET, axes_named)).key("Av2").leader(named(tips[1])),
+            Label::new(named(v[0]) + out(v[0], 12.0), Align2::CENTER_CENTER, r"$v_1$", dimmed(pal::TEXT, vs_named)).key("v1").leader(named(v[0])),
+            Label::new(named(v[1]) + out(v[1], 12.0), Align2::CENTER_CENTER, r"$v_2$", dimmed(pal::TEXT, vs_named)).key("v2").leader(named(v[1])),
         ];
         if !lay.narrow {
             let corner = Vec2::new(p.rect.0.x + 6.0, p.rect.0.y + 6.0);
             let said = if flipped { r"the target $A$ turns the plane over: $\det A < 0$" } else { r"the target $A$: $\det A \ge 0$" };
-            labels.push(Label::new(corner, Align2::LEFT_TOP, said, TARGET.a(0.85)).key("det"));
+            labels.push(Label::new(corner, Align2::LEFT_TOP, said, dimmed(TARGET.a(0.85), axes_named)).key("det"));
         }
         self.look.moving |= self.look.labels[L_PLANE].place(f, p.rect, lay.small, K_LEADERS, labels);
 
         // the key, and the matrices
-        if lay.key_width > 0.0 {
+        if lay.key_width > 0.0 && shown.shows(Mark::Words) {
             let key = r"green: the target $A$    cyan: gradient descent's $P$    dashed: gradient flow's    dots: where $v_1$ and $v_2$ go, and their paths";
             wrapped_px(f, lay.key, lay.key_width, key, lay.small, pal::DIM);
         }
-        if let Some((at, width)) = lay.mats {
+        if let Some((at, width)) = lay.mats.filter(|_| shown.shows(Mark::Matrices)) {
             self.draw_matrices(f, at, width, lay.small);
         }
     }
@@ -1841,10 +2182,12 @@ impl Prod2 {
         let width = r.1.x - r.0.x;
         f.text_px(r.0, title, lay.big, pal::TEXT, Align2::LEFT_TOP);
         let at = r.0 + Vec2::new(0.0, lay.big + 6.0);
-        let used = wrapped_px(f, at, width, sub, lay.small, pal::DIM);
+        // (the sentences keep their room when they are taken away: the charts stay put)
+        let words = self.shown.shows(Mark::Words);
+        let used = if words { wrapped_px(f, at, width, sub, lay.small, pal::DIM) } else { wrapped_px_height(f, width, sub, lay.small) };
         let mut y = at.y + used + 8.0;
         let below = if foot.is_empty() { 0.0 } else { wrapped_px_height(f, width, foot, lay.small) + 6.0 };
-        if below > 0.0 {
+        if below > 0.0 && words {
             wrapped_px(f, Vec2::new(r.0.x, r.1.y - below + 6.0), width, foot, lay.small, pal::DIM);
         }
         let (left, right) = (r.0.x + 40.0, r.1.x - 10.0);
@@ -1871,12 +2214,17 @@ impl Prod2 {
         }
         p.backing(f, 38.0, 30.0, 4.0, 6.0);
         f.text_px(slot.title, title, lay.text, pal::TEXT, Align2::LEFT_TOP);
-        p.y_grid(f);
-        self.look.axes[axis].x(f, &p, [0.0, self.work.horizon], "time $t$", lay.small);
-        if log {
-            self.look.axes[axis + 1].log_y(f, &p, y_goal, "", lay.small);
-        } else {
-            self.look.axes[axis + 1].y(f, &p, y_goal, "", lay.small);
+        let grid = self.shown.seen(Mark::Grid);
+        if grid > 0.0 {
+            y_grid(f, &p, grid);
+        }
+        if self.shown.shows(Mark::Axes) {
+            self.look.axes[axis].x(f, &p, [0.0, self.work.horizon], "time $t$", lay.small);
+            if log {
+                self.look.axes[axis + 1].log_y(f, &p, y_goal, "", lay.small);
+            } else {
+                self.look.axes[axis + 1].y(f, &p, y_goal, "", lay.small);
+            }
         }
         // the film's moment
         let now = self.now();
@@ -1907,7 +2255,7 @@ impl Prod2 {
         let eta = self.work.setting.eta;
         let pts: Vec<(f64, f64)> = values.iter().enumerate().map(|(i, v)| (i as f64 * eta, *v)).collect();
         let n = ((2.0 * p.width()) as usize).clamp(120, 1600);
-        p.reveal(f, K_DESCENT, &pts, self.now() / eta, false, n, width, color.a(color.0[3] as f32 / 255.0 * self.seen()));
+        p.reveal(f, K_DESCENT, &pts, self.now() / eta, false, n, width, color.a(color.0[3] as f32 / 255.0 * self.seen() * self.shown.seen(Mark::Descent)));
     }
 
     /// A series of the flow's, dashed, up to the film's moment.
@@ -1915,12 +2263,15 @@ impl Prod2 {
         let every = self.work.flow.every;
         let pts: Vec<(f64, f64)> = values.iter().enumerate().map(|(i, v)| (i as f64 * every, *v)).collect();
         let n = ((3.0 * p.width()) as usize).clamp(200, 2400);
-        reveal_dashed(f, p, K_FLOW, &pts, self.now() / every, n, width, color.a(color.0[3] as f32 / 255.0 * self.seen()));
+        reveal_dashed(f, p, K_FLOW, &pts, self.now() / every, n, width, color.a(color.0[3] as f32 / 255.0 * self.seen() * self.shown.seen(Mark::Flow)));
     }
 
-    /// A level across a chart, dashed, named at its right end.
+    /// A level across a chart, dashed, named at its right end: one of the target's marks.
+    /// (The levels have their batch to themselves, and go all together.)
     fn level(&self, f: &mut Frame, p: &Plot, y: f64, color: Color) {
-        p.hline(f, K_LEVELS, y, 1.2, color, true);
+        if self.shown.shows(Mark::Target) {
+            p.hline(f, K_LEVELS, y, 1.2, color, true);
+        }
     }
 
     fn place(&mut self, f: &mut Frame, which: usize, within: Rect, size: f32, labels: Vec<Label>) {
@@ -1970,10 +2321,11 @@ impl Prod2 {
             }
             let now = self.now();
             let w = &self.work;
+            let shown = self.shown;
             let every = w.flow.every;
             for k in 0..2 {
                 let pts: Vec<(f64, f64)> = w.ref_flow[k].iter().enumerate().map(|(i, v)| (i as f64 * every, *v)).collect();
-                let shade = if w.reference { 0.3 * self.seen() } else { 0.0 };
+                let shade = if w.reference { 0.3 * self.seen() * shown.seen(Mark::Reference) } else { 0.0 };
                 p.reveal(f, K_REF, &pts, now / every, false, 320, 7.0, REF.a(shade));
             }
             let mut labels = Vec::new();
@@ -1983,11 +2335,12 @@ impl Prod2 {
                 self.descent_line(f, &p, &d, 1.8, DESCENT);
                 self.flow_line(f, &p, &fl, 1.6, FLOW);
                 let v = w.descent_at(now).map_or(0.0, |q| q.strength[k]);
-                labels.push(Self::tip_label(&p, now, v, format!("mode {}", k + 1), DESCENT, ("mode", k)));
+                labels.push(Self::tip_label(&p, now, v, format!("mode {}", k + 1), dimmed(DESCENT, shown.name(Mark::Descent)), ("mode", k)));
             }
             for k in 0..2 {
                 let at = p.at(p.x[1], s[k]);
-                labels.push(Label::new(at + Vec2::new(-4.0, -3.0), Align2::RIGHT_BOTTOM, format!("$s_{} = {}$", k + 1, short(s[k])), TARGET).key(("s", k)).or(at + Vec2::new(-4.0, 3.0), Align2::RIGHT_TOP));
+                let color = dimmed(TARGET, shown.name(Mark::Target));
+                labels.push(Label::new(at + Vec2::new(-4.0, -3.0), Align2::RIGHT_BOTTOM, format!("$s_{} = {}$", k + 1, short(s[k])), color).key(("s", k)).or(at + Vec2::new(-4.0, 3.0), Align2::RIGHT_TOP));
             }
             self.place(f, L_TOP, p.rect, lay.small, labels);
         }
@@ -2056,7 +2409,8 @@ impl Prod2 {
             let mut labels = Vec::new();
             for k in 0..2 {
                 let at = p.at(p.x[1], s[k].sqrt());
-                labels.push(Label::new(at + Vec2::new(-4.0, -3.0), Align2::RIGHT_BOTTOM, format!(r"$\sqrt{{s_{}}}$", k + 1), TARGET).key(("root", k)).or(at + Vec2::new(-4.0, 3.0), Align2::RIGHT_TOP));
+                let color = dimmed(TARGET, self.shown.name(Mark::Target));
+                labels.push(Label::new(at + Vec2::new(-4.0, -3.0), Align2::RIGHT_BOTTOM, format!(r"$\sqrt{{s_{}}}$", k + 1), color).key(("root", k)).or(at + Vec2::new(-4.0, 3.0), Align2::RIGHT_TOP));
             }
             self.place(f, L_TOP, p.rect, lay.small, labels);
         }
@@ -2089,13 +2443,14 @@ impl Prod2 {
         let slot = &slots[0];
         let [y0, y1] = self.range(R_PAIRS);
         let goal = self.range_goal(R_PAIRS);
+        let shown = self.shown;
         // (square: as many units across as up; the words under it)
         let (min, max) = slot.rect;
         let width = lay.lens.1.x - lay.lens.0.x;
         let below = if foot.is_empty() { 0.0 } else { wrapped_px_height(f, width, foot, lay.small) + 4.0 };
         let side = (max.x - min.x).min(max.y - min.y - below).max(10.0);
         let rect = (min, min + Vec2::splat(side));
-        if !foot.is_empty() {
+        if !foot.is_empty() && shown.shows(Mark::Words) {
             wrapped_px(f, Vec2::new(lay.lens.0.x, rect.1.y + 34.0), width, foot, lay.small, pal::DIM);
         }
         let p = Plot::new(rect, [0.0, y1 - y0], [y0, y1]);
@@ -2104,14 +2459,17 @@ impl Prod2 {
         }
         p.backing(f, 38.0, 30.0, 4.0, 6.0);
         f.text_px(slot.title, r"across: in $W_1$, $|W_1^\top u_k|$;  up: in $W_2$, $\pm|W_2 v_k|$", lay.text, pal::TEXT, Align2::LEFT_TOP);
-        p.hline(f, AXES, 0.0, 1.0, pal::DIM.a(0.4), false);
-        self.look.axes[8].x(f, &p, [0.0, goal[1] - goal[0]], "", lay.small);
-        self.look.axes[9].y(f, &p, goal, "", lay.small);
-        // the floors, xy = sₖ
+        if shown.shows(Mark::Axes) {
+            p.hline(f, AXES, 0.0, 1.0, pal::DIM.a(0.4), false);
+            self.look.axes[8].x(f, &p, [0.0, goal[1] - goal[0]], "", lay.small);
+            self.look.axes[9].y(f, &p, goal, "", lay.small);
+        }
+        // the floors, xy = sₖ (the floors and the hyperbolas share a batch: one taken
+        // away is drawn unseen in its place)
         let span = p.x[1];
         for k in 0..2 {
             let pts: Vec<(f64, f64)> = (1..=200).map(|i| span * i as f64 / 200.0).map(|x| (x, s[k] / x)).collect();
-            p.path_even(f, K_FLOORS, pts, 200, 1.6, TARGET.a(if s[k] > 0.0 { 0.8 } else { 0.0 }));
+            p.path_even(f, K_FLOORS, pts, 200, 1.6, TARGET.a(if s[k] > 0.0 { 0.8 * shown.seen(Mark::Target) } else { 0.0 }));
         }
         // the hyperbolas the flow keeps, for a lined-up start
         let w = &self.work;
@@ -2124,27 +2482,30 @@ impl Prod2 {
                     ((delta + y * y).max(0.0).sqrt(), y)
                 })
                 .collect();
-            p.path_even(f, K_FLOORS, pts, 200, 1.2, KEPT.a(if w.lined { 0.6 } else { 0.0 }));
+            p.path_even(f, K_FLOORS, pts, 200, 1.2, KEPT.a(if w.lined { 0.6 * shown.seen(Mark::Kept) } else { 0.0 }));
         }
         let now = self.now();
+        let (descent, flow) = (self.seen() * shown.seen(Mark::Descent), self.seen() * shown.seen(Mark::Flow));
         let mut dots = Vec::new();
         let mut labels = Vec::new();
         for k in 0..2 {
             let d: Vec<(f64, f64)> = w.descent.facts.iter().map(|q| (q.pair[k][0], q.pair[k][1])).collect();
             let fl: Vec<(f64, f64)> = w.flow.facts.iter().map(|q| (q.pair[k][0], q.pair[k][1])).collect();
-            p.reveal(f, K_DESCENT, &d, now / w.setting.eta, false, 320, 1.8, DESCENT.a(self.seen()));
-            reveal_dashed(f, &p, K_FLOW, &fl, now / w.flow.every, 900, 1.5, FLOW.a(self.seen()));
+            p.reveal(f, K_DESCENT, &d, now / w.setting.eta, false, 320, 1.8, DESCENT.a(descent));
+            reveal_dashed(f, &p, K_FLOW, &fl, now / w.flow.every, 900, 1.5, FLOW.a(flow));
             let q = w.descent_at(now).unwrap_or_default().pair[k];
             dots.push((q[0], q[1]));
             let at = p.at(q[0], q[1]);
-            labels.push(Label::new(at + Vec2::new(8.0, -6.0), Align2::LEFT_BOTTOM, format!("mode {}", k + 1), DESCENT).key(("mode", k)).or(at + Vec2::new(-8.0, -6.0), Align2::RIGHT_BOTTOM).leader(at));
+            let color = dimmed(DESCENT, shown.name(Mark::Descent));
+            labels.push(Label::new(at + Vec2::new(8.0, -6.0), Align2::LEFT_BOTTOM, format!("mode {}", k + 1), color).key(("mode", k)).or(at + Vec2::new(-8.0, -6.0), Align2::RIGHT_BOTTOM).leader(at));
         }
-        p.dots(f, D_PAIRS, &dots, 9.0, DESCENT.a(self.seen()));
+        p.dots(f, D_PAIRS, &dots, 9.0, DESCENT.a(descent));
         for k in 0..2 {
             if s[k] > 0.0 {
                 let x = (s[k] / (0.8 * y1)).min(0.92 * span);
                 let at = p.at(x, s[k] / x);
-                labels.push(Label::new(at + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, format!("$xy = s_{} = {}$", k + 1, short(s[k])), TARGET).key(("floor", k)));
+                let color = dimmed(TARGET, shown.name(Mark::Target));
+                labels.push(Label::new(at + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, format!("$xy = s_{} = {}$", k + 1, short(s[k])), color).key(("floor", k)));
             }
         }
         self.place(f, L_TOP, p.rect, lay.small, labels);
@@ -2180,7 +2541,8 @@ impl Prod2 {
                     1 => format!(r"the first mode alone: $\tfrac12 s_2^2 = {}$", short(*l)),
                     _ => format!("${}$", short(*l)),
                 };
-                labels.push(Label::new(at + Vec2::new(-4.0, -3.0), Align2::RIGHT_BOTTOM, said, TARGET).key(("level", i)).or(at + Vec2::new(-4.0, 3.0), Align2::RIGHT_TOP));
+                let color = dimmed(TARGET, self.shown.name(Mark::Target));
+                labels.push(Label::new(at + Vec2::new(-4.0, -3.0), Align2::RIGHT_BOTTOM, said, color).key(("level", i)).or(at + Vec2::new(-4.0, 3.0), Align2::RIGHT_TOP));
             }
         }
         let w = &self.work;
@@ -2234,7 +2596,10 @@ impl Prod2 {
         }
         self.level(f, &p, 2.0 * s[0], TARGET.a(0.7));
         let limit = 2.0 / eta;
-        p.hline(f, MARKS, limit, 1.6, LIMIT, false);
+        let shown = self.shown;
+        if shown.shows(Mark::Limit) {
+            p.hline(f, MARKS, limit, 1.6, LIMIT, false);
+        }
         let w = &self.work;
         let d = w.descent.series(|q| q.sharp);
         let fl = w.flow.series(|q| q.sharp);
@@ -2253,13 +2618,14 @@ impl Prod2 {
         } else {
             (Vec2::new(p.rect.1.x, p.rect.0.y), format!(r"$2/\eta = {}$, above the chart", short(limit)))
         };
-        labels.push(Label::new(at + Vec2::new(-14.0, -4.0), Align2::RIGHT_BOTTOM, said, LIMIT).key("limit").or(at + Vec2::new(-14.0, 4.0), Align2::RIGHT_TOP));
+        labels.push(Label::new(at + Vec2::new(-14.0, -4.0), Align2::RIGHT_BOTTOM, said, dimmed(LIMIT, shown.name(Mark::Limit))).key("limit").or(at + Vec2::new(-14.0, 4.0), Align2::RIGHT_TOP));
         let at = p.at(0.0, 2.0 * s[0]);
-        labels.push(Label::new(at + Vec2::new(4.0, -3.0), Align2::LEFT_BOTTOM, format!(r"$2s_1 = {}$: the flattest zero-loss map", short(2.0 * s[0])), TARGET).key("flattest").or(at + Vec2::new(4.0, 3.0), Align2::LEFT_TOP));
+        let color = dimmed(TARGET, shown.name(Mark::Target));
+        labels.push(Label::new(at + Vec2::new(4.0, -3.0), Align2::LEFT_BOTTOM, format!(r"$2s_1 = {}$: the flattest zero-loss map", short(2.0 * s[0])), color).key("flattest").or(at + Vec2::new(4.0, 3.0), Align2::LEFT_TOP));
         let now = self.now();
         let v = w.descent_at(now).map_or(0.0, |q| q.sharp);
         let said = w.descent_record(now).map_or(0.0, |q| q.sharp);
-        labels.push(Self::tip_label(&p, now, v, format!("$S = {}$", num(said, 2)), CURVATURE, ("tip", 0)));
+        labels.push(Self::tip_label(&p, now, v, format!("$S = {}$", num(said, 2)), dimmed(CURVATURE, shown.name(Mark::Descent)), ("tip", 0)));
         self.place(f, L_TOP, p.rect, lay.small, labels);
         if let Some(e) = eta_new {
             self.dragging = true;
@@ -2319,13 +2685,14 @@ impl Prod2 {
             let names = kept_names(h);
             let now = self.now();
             let mut labels = Vec::new();
+            let color = dimmed(KEPT, self.shown.name(Mark::Descent));
             for (i, name) in names.iter().enumerate() {
                 let d = w.descent.series(|q| q.kept[i] / unit);
                 let fl = w.flow.series(|q| q.kept[i] / unit);
                 self.descent_line(f, &p, &d, 1.6, KEPT);
                 self.flow_line(f, &p, &fl, 1.4, KEPT);
                 let v = w.descent_at(now).map_or(0.0, |q| q.kept[i] / unit);
-                labels.push(Self::tip_label(&p, now, v, name.clone(), KEPT, ("entry", i)));
+                labels.push(Self::tip_label(&p, now, v, name.clone(), color, ("entry", i)));
             }
             self.place(f, L_TOP, p.rect, lay.small, labels);
         }
@@ -2336,10 +2703,13 @@ impl Prod2 {
         if p.tiny() {
             return;
         }
+        let shown = self.shown;
         p.backing(f, 38.0, 30.0, 4.0, 6.0);
         f.text_px(slot.title, r"its total change over the run, $\|D_{\mathrm{end}} - D_0\|$, for each step", lay.text, pal::TEXT, Align2::LEFT_TOP);
-        self.look.axes[15].log_x(f, &p, [-2.05, 0.05], r"the step $\eta$", lay.small);
-        self.look.axes[13].log_y(f, &p, self.range_goal(R_SWEEP), "", lay.small);
+        if shown.shows(Mark::Axes) {
+            self.look.axes[15].log_x(f, &p, [-2.05, 0.05], r"the step $\eta$", lay.small);
+            self.look.axes[13].log_y(f, &p, self.range_goal(R_SWEEP), "", lay.small);
+        }
         let w = &self.work;
         let pts: Vec<(f64, f64)> = SWEEP.iter().zip(&w.sweep).filter(|(_, c)| c.is_finite() && **c > 0.0).map(|(e, c)| (e.log10(), c.log10())).collect();
         let mut all = pts.clone();
@@ -2347,15 +2717,18 @@ impl Prod2 {
         p.dots(f, D_SWEEP, &all, 7.0, KEPT);
         // a line in proportion to η through the shortest step's
         let guide = pts.first().map_or([(-2.05, y0), (0.05, y0)], |&(x, y)| [(-2.05, y + (-2.05 - x)), (0.05, y + (0.05 - x))]);
-        p.path_even(f, K_FLOORS, guide, 60, 1.0, pal::DIM.a(if pts.is_empty() { 0.0 } else { 0.7 }));
+        p.path_even(f, K_FLOORS, guide, 60, 1.0, pal::DIM.a(if pts.is_empty() { 0.0 } else { 0.7 * shown.seen(Mark::Reference) }));
         let eta = w.setting.eta;
         let c = w.descent_change();
         let mine = if c.is_finite() && c > 0.0 && w.descent.complete() { (eta.log10(), c.log10()) } else { (f64::NAN, f64::NAN) };
-        p.dots(f, D_SWEEP, &[mine], 11.0, DESCENT);
-        p.vline(f, MARKS, eta.log10(), 1.0, DESCENT.a(0.5), false);
+        // (this run's dot shares its batch with the others: taken away, it is drawn unseen)
+        p.dots(f, D_SWEEP, &[mine], 11.0, dimmed(DESCENT, shown.seen(Mark::Descent)));
+        if shown.shows(Mark::Descent) {
+            p.vline(f, MARKS, eta.log10(), 1.0, DESCENT.a(0.5), false);
+        }
         if let Some(&(x, y)) = pts.first() {
             let at = p.at(x, y);
-            let labels = vec![Label::new(at + Vec2::new(10.0, -10.0), Align2::LEFT_BOTTOM, r"grey: in proportion to $\eta$", pal::DIM).key("guide")];
+            let labels = vec![Label::new(at + Vec2::new(10.0, -10.0), Align2::LEFT_BOTTOM, r"grey: in proportion to $\eta$", dimmed(pal::DIM, shown.name(Mark::Reference))).key("guide")];
             self.place(f, L_LOW, p.rect, lay.small, labels);
         }
     }
@@ -2478,6 +2851,30 @@ impl Prod2 {
             }
         });
 
+        // every kind of thing on the picture, each with a switch of its own (folded away
+        // at first: the picture opens with everything on it)
+        if bench::fold(ui, "On the picture", false, &self.shown.note()) {
+            let sh = &mut self.shown;
+            bench::option(ui, &mut sh.descent, OPT_DESCENT);
+            bench::option(ui, &mut sh.flow, OPT_FLOW);
+            bench::fade(ui, &mut sh.paths, &mut sh.paths_strength, OPT_PATHS);
+            bench::option(ui, &mut sh.target, OPT_TARGET);
+            bench::option(ui, &mut sh.inputs, OPT_INPUTS);
+            bench::fade(ui, &mut sh.reference, &mut sh.reference_strength, OPT_REFERENCE);
+            bench::option(ui, &mut sh.kept, OPT_KEPT);
+            bench::option(ui, &mut sh.limit, OPT_LIMIT);
+            bench::option(ui, &mut sh.axes, OPT_AXES);
+            bench::fade(ui, &mut sh.grid, &mut sh.grid_strength, OPT_GRID);
+            bench::option(ui, &mut sh.names, OPT_NAMES);
+            bench::option(ui, &mut sh.words, OPT_WORDS);
+            bench::option(ui, &mut sh.matrices, OPT_MATRICES);
+            match ui::buttons(ui, &["everything", "a bare picture"]) {
+                Some(0) => self.shown = Shown::FULL,
+                Some(1) => self.shown = Shown::BARE,
+                _ => {}
+            }
+        }
+
         ui::section(ui, "Things to try");
         for (k, trial) in TRIALS.iter().enumerate() {
             if ui::experiment(ui, trial.button, trial.caption) {
@@ -2498,6 +2895,11 @@ impl Prod2 {
         ui::term(ui, "The start:", r"out of line: independent normal entries of spread the size (times the balance in $W_1$, over it in $W_2$). Lined up: each mode through a hidden unit of its own. The wrong side: lined up but with the second mode turned round, so that the start turns the plane over where $A$ does not, or the other way round, and a little out of line.");
         ui::term(ui, "The hidden width $h$:", r"$W_2$ is $h \times 2$ and $W_1$ is $2 \times h$. A width of 1 is a narrow middle: the map has rank 1.");
         ui::term(ui, r"The step $\eta$:", r"the length of gradient descent's steps; the flow does not depend on it. It can also be set by dragging the yellow line $2/\eta$ on the sharpness chart.");
+        ui::term(
+            ui,
+            "On the picture:",
+            r#"a part of the panel, folded away until its heading is clicked, with a switch for each kind of thing drawn: each rule's marks, the paths of $v_1$ and $v_2$, the target's marks, the circle of inputs, the reference curves, the hyperbolas the flow keeps, the line $2/\eta$, the axes, the grid, the names, the sentences and the matrices. The paths, the reference curves and the grid have a slider beside theirs that makes them fainter. The button "a bare picture" leaves the two rules' paths, their moving points and the handles; "everything" brings the rest back. An experiment leaves the switches as they are, but turns on what its words point at."#,
+        );
 
         ui::section(ui, "Reading the picture");
         ui::key(
@@ -3097,6 +3499,186 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Every switch off, and every slider at 0.3.
+    fn nothing_shown() -> Shown {
+        let mut shown = Shown::FULL;
+        for (_, on) in shown.switches() {
+            *on = false;
+        }
+        for (_, strength) in shown.sliders() {
+            *strength = 0.3;
+        }
+        shown
+    }
+
+    /// "A bare picture" leaves the two rules' paths and their moving points (each rule's
+    /// marks, and the paths of v₁ and v₂) and takes every other kind away, names and all
+    /// (the handles are drawn whatever the switches say). "Everything" brings back every
+    /// kind at full strength, and with it each mark's colour to the bit: the picture
+    /// the scene always drew.
+    #[test]
+    fn a_bare_picture_and_everything() {
+        let stays = [Mark::Descent, Mark::Flow, Mark::DescentPaths, Mark::FlowPaths];
+        for mark in Mark::ALL {
+            assert_eq!(Shown::BARE.seen(mark), lit(stays.contains(&mark)), "{mark:?}");
+            assert_eq!(Shown::BARE.name(mark), 0.0, "the name of {mark:?}");
+            assert_eq!((Shown::FULL.seen(mark), Shown::FULL.name(mark)), (1.0, 1.0), "{mark:?}");
+        }
+        assert_eq!(Prod2::create().shown, Shown::FULL);
+        assert_eq!((Shown::FULL.link(), Shown::FULL.note(), Shown::BARE.note()), (String::new(), String::new(), "10 off".to_string()));
+        // a colour at full strength is the colour itself; taken away, unseen in its place
+        for c in [TARGET, TARGET.a(0.85), pal::DIM, pal::TEXT, DESCENT, LIMIT] {
+            assert_eq!(dimmed(c, 1.0), c);
+            assert_eq!(dimmed(c, 0.0).0[3], 0);
+            assert_eq!(dimmed(c, 0.5).0[..3], c.0[..3]);
+        }
+    }
+
+    /// Each switch takes away its own kind and nothing else (the names go with what
+    /// they name, and all of them with their own switch), and each slider makes its own
+    /// kind fainter while the rest stays as it was.
+    #[test]
+    fn each_switch_takes_away_its_own_kind() {
+        let takes: [(char, &[Mark]); 13] = [
+            ('d', &[Mark::Descent, Mark::DescentPaths]),
+            ('f', &[Mark::Flow, Mark::FlowPaths]),
+            ('p', &[Mark::DescentPaths, Mark::FlowPaths]),
+            ('t', &[Mark::Target]),
+            ('i', &[Mark::Inputs]),
+            ('r', &[Mark::Reference]),
+            ('k', &[Mark::Kept]),
+            ('l', &[Mark::Limit]),
+            ('a', &[Mark::Axes]),
+            ('g', &[Mark::Grid]),
+            ('n', &[]),
+            ('w', &[Mark::Words]),
+            ('m', &[Mark::Matrices]),
+        ];
+        for (letter, gone) in takes {
+            let mut shown = Shown::FULL;
+            for (l, on) in shown.switches() {
+                if l == letter {
+                    *on = false;
+                }
+            }
+            assert_eq!(shown.note(), "1 off");
+            for mark in Mark::ALL {
+                assert_eq!(shown.seen(mark), lit(!gone.contains(&mark)), "{letter}: {mark:?}");
+                assert_eq!(shown.name(mark), lit(!gone.contains(&mark) && letter != 'n'), "{letter}: the name of {mark:?}");
+            }
+            // and what an experiment turns on comes back
+            for mark in gone {
+                shown.turn_on(*mark);
+            }
+            assert_eq!(shown == Shown::FULL, letter != 'n', "{letter}");
+        }
+        for (letter, fainter) in [('p', &[Mark::DescentPaths, Mark::FlowPaths][..]), ('r', &[Mark::Reference]), ('g', &[Mark::Grid])] {
+            let mut shown = Shown::FULL;
+            for (l, strength) in shown.sliders() {
+                if l == letter {
+                    *strength = 0.4;
+                }
+            }
+            assert_eq!(shown.note(), "fainter");
+            for mark in Mark::ALL {
+                assert_eq!((shown.seen(mark), shown.name(mark)), (if fainter.contains(&mark) { 0.4 } else { 1.0 }, 1.0), "{letter}: {mark:?}");
+            }
+        }
+        // (a slider says nothing while its switch is off)
+        assert_eq!(nothing_shown().seen(Mark::Grid), 0.0);
+        // and what each switch says it is and does reads (what it does is seen only on
+        // hovering over it, so no tool that collects the panel's texts reads it)
+        for (label, does) in [OPT_DESCENT, OPT_FLOW, OPT_PATHS, OPT_TARGET, OPT_INPUTS, OPT_REFERENCE, OPT_KEPT, OPT_LIMIT, OPT_AXES, OPT_GRID, OPT_NAMES, OPT_WORDS, OPT_MATRICES] {
+            for text in [label, does] {
+                assert!(!does.is_empty() && crate::typeset::inspect(text).error.is_none(), "{text}");
+            }
+        }
+    }
+
+    /// A link carries what is switched off and what is fainter, even on the opening's
+    /// own setting, and leads back to it; what it says of them that cannot be read is
+    /// left as it is (everything on), and a strength is kept within the slider's reach.
+    #[test]
+    fn a_link_with_switches_leads_back_to_them() {
+        let mut s = Prod2::create();
+        (s.shown.grid, s.shown.names, s.shown.paths_strength, s.shown.reference_strength) = (false, false, 0.4, 0.25);
+        let link = s.link().unwrap();
+        assert!(link.ends_with("&l=strengths&off=gn&faint=p0.4,r0.25"), "{link}");
+        assert!(link.chars().all(|c| c.is_ascii_alphanumeric() || "-._,=&".contains(c)), "{link}");
+        let mut t = Prod2::create();
+        t.open_link(&link);
+        assert_eq!((t.shown, t.setting, t.lens), (s.shown, s.setting, s.lens));
+        // a bare picture, and one with nothing on it, of another setting and lens
+        for shown in [Shown::BARE, nothing_shown()] {
+            s.ask(TRIALS[6].setting);
+            (s.lens, s.shown) = (Lens::Kept, shown);
+            let mut t = Prod2::create();
+            t.open_link(&s.link().unwrap());
+            assert_eq!((t.shown, t.setting, t.lens), (s.shown, s.setting, s.lens));
+        }
+        let mut u = Prod2::create();
+        u.open_link("off=xyz&faint=q0.5,g,x,gnan,p7,r0.01");
+        assert_eq!(u.shown, Shown { reference_strength: FAINTEST, ..Shown::FULL });
+    }
+
+    /// A link made before there were switches opens with everything on, whatever was on
+    /// the picture before; and with everything on, a link is just what it was then (and
+    /// the opening has none).
+    #[test]
+    fn an_old_link_opens_with_everything_on() {
+        let old = "s=2,0.6&i=15&o=60&f=1&k=wrong&z=0.5&r=1.2&n=1&h=2&e=0.1&l=strengths";
+        let mut s = Prod2::create();
+        assert_eq!(s.link(), None);
+        s.set_up(7);
+        assert_eq!(s.link().as_deref(), Some(old));
+        for before in [Shown::FULL, Shown::BARE, nothing_shown()] {
+            let mut t = Prod2::create();
+            t.shown = before;
+            t.open_link(old);
+            assert_eq!((t.shown, t.setting, t.lens), (Shown::FULL, s.setting, s.lens));
+        }
+    }
+
+    /// An experiment leaves the switches as the visitor has them (a picture made bare
+    /// stays bare), except that it turns on what its words point at: from a picture with
+    /// nothing on it, exactly what it says it points at, and that takes in each thing
+    /// its caption names: a rule, the reference curves (wide, faint), the hyperbola the
+    /// flow keeps, the target's marks (the target, its sₖ, the floor), the line 2/η.
+    #[test]
+    fn an_experiment_turns_on_what_its_words_point_at() {
+        let named: [(Mark, &[&str]); 6] = [
+            (Mark::Descent, &["descent"]),
+            (Mark::Flow, &["flow"]),
+            (Mark::Reference, &["wide, faint"]),
+            (Mark::Kept, &["hyperbola"]),
+            (Mark::Target, &["target", "s_", "floor"]),
+            (Mark::Limit, &[r"2/\eta"]),
+        ];
+        for (k, trial) in TRIALS.iter().enumerate() {
+            let mut s = Prod2::create();
+            s.shown = nothing_shown();
+            s.set_up(k);
+            for mark in Mark::ALL {
+                assert_eq!(s.shown.shows(mark), trial.points_at.contains(&mark), "experiment {k}: {mark:?}");
+            }
+            assert_eq!([s.shown.paths_strength, s.shown.reference_strength, s.shown.grid_strength], [0.3; 3]);
+            let caption = trial.caption.to_lowercase();
+            for (mark, words) in named {
+                if words.iter().any(|w| caption.contains(w)) {
+                    assert!(trial.points_at.contains(&mark), "experiment {k} speaks of {mark:?} and leaves it off");
+                }
+            }
+            let mut s = Prod2::create();
+            s.shown = Shown::BARE;
+            s.set_up(k);
+            let mut bare = Shown::BARE;
+            for mark in trial.points_at {
+                bare.turn_on(*mark);
+            }
+            assert_eq!(s.shown, bare, "experiment {k}");
         }
     }
 }

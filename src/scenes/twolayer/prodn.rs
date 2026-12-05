@@ -23,6 +23,7 @@
 
 use super::*;
 use crate::math::product::{self, imbalance, plateaus, strengths, Mat, Pair, Svd, Task};
+use crate::scenes::linalg::bench;
 use crate::scenes::stats::plot::{self, Axis, Film, Glide, Label, Labels, Plot, Rect, AXES, CURVES, MARKS, OWN};
 
 pub const DEF: SceneDef = SceneDef {
@@ -899,6 +900,303 @@ struct Looking {
     log: bool,
 }
 
+// ----- what is drawn ---------------------------------------------------------------------
+
+/// A kind of thing on the picture that has a switch of its own (see [`Parts`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Descent,
+    Flow,
+    Pairs,
+    Target,
+    Levels,
+    Near,
+    Limit,
+    Floor,
+    Guides,
+    Names,
+    Numbers,
+    Words,
+    Lens,
+}
+
+/// As faint as a slider makes a part (`bench::fade`'s least).
+const FAINTEST: f32 = 0.15;
+
+const OPT_DESCENT: bench::Control = ("descent: the solid lines", "Gradient descent's line in each chart, solid (cyan, or the colour of what a lens measures), and its dots at the time shown.");
+const OPT_FLOW: bench::Control = ("the flow: the dashed lines", "Gradient flow's line in each chart, dashed, and its dots at the time shown.");
+const OPT_PAIRS: bench::Control = (
+    "pairs of numbers (grey)",
+    "The grey curves of the main chart: each mode's pair of numbers, from the scene on two weights, that it is compared with. The slider beside it makes them fainter.",
+);
+const OPT_TARGET: bench::Control = (
+    "the target's levels",
+    r"The green dashed levels across the main chart at the target's $s_k$ (from data, the fit's), and the green levels in the lenses that follow from them: $2s_1$ in “sharpness”, the number of modes the product can hold in “matrices”. The slider beside it makes them fainter.",
+);
+const OPT_LEVELS: bench::Control =
+    ("where learning can pause", r"In the lens “loss”: the dashed green levels $\tfrac12\sum_{j>k} s_j^2$, the losses where learning can pause, and their names. The slider beside it makes them fainter.");
+const OPT_NEAR: bench::Control =
+    ("distances to the best maps", r"In the lens “loss”: the pale green curves $\tfrac12\|P - A_k\|^2$, how far the product is from the best map of each rank, and their names. The slider beside it makes them fainter.");
+const OPT_LIMIT: bench::Control = (r"the limit $2/\eta$ (yellow)", r"In the lens “sharpness”: the yellow level $2/\eta$, the sharpest place descent can rest, and its name.");
+const OPT_FLOOR: bench::Control = (
+    "the floor, from data",
+    r"In the lens “from data”: the floor (the least loss on the training pairs) and $\tfrac12 m\sigma^2$ as levels, and the least that the loss on fresh samples comes to, marked where it is, each with its name.",
+);
+const OPT_GUIDES: bench::Control = (
+    r"$\|D(0)\|$ and a change in proportion to $\eta$",
+    r"In the lens “kept”: the start's own imbalance $\|D(0)\|$ as a level, with its name, and the grey line of a change in proportion to $\eta$ under it.",
+);
+const OPT_NAMES: bench::Control = ("names on the charts", "The names of the target's bars, of the levels and of the lines in the lens, each with its thin leader.");
+const OPT_NUMBERS: bench::Control = ("numbers along the axes", "Each axis's ticks and their numbers, the time axes' names, and the numbers of the scale of colour. The axes' lines stay.");
+const OPT_WORDS: bench::Control = ("titles, the key and the notes", "The title over each chart and the line under it, the key under the main chart, and the notes under the lens's charts.");
+const OPT_LENS: bench::Control = ("the lens", "The chart beside the main one (under it on a narrow screen), which the tabs over it choose. A click on a tab brings it back.");
+
+impl Part {
+    /// In the order the panel lists them: the runs, the main chart's other lines, the
+    /// lenses' lines, the words, and the lens itself.
+    const ALL: [Part; 13] = [
+        Part::Descent,
+        Part::Flow,
+        Part::Pairs,
+        Part::Target,
+        Part::Levels,
+        Part::Near,
+        Part::Limit,
+        Part::Floor,
+        Part::Guides,
+        Part::Names,
+        Part::Numbers,
+        Part::Words,
+        Part::Lens,
+    ];
+
+    /// The letter a link knows it by.
+    fn letter(self) -> char {
+        match self {
+            Part::Descent => 'd',
+            Part::Flow => 'f',
+            Part::Pairs => 'p',
+            Part::Target => 't',
+            Part::Levels => 'l',
+            Part::Near => 'n',
+            Part::Limit => 'e',
+            Part::Floor => 'o',
+            Part::Guides => 'g',
+            Part::Names => 'a',
+            Part::Numbers => 'x',
+            Part::Words => 'w',
+            Part::Lens => 's',
+        }
+    }
+
+    fn by_letter(c: char) -> Option<Part> {
+        Part::ALL.into_iter().find(|p| p.letter() == c)
+    }
+
+    /// Its switch in the panel: what it says, and what it does.
+    fn control(self) -> bench::Control {
+        match self {
+            Part::Descent => OPT_DESCENT,
+            Part::Flow => OPT_FLOW,
+            Part::Pairs => OPT_PAIRS,
+            Part::Target => OPT_TARGET,
+            Part::Levels => OPT_LEVELS,
+            Part::Near => OPT_NEAR,
+            Part::Limit => OPT_LIMIT,
+            Part::Floor => OPT_FLOOR,
+            Part::Guides => OPT_GUIDES,
+            Part::Names => OPT_NAMES,
+            Part::Numbers => OPT_NUMBERS,
+            Part::Words => OPT_WORDS,
+            Part::Lens => OPT_LENS,
+        }
+    }
+}
+
+/// Which parts of the picture are drawn, and how strongly: for a visitor who wants a
+/// barer picture. None of it changes a run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Parts {
+    /// Each run's line in every chart, and its dots at the time shown: descent's solid,
+    /// the flow's dashed.
+    descent: bool,
+    flow: bool,
+    /// Each mode's pair of numbers (grey), the target's levels (green), the losses where
+    /// learning can pause, the distances to the best maps of each rank: whether each is
+    /// drawn, and how strongly, from faint to 1.
+    pairs_on: bool,
+    pairs: f32,
+    target_on: bool,
+    target: f32,
+    levels_on: bool,
+    levels: f32,
+    near_on: bool,
+    near: f32,
+    /// The limit 2/η; from data, the floor, ½mσ² and the least on fresh samples; in the
+    /// lens "kept", ‖D(0)‖ and a change in proportion to η.
+    limit: bool,
+    floor: bool,
+    guides: bool,
+    /// The names on the charts; the numbers along their axes; their titles, the key
+    /// under the main chart and the notes under the lens's charts.
+    names: bool,
+    numbers: bool,
+    words: bool,
+    /// The lens: the chart beside the main one (under it on a narrow screen).
+    lens: bool,
+}
+
+impl Parts {
+    const FULL: Parts = Parts {
+        descent: true,
+        flow: true,
+        pairs_on: true,
+        pairs: 1.0,
+        target_on: true,
+        target: 1.0,
+        levels_on: true,
+        levels: 1.0,
+        near_on: true,
+        near: 1.0,
+        limit: true,
+        floor: true,
+        guides: true,
+        names: true,
+        numbers: true,
+        words: true,
+        lens: true,
+    };
+    /// The runs' lines and their dots, in the main chart and the lens, and the handles
+    /// (the time shown, the target's bars); nothing else.
+    const BARE: Parts = Parts {
+        pairs_on: false,
+        target_on: false,
+        levels_on: false,
+        near_on: false,
+        limit: false,
+        floor: false,
+        guides: false,
+        names: false,
+        numbers: false,
+        words: false,
+        ..Parts::FULL
+    };
+
+    /// A part's switch, and its slider's strength if it has one.
+    fn knobs(&mut self, part: Part) -> (&mut bool, Option<&mut f32>) {
+        match part {
+            Part::Descent => (&mut self.descent, None),
+            Part::Flow => (&mut self.flow, None),
+            Part::Pairs => (&mut self.pairs_on, Some(&mut self.pairs)),
+            Part::Target => (&mut self.target_on, Some(&mut self.target)),
+            Part::Levels => (&mut self.levels_on, Some(&mut self.levels)),
+            Part::Near => (&mut self.near_on, Some(&mut self.near)),
+            Part::Limit => (&mut self.limit, None),
+            Part::Floor => (&mut self.floor, None),
+            Part::Guides => (&mut self.guides, None),
+            Part::Names => (&mut self.names, None),
+            Part::Numbers => (&mut self.numbers, None),
+            Part::Words => (&mut self.words, None),
+            Part::Lens => (&mut self.lens, None),
+        }
+    }
+
+    /// How strongly a part is drawn: 0 while it is switched off; else its slider's
+    /// strength, or 1 for a part without one.
+    fn ink(&self, part: Part) -> f32 {
+        let mut p = *self;
+        match p.knobs(part) {
+            (false, _) => 0.0,
+            (true, k) => k.map_or(1.0, |k| *k),
+        }
+    }
+
+    /// How strongly a part's name is written: in full while the part and the names are
+    /// both drawn, else not at all.
+    fn name_ink(&self, part: Part) -> f32 {
+        if self.names && self.ink(part) > 0.0 {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// What the folded part of the panel says beside its heading.
+    fn note(&self) -> String {
+        let off = Part::ALL.iter().filter(|p| self.ink(**p) == 0.0).count();
+        if *self == Parts::FULL {
+            String::new()
+        } else if *self == Parts::BARE {
+            "bare".to_string()
+        } else if off == 0 {
+            "fainter".to_string()
+        } else {
+            format!("{off} off")
+        }
+    }
+
+    /// What a link adds for them: the letters of the parts switched off, and each slider
+    /// short of full strength by its letter (nothing while everything is drawn in full,
+    /// as the scene opens).
+    fn link(&self) -> String {
+        let mut p = *self;
+        let mut off = String::new();
+        let mut dim = Vec::new();
+        for part in Part::ALL {
+            let (on, k) = p.knobs(part);
+            if !*on {
+                off.push(part.letter());
+            }
+            if let Some(k) = k.filter(|k| **k < 1.0) {
+                dim.push(format!("{}{k}", part.letter()));
+            }
+        }
+        let mut out = String::new();
+        if !off.is_empty() {
+            out.push_str(&format!("&off={off}"));
+        }
+        if !dim.is_empty() {
+            out.push_str(&format!("&dim={}", dim.join(",")));
+        }
+        out
+    }
+
+    /// Take up a part of a link that [`Parts::link`] writes; a letter it does not know,
+    /// or a strength that is not a number, is passed over.
+    fn take(&mut self, key: &str, value: &str) {
+        match key {
+            "off" => {
+                for part in value.chars().filter_map(Part::by_letter) {
+                    *self.knobs(part).0 = false;
+                }
+            }
+            "dim" => {
+                for item in value.split(',') {
+                    let mut chars = item.chars();
+                    let part = chars.next().and_then(Part::by_letter);
+                    let k = chars.as_str().parse::<f32>().ok().filter(|k| k.is_finite());
+                    if let (Some(part), Some(k)) = (part, k) {
+                        if let (_, Some(strength)) = self.knobs(part) {
+                            *strength = k.clamp(FAINTEST, 1.0);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `color` drawn `k` times as strongly as it is (its opacity times k): itself at 1,
+/// unseen in its place at 0.
+fn dimmed(color: Color, k: f32) -> Color {
+    if k >= 1.0 {
+        color
+    } else {
+        color.a(color.0[3] as f32 / 255.0 * k.max(0.0))
+    }
+}
+
 struct Trial {
     button: &'static str,
     caption: &'static str,
@@ -906,6 +1204,9 @@ struct Trial {
     looking: Looking,
     /// Where the film stops (t), if it does not play from the start.
     stop: Option<f64>,
+    /// The parts of the picture the caption points at: the experiment switches them on
+    /// (and leaves every other switch as the visitor left it).
+    needs: &'static [Part],
 }
 
 const fn values(v: [f64; 8]) -> [f64; MOST] {
@@ -931,25 +1232,27 @@ const BASE: Setup = Setup {
 const LOOK: Looking = Looking { lens: Lens::Loss, lines: Lines::Values, log: false };
 
 const TRIALS: [Trial; 8] = [
-    Trial { button: "one singular value after another", caption: r"From a start of size 0.001, the product's five singular values rise one after another, largest first, each slowly, then fast, then slowly again to its green level $s_k$. The flow (white) is half way at $t = 2.23$, 3.66, 6.66, 12.6 and 21.0; descent with $\eta = 0.1$ (cyan) 0.27 to 0.36 later. Those times are 6.5 to 8.2 times $1/s_k$. Grey: each mode's own pair of numbers from the scene on two weights, started from what the start leaves that mode to grow from once the modes before it are learned (Words): all five keep to theirs, half way within 0.003 of it. On a logarithmic time axis (“log $t$” over the chart) the rises come 0.21 to 0.28 decades apart.", setup: BASE, looking: LOOK, stop: None },
+    Trial { button: "one singular value after another", caption: r"From a start of size 0.001, the product's five singular values rise one after another, largest first, each slowly, then fast, then slowly again to its green level $s_k$. The flow (white) is half way at $t = 2.23$, 3.66, 6.66, 12.6 and 21.0; descent with $\eta = 0.1$ (cyan) 0.27 to 0.36 later. Those times are 6.5 to 8.2 times $1/s_k$. Grey: each mode's own pair of numbers from the scene on two weights, started from what the start leaves that mode to grow from once the modes before it are learned (Words): all five keep to theirs, half way within 0.003 of it. On a logarithmic time axis (“log $t$” over the chart) the rises come 0.21 to 0.28 decades apart.", setup: BASE, looking: LOOK, stop: None, needs: &[Part::Descent, Part::Flow, Part::Target, Part::Pairs] },
     Trial {
         button: "stairs in the loss",
         caption: r"Three modes far apart, $s = 3, 1, 0.3$, on a logarithmic time axis. The loss comes down in stairs and rests on each dashed level: within a tenth of $\tfrac12(s_2^2 + s_3^2) = 0.545$ from $t = 2.9$ to 7.2, and of $\tfrac12 s_3^2 = 0.045$ from 9.8 to 26.5 (the flow). On each step the product holds the first modes and none of the rest, and the weights almost nothing of the rest: near a point where the gradient is 0 and the loss still falls away in some direction, a saddle. The pale green curves show how close the run comes to those maps: $\tfrac12\|P - A_1\|^2$ dips under $10^{-7}$, $\tfrac12\|P - A_2\|^2$ under $3 \times 10^{-9}$.",
         setup: Setup { n: 3, m: 3, h: 3, s: values([3.0, 1.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0]), dirs: 2, seed: 2, ..BASE },
         looking: Looking { log: true, ..LOOK },
         stop: None,
+        needs: &[Part::Descent, Part::Flow, Part::Levels, Part::Near, Part::Lens],
     },
-    Trial { button: "a start ten times smaller", caption: r"The first experiment with every entry of the start ten times smaller, so its product a hundred times smaller. Each mode is half learned later, by 0.77, 1.28, 2.13, 3.55 and 5.92 for the flow: $\ln(10)/s_k$, to within 0.003. Each time the entries shrink tenfold the wait grows by another $\ln(10)/s_k$, not tenfold. The modes keep their order, and the gaps between them widen, the more the smaller the mode.", setup: Setup { size: 1e-4, ..BASE }, looking: LOOK, stop: None },
-    Trial { button: "a large start", caption: r"A start of size 0.5 (step 0.02): three singular values are above half their target's from the start. No stairs: the loss is within a tenth of the first two dashed levels for at most 0.11 (from the first experiment's small start, 0.57 and 1.5), and the product comes near none of the best maps of lower rank ($\tfrac12\|P - A_k\|^2$ stays above 1.47, 0.33, 0.074 and 0.012 for $k = 1$ to 4; from the small start, under 0.008). In this lens: the imbalance is large, $\|D(0)\| = 2.39$; the flow keeps it (it moves by under $10^{-10}$, the error of the numerical method), descent moves it by 0.040, and over the steps tried that change grows in proportion to $\eta$. The run ends sharper than $2s_1 = 6$, at $S = 6.65$.", setup: Setup { size: 0.5, eta: 0.02, ..BASE }, looking: Looking { lens: Lens::Kept, ..LOOK }, stop: None },
-    Trial { button: "a narrow middle", caption: r"A hidden width of 2 for the five modes of the first experiment: the product can hold two. It learns the two largest as before and stops there: the loss ends on the last dashed level, $\tfrac12(s_3^2 + s_4^2 + s_5^2) = 0.869$, and the product at the best map of rank 2, with $\tfrac12\|P - A_2\|^2$ under $5 \times 10^{-6}$ at the end. In the grids, $P$ is $A$ without its finer detail. Any other map holding two of the modes exactly (the first and the third, say) has zero gradient too, but is a saddle.", setup: Setup { h: 2, ..BASE }, looking: Looking { lens: Lens::Matrices, ..LOOK }, stop: None },
-    Trial { button: "stop early", caption: r"Six modes, two large ($s = 3, 2$) and four small, a hidden layer wide enough for all six, and the film stopped at $t = 6.2$. Descent's product is then within $\tfrac12\|P - A_2\|^2 = 4.4 \times 10^{-7}$ of the best map of rank 2, its other four singular values under 0.001, though nothing in the loss asks for a low rank: play on and it learns all six. Between two rises this run comes near the best map of each rank in turn: $\tfrac12\|P - A_k\|^2$ dips under 0.008 for every $k$.", setup: Setup { n: 6, m: 6, h: 6, s: values([3.0, 2.0, 0.6, 0.4, 0.3, 0.2, 0.0, 0.0]), ..BASE }, looking: Looking { lens: Lens::Matrices, ..LOOK }, stop: Some(6.2) },
-    Trial { button: "a step at the edge", caption: r"A step of $\eta = 0.35$, just over $1/s_1 = 1/3$. Every point of zero loss has $S \ge 2s_1 = 6$, more than $2/\eta = 5.71$, so descent can rest at none. It learns the four smaller modes as the flow does, but mode 1 ends hopping for ever between strengths 2.29 and 3.57 (around $s_1 = 3$), and the loss between 0.163 and 0.255 instead of falling to 0. Just under, with $\eta = 0.32$, descent settles where the flow does, at $S = 6.00 < 2/\eta = 6.25$.", setup: Setup { eta: 0.35, ..BASE }, looking: Looking { lens: Lens::Sharpness, ..LOOK }, stop: None },
+    Trial { button: "a start ten times smaller", caption: r"The first experiment with every entry of the start ten times smaller, so its product a hundred times smaller. Each mode is half learned later, by 0.77, 1.28, 2.13, 3.55 and 5.92 for the flow: $\ln(10)/s_k$, to within 0.003. Each time the entries shrink tenfold the wait grows by another $\ln(10)/s_k$, not tenfold. The modes keep their order, and the gaps between them widen, the more the smaller the mode.", setup: Setup { size: 1e-4, ..BASE }, looking: LOOK, stop: None, needs: &[Part::Descent, Part::Flow] },
+    Trial { button: "a large start", caption: r"A start of size 0.5 (step 0.02): three singular values are above half their target's from the start. No stairs: the loss is within a tenth of the first two dashed levels for at most 0.11 (from the first experiment's small start, 0.57 and 1.5), and the product comes near none of the best maps of lower rank ($\tfrac12\|P - A_k\|^2$ stays above 1.47, 0.33, 0.074 and 0.012 for $k = 1$ to 4; from the small start, under 0.008). In this lens: the imbalance is large, $\|D(0)\| = 2.39$; the flow keeps it (it moves by under $10^{-10}$, the error of the numerical method), descent moves it by 0.040, and over the steps tried that change grows in proportion to $\eta$. The run ends sharper than $2s_1 = 6$, at $S = 6.65$.", setup: Setup { size: 0.5, eta: 0.02, ..BASE }, looking: Looking { lens: Lens::Kept, ..LOOK }, stop: None, needs: &[Part::Descent, Part::Flow, Part::Target, Part::Levels, Part::Near, Part::Guides, Part::Lens] },
+    Trial { button: "a narrow middle", caption: r"A hidden width of 2 for the five modes of the first experiment: the product can hold two. It learns the two largest as before and stops there: the loss ends on the last dashed level, $\tfrac12(s_3^2 + s_4^2 + s_5^2) = 0.869$, and the product at the best map of rank 2, with $\tfrac12\|P - A_2\|^2$ under $5 \times 10^{-6}$ at the end. In the grids, $P$ is $A$ without its finer detail. Any other map holding two of the modes exactly (the first and the third, say) has zero gradient too, but is a saddle.", setup: Setup { h: 2, ..BASE }, looking: Looking { lens: Lens::Matrices, ..LOOK }, stop: None, needs: &[Part::Descent, Part::Flow, Part::Levels, Part::Near, Part::Lens] },
+    Trial { button: "stop early", caption: r"Six modes, two large ($s = 3, 2$) and four small, a hidden layer wide enough for all six, and the film stopped at $t = 6.2$. Descent's product is then within $\tfrac12\|P - A_2\|^2 = 4.4 \times 10^{-7}$ of the best map of rank 2, its other four singular values under 0.001, though nothing in the loss asks for a low rank: play on and it learns all six. Between two rises this run comes near the best map of each rank in turn: $\tfrac12\|P - A_k\|^2$ dips under 0.008 for every $k$.", setup: Setup { n: 6, m: 6, h: 6, s: values([3.0, 2.0, 0.6, 0.4, 0.3, 0.2, 0.0, 0.0]), ..BASE }, looking: Looking { lens: Lens::Matrices, ..LOOK }, stop: Some(6.2), needs: &[Part::Descent, Part::Near, Part::Lens] },
+    Trial { button: "a step at the edge", caption: r"A step of $\eta = 0.35$, just over $1/s_1 = 1/3$. Every point of zero loss has $S \ge 2s_1 = 6$, more than $2/\eta = 5.71$, so descent can rest at none. It learns the four smaller modes as the flow does, but mode 1 ends hopping for ever between strengths 2.29 and 3.57 (around $s_1 = 3$), and the loss between 0.163 and 0.255 instead of falling to 0. Just under, with $\eta = 0.32$, descent settles where the flow does, at $S = 6.00 < 2/\eta = 6.25$.", setup: Setup { eta: 0.35, ..BASE }, looking: Looking { lens: Lens::Sharpness, ..LOOK }, stop: None, needs: &[Part::Descent, Part::Flow, Part::Target, Part::Limit, Part::Lens] },
     Trial {
         button: "from data: signal first, noise later",
         caption: r"Twenty noisy pairs ($\sigma = 0.5$) from a teacher of rank 2 ($s = 2, 1$; six inputs and outputs), on a logarithmic time axis. The training loss falls to its floor, 0.576. The loss on fresh samples (red) falls while the teacher's two modes are learned, is least, 0.937, near $t = 11$, then rises to 1.14 as the fit's smaller singular values (0.46, 0.38, 0.14: noise) switch on. Stopping there beats the end by 0.20; by 0.06 from a start of size 0.5, by 0.003 with 200 pairs, and by 0.005 with noise 0.1.",
         setup: Setup { kind: Kind::Data, n: 6, m: 6, h: 6, s: values([2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), count: 20, noise: 0.5, eta: 0.05, ..BASE },
         looking: Looking { lens: Lens::Data, log: true, ..LOOK },
         stop: None,
+        needs: &[Part::Descent, Part::Flow, Part::Target, Part::Floor, Part::Lens],
     },
 ];
 
@@ -1004,6 +1307,8 @@ impl Clock {
 pub struct ProdN {
     setup: Setup,
     looking: Looking,
+    /// What is drawn of the picture (none of it changes a run either).
+    parts: Parts,
     problem: Problem,
     descent: Run,
     flow: Run,
@@ -1066,7 +1371,7 @@ impl ProdN {
         let problem = Problem::of(setup);
         let (descent, flow) = (Run::new(&problem, false), Run::new(&problem, true));
         let clock = Clock::new(problem.end, problem.early, false);
-        let mut s = ProdN { setup, looking: LOOK, problem, descent, flow, sweep: Sweep::default(), clock, look: Look::default(), canvas: None, dragging: false, ids: std::array::from_fn(|k| k as u32), stop: None, holding: false, pairs: Vec::new() };
+        let mut s = ProdN { setup, looking: LOOK, parts: Parts::FULL, problem, descent, flow, sweep: Sweep::default(), clock, look: Look::default(), canvas: None, dragging: false, ids: std::array::from_fn(|k| k as u32), stop: None, holding: false, pairs: Vec::new() };
         s.pairs = s.pair_curves();
         s.set_up(OPENING);
         s
@@ -1077,6 +1382,10 @@ impl ProdN {
         let Some(t) = TRIALS.get(k) else { return };
         self.setup = t.setup.kept();
         self.looking = t.looking;
+        // (what is drawn stays as the visitor left it, but for what the caption points at)
+        for part in t.needs {
+            *self.parts.knobs(*part).0 = true;
+        }
         self.refresh();
         // (a new experiment is drawn on its own axes at once: its runs start again anyway)
         self.canvas = None;
@@ -1519,7 +1828,7 @@ impl Scene for ProdN {
         self.canvas = Some(lay.view);
         self.status(f, &lay);
         moving |= self.draw_main(f, &lay, &goal);
-        if !lay.compact {
+        if !lay.compact && self.parts.lens {
             moving |= match self.looking.lens {
                 Lens::Loss => self.draw_loss(f, &lay, &goal),
                 Lens::Matrices => self.draw_matrices(f, &lay, &goal),
@@ -1551,9 +1860,12 @@ impl ProdN {
             self.looking.log = !self.looking.log;
             self.refresh();
         }
+        // (a tab is lit while its lens is shown; a click on one shows it, the lens brought
+        // back if it was switched off)
         for (k, lens) in Lens::ALL.into_iter().enumerate() {
-            if plot::button(f, lay.tabs[k], if lay.narrow { lens.short() } else { lens.word() }, size, self.looking.lens == lens) {
+            if plot::button(f, lay.tabs[k], if lay.narrow { lens.short() } else { lens.word() }, size, self.parts.lens && self.looking.lens == lens) {
                 self.looking.lens = lens;
+                self.parts.lens = true;
             }
         }
     }
@@ -1601,6 +1913,18 @@ impl ProdN {
         }
     }
 
+    /// A chart's two axes: as `axes` draws them, with their ticks, numbers and names, or
+    /// with the numbers switched off, their lines alone (where the axes draw theirs).
+    fn axes(&mut self, f: &mut Frame, p: &Plot, axes: impl FnOnce(&mut ProdN, &mut Frame)) {
+        if self.parts.numbers {
+            axes(self, f);
+        } else if !p.tiny() {
+            let (min, max) = p.rect;
+            plot::line_of(f, AXES, Vec2::new(min.x, max.y), max, 1.0, pal::DIM.a(0.8));
+            plot::line_of(f, AXES, min, Vec2::new(min.x, max.y), 1.0, pal::DIM.a(0.8));
+        }
+    }
+
     /// Descent's line for one quantity, as far as the time shown: the least and the
     /// greatest of its values in each column of pixels (`Plot::envelope`), so that a run
     /// that hops from step to step shows as the band it fills.
@@ -1634,47 +1958,52 @@ impl ProdN {
             Lines::Values => r"the product's singular values $\sigma_k(W_1 W_2)$",
             Lines::Strengths => r"the product's strengths $u_k^\top W_1 W_2\, v_k$ in the target's modes",
         };
-        p.title(f, title, text);
         let can = self.setup.h.min(r);
-        let held = match self.setup.kind {
-            Kind::Target => format!("the target has {} modes; the product can hold {can} ($h = {}$)", count_nonzero(&self.problem.modes.s), self.setup.h),
-            Kind::Data => format!("levels: the least-squares fit's $s_k$; the product can hold {can} ($h = {}$)", self.setup.h),
-        };
-        f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), held, size, pal::DIM, Align2::LEFT_BOTTOM);
+        if self.parts.words {
+            p.title(f, title, text);
+            let held = match self.setup.kind {
+                Kind::Target => format!("the target has {} modes; the product can hold {can} ($h = {}$)", count_nonzero(&self.problem.modes.s), self.setup.h),
+                Kind::Data => format!("levels: the least-squares fit's $s_k$; the product can hold {can} ($h = {}$)", self.setup.h),
+            };
+            f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), held, size, pal::DIM, Align2::LEFT_BOTTOM);
+        }
         let time_name = if lay.narrow { r"time $t$" } else { r"time $t$ (step $k$ of descent is at $t = k\eta$)" };
-        self.time_axis(f, &p, A_MAIN, goal, time_name, size);
-        self.look.axes[A_MAIN + 1].y(f, &p, [goal[MAIN] as f64, goal[MAIN + 1] as f64], "", size);
+        self.axes(f, &p, |s, f| {
+            s.time_axis(f, &p, A_MAIN, goal, time_name, size);
+            s.look.axes[A_MAIN + 1].y(f, &p, [goal[MAIN] as f64, goal[MAIN + 1] as f64], "", size);
+        });
         // the goal's values, across (for a target, where its bars are: they move with a
         // bar that is held)
         for k in 0..r {
             let level = if self.setup.kind == Kind::Target { self.setup.s.get(k).copied().unwrap_or(0.0) } else { self.problem.modes.s[k] };
-            level_line(f, &p, K_LEVEL, level, true, 1.2, TARGET.a(0.6));
+            level_line(f, &p, K_LEVEL, level, true, 1.2, dimmed(TARGET.a(0.6), self.parts.ink(Part::Target)));
         }
         let now = self.clock.now();
         let (pd, pf) = (self.descent.place(now), self.flow.place(now));
+        let (descent, flow) = (self.parts.ink(Part::Descent), self.parts.ink(Part::Flow));
         // the pairs of numbers, each mode's own (for the modes the product can hold)
         for k in 0..r.min(self.setup.h) {
             let curve = self.pairs.get(k).map_or(&[][..], Vec::as_slice);
             let pts: Vec<(f64, f64)> = self.flow.times.iter().zip(curve).map(|(&t, &v)| (self.tx(t), v)).collect();
             let upto = self.flow.place(now.min(self.flow.ready()));
             let upto = if self.flow.samples.is_empty() { -1.0 } else { upto };
-            p.reveal(f, K_PAIR, &pts, upto, false, 220, 1.3, PAIR.a(0.9));
+            p.reveal(f, K_PAIR, &pts, upto, false, 220, 1.3, dimmed(PAIR.a(0.9), self.parts.ink(Part::Pairs)));
         }
         // the flow, dashed, and descent
         for k in 0..r {
             let pts = self.series(&self.flow, |s| self.value(s, k));
-            dashed_reveal(f, &p, K_FLOW, &pts, pf, 1.6, FLOW.a(0.9));
+            dashed_reveal(f, &p, K_FLOW, &pts, pf, 1.6, dimmed(FLOW.a(0.9), flow));
         }
         for k in 0..r {
-            self.descent_line(f, &p, K_DESC, |s| self.value(s, k), 2.2, DESCENT);
+            self.descent_line(f, &p, K_DESC, |s| self.value(s, k), 2.2, dimmed(DESCENT, descent));
         }
         // the time shown, and the values there
         let x = self.tx(now);
         upright_line(f, &p, K_NOW, x, 1.0, pal::TEXT.a(0.35));
         let dots: Vec<(f64, f64)> = (0..r).map(|k| (x, self.value_at(&self.descent, k, pd))).collect();
-        p.dots(f, D_MAIN, &dots, 7.0, DESCENT);
+        p.dots(f, D_MAIN, &dots, 7.0, dimmed(DESCENT, descent));
         let dots: Vec<(f64, f64)> = (0..r).map(|k| (x, self.value_at(&self.flow, k, pf))).collect();
-        p.dots(f, D_FLOW, &dots, 4.0, FLOW);
+        p.dots(f, D_FLOW, &dots, 4.0, dimmed(FLOW, flow));
         if let Some((to, _)) = p.handle(f, 1, x.max(p.x[0]).min(p.x[1]), p.y[1], pal::TEXT) {
             let t = if self.looking.log { 10f64.powf(to) } else { to };
             self.clock.film.pause();
@@ -1685,8 +2014,10 @@ impl ProdN {
         self.draw_bars(f, lay, &p)
     }
 
-    /// The key under the main chart.
+    /// The key under the main chart. (Switched off with the words, its lines are drawn
+    /// unseen in their places, so that the batch they share keeps its count.)
     fn draw_key(&mut self, f: &mut Frame, lay: &Layout) {
+        let ink = self.parts.ink(Part::Words);
         let ((at, width), size) = (lay.key, lay.small);
         let entries: [(Color, bool, String); 4] = [
             (DESCENT, false, format!(r"descent, $\eta = {}$", short(self.setup.eta))),
@@ -1707,11 +2038,13 @@ impl ProdN {
             }
             let (a, b) = (Vec2::new(x, y), Vec2::new(x + 20.0, y));
             if *dashed {
-                plot::dashed_of(f, MARKS, a, b, 1.6, *color);
+                plot::dashed_of(f, MARKS, a, b, 1.6, dimmed(*color, ink));
             } else {
-                plot::line_of(f, MARKS, a, b, 2.0, *color);
+                plot::line_of(f, MARKS, a, b, 2.0, dimmed(*color, ink));
             }
-            f.text_px(Vec2::new(x + 26.0, y), words.as_str(), size, pal::DIM, Align2::LEFT_CENTER);
+            if ink > 0.0 {
+                f.text_px(Vec2::new(x + 26.0, y), words.as_str(), size, pal::DIM, Align2::LEFT_CENTER);
+            }
             x += w;
         }
     }
@@ -1725,9 +2058,11 @@ impl ProdN {
         }
         let r = self.setup.rank();
         let mut labels = Vec::new();
-        if self.setup.kind == Kind::Data {
+        if self.setup.kind == Kind::Data && self.parts.names {
             f.text_px(Vec2::new(lay.bars.0.x - 4.0, lay.bars.0.y - 6.0), "teacher", lay.small, TARGET, Align2::LEFT_BOTTOM);
         }
+        // (names switched off are drawn unseen, keeping their places)
+        let ink = dimmed(TARGET, self.parts.name_ink(Part::Names));
         plot::line_of(f, K_BARS, Vec2::new((lay.bars.0.x + lay.bars.1.x) * 0.5, lay.bars.0.y), Vec2::new((lay.bars.0.x + lay.bars.1.x) * 0.5, lay.bars.1.y), 1.0, TARGET.a(0.25));
         let mut grabbed = None;
         for k in 0..r {
@@ -1751,7 +2086,7 @@ impl ProdN {
                 (Kind::Target, true) => format!("$s_{{{}}}$ to $s_{{{}}}$: 0", k + 1, last + 1),
                 (Kind::Data, _) => format!("${}$", short(v)),
             };
-            labels.push(Label::new(Vec2::new(lay.bars.1.x + 5.0, y), Align2::LEFT_CENTER, name, TARGET).key(Tag("bar", k as u32)).leader(Vec2::new(lay.bars.1.x + 1.0, y)));
+            labels.push(Label::new(Vec2::new(lay.bars.1.x + 5.0, y), Align2::LEFT_CENTER, name, ink).key(Tag("bar", k as u32)).leader(Vec2::new(lay.bars.1.x + 1.0, y)));
         }
         // (while a bar is held only it and its level move; the runs are worked out
         // afresh when it is let go, rather than started again in every frame)
@@ -1872,18 +2207,23 @@ impl ProdN {
             return false;
         }
         let (size, text) = (lay.small, lay.text);
+        let parts = self.parts;
         p.backing(f, LEFT - 4.0, BELOW - 2.0, ABOVE - 2.0, if lay.narrow { 66.0 } else { 108.0 });
-        p.title(f, r"the loss $L$ against time", text);
-        f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), "on a logarithmic scale", size, pal::DIM, Align2::LEFT_BOTTOM);
-        self.time_axis(f, &p, A_LOSS, goal, r"time $t$", size);
-        self.look.axes[A_LOSS + 1].log_y(f, &p, [goal[LOSS] as f64, goal[LOSS + 1] as f64], "", size);
+        if parts.words {
+            p.title(f, r"the loss $L$ against time", text);
+            f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), "on a logarithmic scale", size, pal::DIM, Align2::LEFT_BOTTOM);
+        }
+        self.axes(f, &p, |s, f| {
+            s.time_axis(f, &p, A_LOSS, goal, r"time $t$", size);
+            s.look.axes[A_LOSS + 1].log_y(f, &p, [goal[LOSS] as f64, goal[LOSS + 1] as f64], "", size);
+        });
         let lg = |v: f64| v.max(1e-300).log10();
         let mut labels = Vec::new();
         let right = p.rect.1.x + 6.0;
         // where learning can pause: the map holding the first k modes and none of the rest
         let r = self.problem.rank();
         for (k, level) in self.problem.levels.iter().enumerate() {
-            level_line(f, &p, K_L4, lg(*level), true, 1.2, TARGET.a(0.55));
+            level_line(f, &p, K_L4, lg(*level), true, 1.2, dimmed(TARGET.a(0.55), parts.ink(Part::Levels)));
             // (on a narrow screen the levels are too close to name each: the note under
             // the chart says what they are)
             if *level > 0.0 && !lay.narrow {
@@ -1895,7 +2235,7 @@ impl ProdN {
                     (_, true) => format!("1–{k} held"),
                 };
                 let at = Vec2::new(right, p.px_y(lg(*level)));
-                labels.push(Label::new(at, Align2::LEFT_CENTER, words, TARGET).key(Tag("level", k as u32)).leader(at - Vec2::new(6.0, 0.0)));
+                labels.push(Label::new(at, Align2::LEFT_CENTER, words, dimmed(TARGET, parts.name_ink(Part::Levels))).key(Tag("level", k as u32)).leader(at - Vec2::new(6.0, 0.0)));
             }
         }
         // the distances to the best maps of each rank in between
@@ -1904,20 +2244,20 @@ impl ProdN {
             if k == r {
                 continue;
             }
-            self.descent_line(f, &p, K_L3, |s| lg(s.near.get(k).copied().unwrap_or(f64::NAN)), 1.3, NEAR.a(0.85));
+            self.descent_line(f, &p, K_L3, |s| lg(s.near.get(k).copied().unwrap_or(f64::NAN)), 1.3, dimmed(NEAR.a(0.85), parts.ink(Part::Near)));
             if let Some((d, t)) = self.descent.nearest(k).filter(|(_, t)| *t <= self.clock.now()) {
                 let at = p.at(self.tx(t), lg(d).max(p.y[0]));
-                labels.push(Label::new(at + Vec2::new(0.0, -6.0), Align2::CENTER_BOTTOM, format!("to rank {k}"), NEAR).key(Tag("near", k as u32)).leader(at));
+                labels.push(Label::new(at + Vec2::new(0.0, -6.0), Align2::CENTER_BOTTOM, format!("to rank {k}"), dimmed(NEAR, parts.name_ink(Part::Near))).key(Tag("near", k as u32)).leader(at));
             }
         }
         let now = self.clock.now();
         let pts = self.series(&self.flow, |s| lg(s.loss));
-        dashed_reveal(f, &p, K_L2, &pts, self.flow.place(now), 1.6, FLOW.a(0.9));
-        self.descent_line(f, &p, K_L1, |s| lg(s.loss), 2.2, DESCENT);
+        dashed_reveal(f, &p, K_L2, &pts, self.flow.place(now), 1.6, dimmed(FLOW.a(0.9), parts.ink(Part::Flow)));
+        self.descent_line(f, &p, K_L1, |s| lg(s.loss), 2.2, dimmed(DESCENT, parts.ink(Part::Descent)));
         self.now_line(f, &p);
         let x = self.tx(now);
-        p.dots(f, D_LENS, &[(x, lg(self.now_of(&self.descent, |s| s.loss)))], 7.0, DESCENT);
-        if !words.is_empty() {
+        p.dots(f, D_LENS, &[(x, lg(self.now_of(&self.descent, |s| s.loss)))], 7.0, dimmed(DESCENT, parts.ink(Part::Descent)));
+        if !words.is_empty() && parts.words {
             wrapped_px(f, Vec2::new(lay.lens.0.x + 6.0, p.rect.1.y + BELOW), lay.lens.1.x - lay.lens.0.x - 12.0, words, size, pal::DIM);
         }
         let within = (Vec2::new(p.rect.0.x, p.rect.0.y), Vec2::new(lay.lens.1.x - 2.0, p.rect.1.y));
@@ -1971,7 +2311,10 @@ impl ProdN {
             (goal_name, target, TARGET),
             ("$P - A$", &residual, pal::DIM),
         ];
-        f.text_px(Vec2::new(a.x + 4.0, a.y + 4.0), format!(r"descent's maps at $t = {}$, entry by entry, on one scale of colour", num(now, 2)), text, pal::TEXT, Align2::LEFT_TOP);
+        let parts = self.parts;
+        if parts.words {
+            f.text_px(Vec2::new(a.x + 4.0, a.y + 4.0), format!(r"descent's maps at $t = {}$, entry by entry, on one scale of colour", num(now, 2)), text, pal::TEXT, Align2::LEFT_TOP);
+        }
         // from the foot up: the words, the chart of modes held, the scale of colour; the
         // grids have what is left
         let longest = r"At $t = 00.00$ descent's product holds 0 of the 0 modes it can: it is $\tfrac12\|P - A_{0}\|^2 = 0.00 \times 10^{-00}$ from the best map of rank 0, and $\tfrac12\|P - A\|^2 = 0.00 \times 10^{-00}$ from the target.";
@@ -2028,27 +2371,35 @@ impl ProdN {
             let (u, v) = (i as f32 / 32.0, (i + 1) as f32 / 32.0);
             hud_rect(f, Vec2::new(a.x + 4.0 + key_w * u, key_y), Vec2::new(a.x + 4.0 + key_w * v, key_y + 8.0), table[table_index((u + v) * 0.5)]);
         }
-        f.text_px(Vec2::new(a.x + 4.0, key_y + 10.0), format!("${}$", n3(-scale)), size, pal::DIM, Align2::LEFT_TOP);
-        f.text_px(Vec2::new(a.x + 4.0 + key_w * 0.5, key_y + 10.0), "0", size, pal::DIM, Align2::CENTER_TOP);
-        f.text_px(Vec2::new(a.x + 4.0 + key_w, key_y + 10.0), format!("${}$", n3(scale)), size, pal::DIM, Align2::RIGHT_TOP);
+        if parts.numbers {
+            f.text_px(Vec2::new(a.x + 4.0, key_y + 10.0), format!("${}$", n3(-scale)), size, pal::DIM, Align2::LEFT_TOP);
+            f.text_px(Vec2::new(a.x + 4.0 + key_w * 0.5, key_y + 10.0), "0", size, pal::DIM, Align2::CENTER_TOP);
+            f.text_px(Vec2::new(a.x + 4.0 + key_w, key_y + 10.0), format!("${}$", n3(scale)), size, pal::DIM, Align2::RIGHT_TOP);
+        }
         // how many modes are held, against time
         let shown = self.look.ranges.shown.clone();
         let g = |i: usize| shown.get(i).copied().unwrap_or(0.0) as f64;
-        wrapped_px(f, Vec2::new(a.x + 6.0, b.y - note + 4.0), b.x - a.x - 12.0, &words, size, pal::DIM);
+        if parts.words {
+            wrapped_px(f, Vec2::new(a.x + 6.0, b.y - note + 4.0), b.x - a.x - 12.0, &words, size, pal::DIM);
+        }
         let rect = (Vec2::new(a.x + LEFT, b.y - note - chart_total + ABOVE), Vec2::new((b.x - 12.0).max(a.x + LEFT + 2.0), b.y - note - BELOW));
         let p = Plot::new(rect, [g(X0), g(X1)], [0.0, g(COUNT) + 0.3]);
         if p.tiny() {
             return false;
         }
         p.backing(f, LEFT - 4.0, BELOW - 2.0, ABOVE - 2.0, 8.0);
-        p.title(f, "modes held: singular values above half the target's", text);
-        self.time_axis(f, &p, A_COUNT, goal, r"time $t$", size);
-        self.look.axes[A_COUNT + 1].y(f, &p, [0.0, goal[COUNT] as f64 + 0.3], "", size);
-        level_line(f, &p, K_L4, self.problem.learnable() as f64, true, 1.2, TARGET.a(0.55));
+        if parts.words {
+            p.title(f, "modes held: singular values above half the target's", text);
+        }
+        self.axes(f, &p, |s, f| {
+            s.time_axis(f, &p, A_COUNT, goal, r"time $t$", size);
+            s.look.axes[A_COUNT + 1].y(f, &p, [0.0, goal[COUNT] as f64 + 0.3], "", size);
+        });
+        level_line(f, &p, K_L4, self.problem.learnable() as f64, true, 1.2, dimmed(TARGET.a(0.55), parts.ink(Part::Target)));
         let pts = self.series(&self.flow, |s| s.held as f64);
-        dashed_reveal(f, &p, K_L2, &stairs(&pts), on_stairs(self.flow.place(now)), 1.6, FLOW.a(0.9));
+        dashed_reveal(f, &p, K_L2, &stairs(&pts), on_stairs(self.flow.place(now)), 1.6, dimmed(FLOW.a(0.9), parts.ink(Part::Flow)));
         let pts = self.series(&self.descent, |s| s.held as f64);
-        p.reveal(f, K_L1, &stairs(&pts), on_stairs(self.descent.place(now)), false, 300, 2.2, DESCENT);
+        p.reveal(f, K_L1, &stairs(&pts), on_stairs(self.descent.place(now)), false, 300, 2.2, dimmed(DESCENT, parts.ink(Part::Descent)));
         self.now_line(f, &p);
         false
     }
@@ -2071,26 +2422,33 @@ impl ProdN {
         if p.tiny() {
             return false;
         }
+        let parts = self.parts;
         p.backing(f, LEFT - 4.0, BELOW - 2.0, ABOVE - 2.0, if lay.narrow { 66.0 } else { 108.0 });
-        p.title(f, r"the sharpness $S$, the loss's largest curvature", text);
-        f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), "on a logarithmic scale", size, pal::DIM, Align2::LEFT_BOTTOM);
-        self.time_axis(f, &p, A_SHARP, goal, r"time $t$", size);
-        self.look.axes[A_SHARP + 1].log_y(f, &p, [goal[SHARP] as f64, goal[SHARP + 1] as f64], "", size);
+        if parts.words {
+            p.title(f, r"the sharpness $S$, the loss's largest curvature", text);
+            f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), "on a logarithmic scale", size, pal::DIM, Align2::LEFT_BOTTOM);
+        }
+        self.axes(f, &p, |s, f| {
+            s.time_axis(f, &p, A_SHARP, goal, r"time $t$", size);
+            s.look.axes[A_SHARP + 1].log_y(f, &p, [goal[SHARP] as f64, goal[SHARP + 1] as f64], "", size);
+        });
         let lg = |v: f64| v.max(1e-300).log10();
-        level_line(f, &p, K_L4, lg(limit), true, 1.4, LIMIT);
-        level_line(f, &p, K_L4, lg(flattest), true, 1.2, TARGET.a(if exact { 0.6 } else { 0.0 }));
+        level_line(f, &p, K_L4, lg(limit), true, 1.4, dimmed(LIMIT, parts.ink(Part::Limit)));
+        level_line(f, &p, K_L4, lg(flattest), true, 1.2, dimmed(TARGET.a(if exact { 0.6 } else { 0.0 }), parts.ink(Part::Target)));
         let right = p.rect.1.x + 6.0;
-        let mut labels = vec![Label::new(Vec2::new(right, p.px_y(lg(limit))), Align2::LEFT_CENTER, r"$2/\eta$", LIMIT).key("limit")];
+        let mut labels = vec![Label::new(Vec2::new(right, p.px_y(lg(limit))), Align2::LEFT_CENTER, r"$2/\eta$", dimmed(LIMIT, parts.name_ink(Part::Limit))).key("limit")];
         if exact {
-            labels.push(Label::new(Vec2::new(right, p.px_y(lg(flattest))), Align2::LEFT_CENTER, r"$2s_1$", TARGET).key("flattest"));
+            labels.push(Label::new(Vec2::new(right, p.px_y(lg(flattest))), Align2::LEFT_CENTER, r"$2s_1$", dimmed(TARGET, parts.name_ink(Part::Target))).key("flattest"));
         }
         let now = self.clock.now();
         let pts = self.series(&self.flow, |s| lg(s.sharp));
-        dashed_reveal(f, &p, K_L2, &pts, self.flow.place(now), 1.6, CURVATURE.a(0.9));
-        self.descent_line(f, &p, K_L1, |s| lg(s.sharp), 2.2, CURVATURE);
+        dashed_reveal(f, &p, K_L2, &pts, self.flow.place(now), 1.6, dimmed(CURVATURE.a(0.9), parts.ink(Part::Flow)));
+        self.descent_line(f, &p, K_L1, |s| lg(s.sharp), 2.2, dimmed(CURVATURE, parts.ink(Part::Descent)));
         self.now_line(f, &p);
-        p.dots(f, D_LENS, &[(self.tx(now), lg(self.now_of(&self.descent, |s| s.sharp)))], 7.0, CURVATURE);
-        wrapped_px(f, Vec2::new(lay.lens.0.x + 6.0, p.rect.1.y + BELOW), lay.lens.1.x - lay.lens.0.x - 12.0, &words, size, pal::DIM);
+        p.dots(f, D_LENS, &[(self.tx(now), lg(self.now_of(&self.descent, |s| s.sharp)))], 7.0, dimmed(CURVATURE, parts.ink(Part::Descent)));
+        if parts.words {
+            wrapped_px(f, Vec2::new(lay.lens.0.x + 6.0, p.rect.1.y + BELOW), lay.lens.1.x - lay.lens.0.x - 12.0, &words, size, pal::DIM);
+        }
         let within = (Vec2::new(p.rect.0.x, p.rect.0.y), Vec2::new(lay.lens.1.x - 2.0, p.rect.1.y));
         self.look.labels[L_LENS].place(f, within, size, K_LEAD, labels)
     }
@@ -2110,23 +2468,28 @@ impl ProdN {
         if p.tiny() {
             return false;
         }
+        let parts = self.parts;
         p.backing(f, LEFT - 4.0, BELOW - 2.0, ABOVE - 2.0, if lay.narrow { 66.0 } else { 108.0 });
-        p.title(f, r"how far the imbalance has moved: $\|D(t) - D(0)\|$", text);
-        f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), r"$D = W_1^\top W_1 - W_2 W_2^\top$, on a logarithmic scale", size, pal::DIM, Align2::LEFT_BOTTOM);
-        self.time_axis(f, &p, A_KEPT, goal, r"time $t$", size);
-        self.look.axes[A_KEPT + 1].log_y(f, &p, [goal[R_KEPT] as f64, goal[R_KEPT + 1] as f64], "", size);
+        if parts.words {
+            p.title(f, r"how far the imbalance has moved: $\|D(t) - D(0)\|$", text);
+            f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), r"$D = W_1^\top W_1 - W_2 W_2^\top$, on a logarithmic scale", size, pal::DIM, Align2::LEFT_BOTTOM);
+        }
+        self.axes(f, &p, |s, f| {
+            s.time_axis(f, &p, A_KEPT, goal, r"time $t$", size);
+            s.look.axes[A_KEPT + 1].log_y(f, &p, [goal[R_KEPT] as f64, goal[R_KEPT + 1] as f64], "", size);
+        });
         let lg = |v: f64| v.max(1e-300).log10();
         let d0 = self.problem.d0.square().sqrt();
-        level_line(f, &p, K_L4, lg(d0), true, 1.2, KEPT.a(0.5));
-        let mut labels = vec![Label::new(Vec2::new(p.rect.1.x + 6.0, p.px_y(lg(d0))), Align2::LEFT_CENTER, r"$\|D(0)\|$", KEPT).key("d0")];
+        level_line(f, &p, K_L4, lg(d0), true, 1.2, dimmed(KEPT.a(0.5), parts.ink(Part::Guides)));
+        let mut labels = vec![Label::new(Vec2::new(p.rect.1.x + 6.0, p.px_y(lg(d0))), Align2::LEFT_CENTER, r"$\|D(0)\|$", dimmed(KEPT, parts.name_ink(Part::Guides))).key("d0")];
         let now = self.clock.now();
         let pts = self.series(&self.flow, |s| lg(s.kept));
-        dashed_reveal(f, &p, K_L2, &pts, self.flow.place(now), 1.6, FLOW.a(0.9));
-        self.descent_line(f, &p, K_L1, |s| lg(s.kept), 2.2, KEPT);
+        dashed_reveal(f, &p, K_L2, &pts, self.flow.place(now), 1.6, dimmed(FLOW.a(0.9), parts.ink(Part::Flow)));
+        self.descent_line(f, &p, K_L1, |s| lg(s.kept), 2.2, dimmed(KEPT, parts.ink(Part::Descent)));
         self.now_line(f, &p);
         if let Some(last) = self.flow.last() {
             let at = p.at(self.tx(last.t), lg(last.kept).max(p.y[0]));
-            labels.push(Label::new(at + Vec2::new(-4.0, -6.0), Align2::RIGHT_BOTTOM, "flow: numerical error only", FLOW).key("flow"));
+            labels.push(Label::new(at + Vec2::new(-4.0, -6.0), Align2::RIGHT_BOTTOM, "flow: numerical error only", dimmed(FLOW, parts.name_ink(Part::Flow))).key("flow"));
         }
         let moving = self.look.labels[L_LENS].place(f, (p.rect.0, Vec2::new(lay.lens.1.x - 2.0, p.rect.1.y)), size, K_LEAD, labels);
         // the whole run's change against the step
@@ -2135,9 +2498,13 @@ impl ProdN {
             return moving;
         }
         q.backing(f, LEFT - 4.0, BELOW - 2.0, ABOVE - 2.0, if lay.narrow { 66.0 } else { 108.0 });
-        q.title(f, r"descent's change over the whole run, for several steps $\eta$", text);
-        self.look.axes[A_SWEEP].log_x(f, &q, [goal[SWEPT] as f64, goal[SWEPT + 1] as f64], r"step $\eta$", size);
-        self.look.axes[A_SWEEP + 1].log_y(f, &q, [goal[SWEPT + 2] as f64, goal[SWEPT + 3] as f64], "", size);
+        if parts.words {
+            q.title(f, r"descent's change over the whole run, for several steps $\eta$", text);
+        }
+        self.axes(f, &q, |s, f| {
+            s.look.axes[A_SWEEP].log_x(f, &q, [goal[SWEPT] as f64, goal[SWEPT + 1] as f64], r"step $\eta$", size);
+            s.look.axes[A_SWEEP + 1].log_y(f, &q, [goal[SWEPT + 2] as f64, goal[SWEPT + 3] as f64], "", size);
+        });
         let etas = Sweep::etas(&self.problem);
         let pts: Vec<(f64, f64)> = (0..SWEEP.len()).map(|i| (lg(etas[i]), self.sweep.change.get(i).copied().flatten().map_or(f64::NAN, lg))).collect();
         q.dots(f, D_LENS2, &pts, 6.0, KEPT);
@@ -2149,8 +2516,10 @@ impl ProdN {
             Some(&(x, y)) => vec![(q.x[0], y + q.x[0] - x), (q.x[1], y + q.x[1] - x)],
             None => vec![(q.x[0], f64::NAN), (q.x[1], f64::NAN)],
         };
-        q.path_even(f, K_SECOND, line, 60, 1.0, pal::DIM.a(0.7));
-        wrapped_px(f, Vec2::new(lay.lens.0.x + 6.0, q.rect.1.y + BELOW), lay.lens.1.x - lay.lens.0.x - 12.0, &words, size, pal::DIM);
+        q.path_even(f, K_SECOND, line, 60, 1.0, dimmed(pal::DIM.a(0.7), parts.ink(Part::Guides)));
+        if parts.words {
+            wrapped_px(f, Vec2::new(lay.lens.0.x + 6.0, q.rect.1.y + BELOW), lay.lens.1.x - lay.lens.0.x - 12.0, &words, size, pal::DIM);
+        }
         moving
     }
 
@@ -2177,38 +2546,47 @@ impl ProdN {
         if p.tiny() {
             return false;
         }
+        let parts = self.parts;
         p.backing(f, LEFT - 4.0, BELOW - 2.0, ABOVE - 2.0, if lay.narrow { 66.0 } else { 108.0 });
-        p.title(f, "the loss on the training pairs, and on fresh samples", text);
-        f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), "on a logarithmic scale", size, pal::DIM, Align2::LEFT_BOTTOM);
-        self.time_axis(f, &p, A_DATA, goal, r"time $t$", size);
-        self.look.axes[A_DATA + 1].log_y(f, &p, [goal[DATA] as f64, goal[DATA + 1] as f64], "", size);
+        if parts.words {
+            p.title(f, "the loss on the training pairs, and on fresh samples", text);
+            f.text_px(Vec2::new(p.rect.0.x - 30.0, p.rect.0.y - 6.0), "on a logarithmic scale", size, pal::DIM, Align2::LEFT_BOTTOM);
+        }
+        self.axes(f, &p, |s, f| {
+            s.time_axis(f, &p, A_DATA, goal, r"time $t$", size);
+            s.look.axes[A_DATA + 1].log_y(f, &p, [goal[DATA] as f64, goal[DATA + 1] as f64], "", size);
+        });
         let lg = |v: f64| v.max(1e-300).log10();
         let floor = self.problem.least();
         let noise = 0.5 * self.setup.m as f64 * self.setup.noise * self.setup.noise;
-        level_line(f, &p, K_L4, lg(floor), true, 1.2, TARGET.a(0.6));
-        level_line(f, &p, K_L4, lg(noise), true, 1.2, ALARM.a(0.45));
+        let (marks, named) = (parts.ink(Part::Floor), parts.name_ink(Part::Floor));
+        level_line(f, &p, K_L4, lg(floor), true, 1.2, dimmed(TARGET.a(0.6), marks));
+        level_line(f, &p, K_L4, lg(noise), true, 1.2, dimmed(ALARM.a(0.45), marks));
         let right = p.rect.1.x + 6.0;
         let mut labels = vec![
-            Label::new(Vec2::new(right, p.px_y(lg(floor))), Align2::LEFT_CENTER, "floor", TARGET).key("floor"),
-            Label::new(Vec2::new(right, p.px_y(lg(noise))), Align2::LEFT_CENTER, r"$\tfrac12 m\sigma^2$", ALARM).key("noise"),
+            Label::new(Vec2::new(right, p.px_y(lg(floor))), Align2::LEFT_CENTER, "floor", dimmed(TARGET, named)).key("floor"),
+            Label::new(Vec2::new(right, p.px_y(lg(noise))), Align2::LEFT_CENTER, r"$\tfrac12 m\sigma^2$", dimmed(ALARM, named)).key("noise"),
         ];
         let now = self.clock.now();
         let pf = self.flow.place(now);
+        let (descent, flow) = (parts.ink(Part::Descent), parts.ink(Part::Flow));
         let pts = self.series(&self.flow, |s| lg(s.fresh));
-        dashed_reveal(f, &p, K_L4, &pts, pf, 1.6, ALARM.a(0.9));
-        self.descent_line(f, &p, K_L3, |s| lg(s.fresh), 2.2, ALARM);
+        dashed_reveal(f, &p, K_L4, &pts, pf, 1.6, dimmed(ALARM.a(0.9), flow));
+        self.descent_line(f, &p, K_L3, |s| lg(s.fresh), 2.2, dimmed(ALARM, descent));
         let pts = self.series(&self.flow, |s| lg(s.loss));
-        dashed_reveal(f, &p, K_L2, &pts, pf, 1.6, FLOW.a(0.9));
-        self.descent_line(f, &p, K_L1, |s| lg(s.loss), 2.2, DESCENT);
+        dashed_reveal(f, &p, K_L2, &pts, pf, 1.6, dimmed(FLOW.a(0.9), flow));
+        self.descent_line(f, &p, K_L1, |s| lg(s.loss), 2.2, dimmed(DESCENT, descent));
         self.now_line(f, &p);
         let best = self.descent.least_fresh().filter(|(_, t)| *t <= now);
         let mark = best.map_or((f64::NAN, f64::NAN), |(v, t)| (self.tx(t), lg(v)));
-        p.dots(f, D_LENS, &[mark], 8.0, ALARM);
+        p.dots(f, D_LENS, &[mark], 8.0, dimmed(ALARM, marks));
         if let Some((v, t)) = best {
             let at = p.at(mark.0, mark.1);
-            labels.push(Label::new(at + Vec2::new(0.0, 8.0), Align2::CENTER_TOP, format!("least: ${}$ at $t = {}$", n3(v), num(t, 1)), ALARM).key("least").leader(at));
+            labels.push(Label::new(at + Vec2::new(0.0, 8.0), Align2::CENTER_TOP, format!("least: ${}$ at $t = {}$", n3(v), num(t, 1)), dimmed(ALARM, named)).key("least").leader(at));
         }
-        wrapped_px(f, Vec2::new(lay.lens.0.x + 6.0, p.rect.1.y + BELOW), lay.lens.1.x - lay.lens.0.x - 12.0, &words, size, pal::DIM);
+        if parts.words {
+            wrapped_px(f, Vec2::new(lay.lens.0.x + 6.0, p.rect.1.y + BELOW), lay.lens.1.x - lay.lens.0.x - 12.0, &words, size, pal::DIM);
+        }
         let within = (Vec2::new(p.rect.0.x, p.rect.0.y), Vec2::new(lay.lens.1.x - 2.0, p.rect.1.y));
         self.look.labels[L_LENS2].place(f, within, size, K_LEAD, labels)
     }
@@ -2370,6 +2748,25 @@ impl ProdN {
             self.looking.lens = Lens::ALL[lens];
         }
 
+        // every kind of thing on the picture, each with a switch of its own (folded away
+        // until it is wanted, but open at once on a link that has switched some off)
+        if bench::fold(ui, "On the picture", self.parts != Parts::FULL, &self.parts.note()) {
+            for part in Part::ALL {
+                let control = part.control();
+                match self.parts.knobs(part) {
+                    (on, Some(strength)) => bench::fade(ui, on, strength, control),
+                    (on, None) => {
+                        bench::option(ui, on, control);
+                    }
+                }
+            }
+            match ui::buttons(ui, &["everything", "a bare picture"]) {
+                Some(0) => self.parts = Parts::FULL,
+                Some(1) => self.parts = Parts::BARE,
+                _ => {}
+            }
+        }
+
         ui::section(ui, "Things to try");
         for (k, trial) in TRIALS.iter().enumerate() {
             if ui::experiment(ui, trial.button, trial.caption) {
@@ -2415,6 +2812,11 @@ impl ProdN {
             );
         }
         ui::term(ui, "The picture:", r"Singular values are sorted, so two that cross swap places; a strength is one mode's own, in the target's directions $u_k$, $v_k$ (with equal $s_k$ those directions are one choice of many: the ones the target was made with).");
+        ui::term(
+            ui,
+            "On the picture:",
+            "every kind of thing drawn has a switch of its own, and the grey pairs of numbers, the target's levels, the losses where learning can pause and the distances to the best maps a slider beside theirs that makes them fainter. The button “a bare picture” leaves the runs' lines and their dots, in the main chart and the lens, and the handles (the time shown, the target's bars); “everything” brings the rest back. The things to try leave the switches as they are, but switch on what their captions point at; a click on a tab over the lens brings the lens back.",
+        );
 
         ui::section(ui, "Reading the picture");
         ui::key(
@@ -2500,7 +2902,7 @@ impl ProdN {
     fn state_link(&self) -> Option<String> {
         let opening = &TRIALS[OPENING];
         let paused = !self.clock.film.playing && !self.clock.film.ended();
-        if self.setup == opening.setup.kept() && self.looking == opening.looking && !paused {
+        if self.setup == opening.setup.kept() && self.looking == opening.looking && !paused && self.parts == Parts::FULL {
             return None;
         }
         let s = &self.setup;
@@ -2528,13 +2930,18 @@ impl ProdN {
         if paused {
             out.push_str(&format!("&at={}", num(self.clock.now(), 3)));
         }
+        // (what is not drawn: nothing while everything is, so that a link from before
+        // the switches reads as it always did)
+        out.push_str(&self.parts.link());
         Some(out)
     }
 
-    /// Take up the state a link carries; what cannot be read is left as it is.
+    /// Take up the state a link carries; what cannot be read is left as it is, but for
+    /// what is drawn: everything, unless the link says otherwise.
     fn take_link(&mut self, state: &str) {
         let mut s = self.setup;
         let mut at = None;
+        let mut parts = Parts::FULL;
         for part in state.split('&') {
             let Some((key, value)) = part.split_once('=') else { continue };
             let number = value.parse::<f64>().ok().filter(|v| v.is_finite());
@@ -2566,10 +2973,12 @@ impl ProdN {
                     }
                 }
                 "at" => at = number,
+                "off" | "dim" => parts.take(key, value),
                 _ => {}
             }
         }
         self.setup = s;
+        self.parts = parts;
         self.refresh();
         self.clock = Clock::new(self.problem.end, self.problem.early, self.looking.log);
         self.stop = None;
@@ -3058,6 +3467,127 @@ mod tests {
             // pixels has none)
             if lay.view.y >= 200.0 && lay.view.x >= 240.0 {
                 assert!(!Plot::new(lay.bars, [0.0, 1.0], [0.0, 1.0]).tiny(), "{w}x{h}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bare_picture_keeps_the_runs_and_everything_brings_the_rest_back() {
+        // the scene opens with everything drawn, in full, and a part drawn in full is
+        // drawn in the very colour it always was
+        assert_eq!(ProdN::create().parts, Parts::FULL);
+        for part in Part::ALL {
+            assert_eq!((Parts::FULL.ink(part), Parts::FULL.name_ink(part)), (1.0, 1.0), "{part:?}");
+        }
+        for c in [DESCENT, FLOW, FLOW.a(0.9), PAIR.a(0.9), TARGET, TARGET.a(0.6), TARGET.a(0.55), NEAR, NEAR.a(0.85), LIMIT, CURVATURE.a(0.9), KEPT.a(0.5), ALARM.a(0.45), pal::DIM.a(0.7)] {
+            assert_eq!(dimmed(c, 1.0), c);
+            assert_eq!(dimmed(c, 0.0).0, [c.0[0], c.0[1], c.0[2], 0]);
+            assert!((dimmed(c, 0.5).0[3] as f32 - 0.5 * c.0[3] as f32).abs() <= 0.5);
+        }
+        // bare: the runs' lines and their dots, in the main chart and the lens; no other
+        // line, level, curve or mark, and no name, number or words
+        for part in Part::ALL {
+            let kept = matches!(part, Part::Descent | Part::Flow | Part::Lens);
+            assert_eq!(Parts::BARE.ink(part) > 0.0, kept, "{part:?}");
+            assert_eq!(Parts::BARE.name_ink(part), 0.0, "{part:?}");
+        }
+        // a name goes with its part, and with the names
+        let some = Parts { limit: false, ..Parts::FULL };
+        assert!(some.name_ink(Part::Limit) == 0.0 && some.name_ink(Part::Floor) == 1.0);
+        let faint = Parts { levels: 0.3, ..Parts::FULL };
+        assert!(faint.ink(Part::Levels) == 0.3 && faint.name_ink(Part::Levels) == 1.0);
+        assert_eq!(Parts { names: false, ..Parts::FULL }.name_ink(Part::Limit), 0.0);
+        // what the folded part says beside its heading
+        assert_eq!([Parts::FULL.note(), Parts::BARE.note(), some.note(), faint.note()], ["", "bare", "1 off", "fainter"]);
+        // "everything" from any state: all of it, in full, and the link as the scene opens
+        let mut s = ProdN::create();
+        s.parts = Parts { pairs: 0.2, near: 0.5, lens: true, ..Parts::BARE };
+        assert!(s.link().is_some());
+        s.parts = Parts::FULL;
+        assert!(Part::ALL.iter().all(|p| s.parts.ink(*p) == 1.0) && s.link().is_none());
+    }
+
+    #[test]
+    fn a_link_carries_what_is_drawn_and_an_old_link_draws_everything() {
+        let there_and_back = |parts: Parts| {
+            let mut a = ProdN::create();
+            a.set_up(3);
+            a.parts = parts;
+            let link = a.link().unwrap();
+            assert!(link.chars().all(|c| c.is_ascii_alphanumeric() || "-._,=&".contains(c)), "{link}");
+            let mut b = ProdN::create();
+            b.open_link(&link);
+            assert_eq!((b.setup, b.looking, b.parts), (a.setup, a.looking, a.parts), "{link}");
+            link
+        };
+        let link = there_and_back(Parts { descent: false, near_on: false, near: 0.4, pairs: 0.25, words: false, lens: false, ..Parts::FULL });
+        assert!(link.ends_with("&off=dnws&dim=p0.25,n0.4"), "{link}");
+        assert!(there_and_back(Parts::BARE).ends_with("&off=ptlneogaxw"));
+        for part in Part::ALL {
+            let mut parts = Parts::FULL;
+            *parts.knobs(part).0 = false;
+            assert!(there_and_back(parts).ends_with(&format!("&off={}", part.letter())), "{part:?}");
+        }
+        // with everything drawn, nothing is added: as the scene opens, no link at all
+        let link = there_and_back(Parts::FULL);
+        assert!(!link.contains("off=") && !link.contains("dim="), "{link}");
+        assert!(ProdN::create().link().is_none());
+        let mut c = ProdN::create();
+        c.parts.pairs = 0.5;
+        assert_eq!(c.link().as_deref(), Some("k=target&n=5&m=5&h=5&s=3,1.8,1.08,0.648,0.3888&d=1&b=random&z=0.001&q=1&r=1&e=0.1&y=values&x=t&l=loss&dim=p0.5"));
+        // a link from before the switches opens as it did, everything drawn (even over a
+        // bare picture), and is given back as it was
+        let old = "k=target&n=3&m=3&h=3&s=3,1,0.3&d=2&b=random&z=0.001&q=1&r=2&e=0.1&y=values&x=log&l=loss";
+        let mut d = ProdN::create();
+        d.parts = Parts::BARE;
+        d.open_link(old);
+        assert_eq!((d.setup, d.looking, d.parts), (TRIALS[1].setup.kept(), TRIALS[1].looking, Parts::FULL));
+        assert_eq!(d.link().as_deref(), Some(old));
+        // nonsense: letters it does not know, and strengths that are no number or out of
+        // range (kept between the faintest and full), or for a part without a slider
+        let mut e = ProdN::create();
+        e.open_link("off=zq!d&dim=p7,n-1,tx,l0.5,q0.3,d0.5,");
+        assert_eq!(e.parts, Parts { descent: false, near: FAINTEST, levels: 0.5, ..Parts::FULL });
+    }
+
+    #[test]
+    fn an_experiment_switches_on_what_its_caption_points_at_and_nothing_else() {
+        for (k, trial) in TRIALS.iter().enumerate() {
+            // over a picture barer than bare, one slider down: what the caption points at
+            // comes on (at the strength it had), and the rest is left as it was
+            let mut s = ProdN::create();
+            let before = Parts { descent: false, flow: false, lens: false, near: 0.3, ..Parts::BARE };
+            s.parts = before;
+            s.set_up(k);
+            for part in Part::ALL {
+                assert_eq!(s.parts.ink(part) > 0.0, trial.needs.contains(&part), "{k}: {part:?}");
+            }
+            assert!(s.parts.near == 0.3 && (s.parts.ink(Part::Near) == 0.3) == trial.needs.contains(&Part::Near));
+            // over everything: everything
+            let mut t = ProdN::create();
+            t.set_up(k);
+            assert_eq!(t.parts, Parts::FULL, "{k}");
+            // what each caption points at, by its words
+            for (words, part) in [
+                ("descent", Part::Descent),
+                ("Descent", Part::Descent),
+                ("flow", Part::Flow),
+                ("Grey", Part::Pairs),
+                ("green level", Part::Target),
+                ("their target's", Part::Target),
+                ("2s_1", Part::Target),
+                ("dashed level", Part::Levels),
+                ("pale green", Part::Near),
+                (r"\|P - A_", Part::Near),
+                (r"2/\eta", Part::Limit),
+                ("floor", Part::Floor),
+                (r"\|D(0)\|", Part::Guides),
+                (r"in proportion to $\eta$", Part::Guides),
+                ("this lens", Part::Lens),
+                ("In the grids", Part::Lens),
+                ("(red)", Part::Lens),
+            ] {
+                assert!(!trial.caption.contains(words) || trial.needs.contains(&part), "{k}: “{words}” wants {part:?}");
             }
         }
     }

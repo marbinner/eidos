@@ -1,21 +1,25 @@
-//! Two linear layers in a row, y = W₁W₂x, and how they learn: under gradient descent
+//! Linear layers in a row, y = W₁W₂x, and how they learn: under gradient descent
 //! (steps of a chosen length) and under gradient flow (the path those steps trace as
-//! their length shrinks to nothing). Three scenes: two numbers, two 2 × 2 matrices,
-//! matrices of any size. The arithmetic of all three is in `crate::math::product`.
+//! their length shrinks to nothing). Three scenes on two layers (two numbers, two
+//! 2 × 2 matrices, matrices of any size: their arithmetic is in `crate::math::product`),
+//! then five that each change one thing: more layers; more weights than data, where
+//! the size of the start decides which answer is found (for a regression and for a
+//! matrix with gaps); noisy steps; and a ReLU between the two layers.
 //!
-//! The notation is fixed for the three: W₂ acts first, W₁ second (many texts number the
-//! layers the other way, and each scene says so once).
+//! The notation is fixed for all of them: W₂ acts first, W₁ second, and in a longer
+//! row the last-numbered layer acts first (many texts number the layers the other way,
+//! and each scene says so once).
 
 use crate::scenes::prelude::*;
 
 // The scenes of this topic, in the order they appear in the catalogue. A scene not yet
 // written holds its place here with a stand-in (`scenes::Unwritten`).
-crate::scenes::topic!(prod1, prod2, prodn);
+crate::scenes::topic!(prod1, prod2, prodn, prodl, proddiag, prodfill, prodnoise, prodrelu);
 
 /// The heading the scenes of this topic are listed under.
-pub const GROUP: &str = "Two linear layers: how they learn";
+pub const GROUP: &str = "Linear networks: how they learn";
 
-// The colours of the three scenes, one meaning each in all of them. Any further colour
+// The colours of these scenes, one meaning each in all of them. Any further colour
 // comes from `pal`.
 /// Gradient descent: its steps, its path, where it is now (the colour plain gradient
 /// descent has in the optimisation course).
