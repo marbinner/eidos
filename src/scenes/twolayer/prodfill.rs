@@ -31,7 +31,7 @@ pub const DEF: SceneDef = SceneDef {
     id: "prodfill",
     title: "Filling in a matrix: what the gaps become",
     group: GROUP,
-    blurb: "Two layers fitted to some entries of a matrix and left free on the rest: in the cases tried here a large start with product 0 leaves the gaps near 0, and a small start most often fills them as the matrix of lowest rank that fits.",
+    blurb: "Two layers fitted to some entries of a matrix and left free on the rest: in the cases tried here a large start with product 0 leaves the gaps near 0, and a small start can fill them as the matrix of lowest rank that fits, the more often the more entries are seen and the smaller the start.",
     make: |_| Box::new(ProdFill::create()),
 };
 
@@ -1094,11 +1094,11 @@ const TRIALS: [Trial; 9] = [
     Trial { button: "the same from a large start with product 0", caption: r"The same matrix from a start of size $\alpha = 3$ with product 0: $W_1W_1^\top = 9I$, so the product first moves as $-9G$, which is 0 in the gap. The gap ends at $-0.015$ (flow) and $-0.002$ (descent): near zeros, though $-2$ fits as well, and the ellipse ends almost on the grey one of zeros in the gaps ($\sigma = 2.29$ and $0.87$ for both). With so large a start the step parts the two rules: descent ends $0.013$ from the flow, at sharpness $9.67$ ($\eta S = 0.97$, under 2).", setup: Setup { alpha: 3.0, ..ONE_GAP }, lens: Lens::Plane, log: false },
     Trial { button: "the start as a dial", caption: r"Where the flow from the start with product 0 ends against its size $\alpha$ (top), and how long it takes to fit (bottom). From $\alpha = 3$ the gap ends at $-0.015$; it passes the least sum's $-1$ between $\alpha = 0.3$ ($-0.96$) and $0.2$ ($-1.16$); at $\alpha = 10^{-4}$ it ends at $-1.9997$, and smaller starts end nearer still. The price of a small start: from $10^{-4}$ down, each tenfold smaller start takes $1.006$ longer to fit, which is $\ln(10)/\sigma_1$ (green line) with $\sigma_1 = 2.29$ the largest singular value of the seen entries with zeros in the gaps, as for a product that grows like $\alpha^2 e^{2\sigma_1 t}$ while it is small.", setup: ONE_GAP, lens: Lens::Dial, log: false },
     Trial { button: "rank 1, half of it hidden", caption: r"A $5 \times 5$ of rank 1 with 13 of its 25 entries seen; a matrix of rank 1 has $r(m + n - r) = 9$ free numbers. From a small random start ($\alpha = 0.001$) the error in the gaps falls with the loss on the seen entries: at $t = 150$ it is $0.0005$ for the flow and $0.0008$ for descent, where zeros would be $0.92$ off and the fill of least sum of singular values $0.031$. The product ends with $\sigma_2 = 0.0009$ against $\sigma_1 = 5.31$: of rank 1 at a hundredth.", setup: HALF, lens: Lens::Loss, log: true },
-    Trial { button: "rank 2: one singular value at a time", caption: r"A $5 \times 5$ of rank 2, singular values $2.93$ and $1.08$ (green), 18 of 25 seen ($r(m + n - r) = 16$). The product's first singular value comes first: at $t = 4$ it is within 1 % of where it ends, and the error in the gaps has fallen only from $0.38$ to $0.24$ (the flow). The second comes later, half way near $t = 7.5$, and only then are the gaps right: the error is under 0.01 from $t = 12.0$ on and $0.0011$ at the end. Here the fill of least sum of singular values is the truth itself (to $10^{-6}$); zeros miss by $0.38$.", setup: RANK_TWO, lens: Lens::Values, log: true },
+    Trial { button: "rank 2: one singular value at a time", caption: r"A $5 \times 5$ of rank 2, singular values $2.93$ and $1.08$ (green), 18 of 25 seen ($r(m + n - r) = 16$). The product's first singular value comes first: at $t = 4$ it is within 1 % of where it ends, and the error in the gaps has fallen only from $0.38$ to $0.24$ (the flow). The second comes later, half way near $t = 7.5$, and only then are the gaps right: the error is under 0.01 from $t = 12.1$ on and $0.0011$ at the end. Here the fill of least sum of singular values is the truth itself (to $10^{-6}$); zeros miss by $0.38$.", setup: RANK_TWO, lens: Lens::Values, log: true },
     Trial { button: "lowest rank is not least sum", caption: r"The same truth as two experiments back, with another 13 seen. The three fills (top): zeros, $0.99$ off in the gaps (largest $2.55$); the fill of least sum of singular values, $5.160$, below which the iteration proves no fill goes, $0.36$ off (largest $0.97$); and the truth, of sum $5.307$, the only fill of rank 1. The flow from a small start ends $0.0010$ from the truth (largest $0.0028$), and so $0.36$ from the least sum: it went for the lowest rank, not the least sum. On this pattern; the lens “how many?” shows patterns where it does not.", setup: OTHER_HALF, lens: Lens::Fills, log: true },
-    Trial { button: "a whole row unseen", caption: r"Row 3 is never seen, so its row of $G$ is 0 and row 3 of $W_1$ never moves, under the flow and under descent alike: row 3 of $P$ is that row of the start times $W_2$. From this small start it ends within $0.0011$ of 0, where the truth has $2.85$, $-0.31$, $1.14$ and $-1.40$. Zeros and the least sum put 0 there too. Nothing seen ties row 3 to the rest: any multiple of the other rows' pattern there gives a fill of rank 1 as well (Numbers: not pinned down).", setup: ROW_HIDDEN, lens: Lens::Fills, log: true },
+    Trial { button: "a whole row unseen", caption: r"Row 3 is never seen, so its row of $G$ is 0 and row 3 of $W_1$ never moves, under the flow and under descent alike: row 3 of $P$ is that row of the start times $W_2$. From this small start it ends within $0.0012$ of 0, where the truth has $2.85$, $-0.31$, $1.14$ and $-1.40$. Zeros and the least sum put 0 there too. Nothing seen ties row 3 to the rest: any multiple of the other rows' pattern there gives a fill of rank 1 as well (Numbers: not pinned down).", setup: ROW_HIDDEN, lens: Lens::Fills, log: true },
     Trial { button: "a narrow middle from a large start", caption: r"A hidden width of 1 forces rank 1, and the seen entries of “lowest rank is not least sum” single out one fill of rank 1, the truth: from a large random start ($\alpha = 1$) both runs end at it (error in the gaps $0.00002$). The same start with $h = 5$ ends $3.55$ from it (the flow); a small start with $h = 5$ ends $0.0010$ from it. The narrow middle needs the rank to be known; the small start found it. From other directions of the same size the narrow middle need not fit at all: from the third (“new start” twice) the loss stays above 2 to the end.", setup: NARROW, lens: Lens::Values, log: true },
-    Trial { button: "how many entries are enough", caption: r"Random patterns of $k$ seen entries of the truth of “rank 1, half of it hidden”, three for each $k$, the flow from this start followed to $t = 60$. From $k = 15$ on the flow's mean error in the gaps is under 0.1; the least sum's is under $10^{-5}$ from $k = 18$ on; zeros' stays near 1. From $k = 9$ to 17 the flow's mean is the smaller of the two, though not on every pattern: at $k = 13$ one of the flow's tries ends $0.87$ off. Below $r(m + n - r) = 9$ seen entries nothing can pin the truth down.", setup: HALF, lens: Lens::Enough, log: true },
+    Trial { button: "how many entries are enough", caption: r"Random patterns of $k$ seen entries of the truth of “rank 1, half of it hidden”, three for each $k$, the flow from this start followed to $t = 60$. From $k = 15$ on the flow's mean error in the gaps is under 0.1; the least sum's is under $10^{-5}$ from $k = 18$ on; zeros' stays between 0.84 and 1.24 up to $k = 23$. From $k = 9$ to 17 the flow's mean is the smaller of the two, though not on every pattern: at $k = 13$ one of the flow's tries ends $0.87$ off. Below $r(m + n - r) = 9$ seen entries nothing can pin the truth down. Counting instead how often the flow ends within 0.01 of the truth in the gaps (40 random patterns, followed to $t = 150$): with 13 entries seen, 7 times from this start and 20 times from one a thousand times smaller; with 19 seen, 34 and 37 times.", setup: HALF, lens: Lens::Enough, log: true },
 ];
 
 /// The scene opens as the first experiment sets it up.
@@ -2907,7 +2907,7 @@ impl ProdFill {
         let before = self.setup;
         ui::note(
             ui,
-            r"Two layers, $P = W_1W_2$, fitted to some entries of a matrix and to nothing else: the loss counts only the seen entries, so whatever goes into the gaps is the training rule's own doing. In the cases tried here a large start with product 0 leaves the gaps near 0, and a small start most often fills them as the matrix of lowest rank that fits, though not always. Click a cell to hide it or show it.",
+            r"Two layers, $P = W_1W_2$, fitted to some entries of a matrix and to nothing else: the loss counts only the seen entries, so whatever goes into the gaps is the training rule's own doing. In the cases tried here a large start with product 0 leaves the gaps near 0, and a small start can fill them as the matrix of lowest rank that fits, though often it does not: in random trials it did so the more often the more entries were seen and the smaller the start (the last of the things to try). Click a cell to hide it or show it.",
         );
 
         ui::section(ui, "The matrix");
@@ -3065,7 +3065,7 @@ impl ProdFill {
         ui::term(ui, "Zeros in the gaps:", "the fill whose entries have the least sum of squares.");
         ui::term(ui, "Least sum of singular values:", r"the fill $F$ with the least $\sum_k \sigma_k(F)$, worked out by Douglas–Rachford splitting, which also proves how near it is (Numbers). Where it is not the only one, the one that iteration reaches from zeros in the gaps.");
         ui::term(ui, "Rank:", r"of a matrix computed here, the number of its singular values above a hundredth of the largest. The truth's rank is counted at a billionth.");
-        ui::term(ui, "Lowest rank:", r"for a truth of rank 1, the only fill of rank 1 when the seen entries tie every row and column together; for a $2 \times 2$ with one gap opposite $a$, $bc/a$.");
+        ui::term(ui, "Lowest rank:", r"for a truth of rank 1, the only fill of rank 1 when the seen entries, none of them 0, tie every row and column together; for a $2 \times 2$ with one gap opposite $a$, $bc/a$.");
         ui::term(ui, r"Free numbers, $r(m + n - r)$:", r"how many numbers a matrix of rank $r$ has: fewer seen entries cannot pin one down, nor can a row or a column with nothing seen in it.");
         ui::term(ui, "Error in the gaps:", "the root of the mean squared difference from the truth over the gaps.");
         ui::term(ui, r"Size of the start, $\alpha$:", "see the start under The controls.");
@@ -3377,7 +3377,7 @@ mod tests {
         assert!(f.samples[k..].iter().all(|x| x.gap < 0.01));
         let (a, b) = (&f.samples[k - 1], &f.samples[k]);
         let cross = a.t + (b.t - a.t) * (a.gap - 0.01) / (a.gap - b.gap);
-        assert!(reads(cross, 1, "12.0") && reads(end.gap, 4, "0.0011"), "{cross} {}", end.gap);
+        assert!(cross > 12.0 && cross < 12.1 && reads(end.gap, 4, "0.0011"), "{cross} {}", end.gap);
         assert!(p.task.gap_error(s.least_fill().unwrap(), &p.truth).0 < 1e-6 && reads(p.task.gap_error(&p.zeros, &p.truth).0, 2, "0.38"));
     }
 
@@ -3418,7 +3418,7 @@ mod tests {
         }
         let end = s.flow.last().unwrap().p.clone();
         let most = (0..4).map(|j| end.get(2, j).abs()).fold(0.0, f64::max);
-        assert!(reads(most, 4, "0.0011"), "{most}");
+        assert!(most > 0.0011 && most < 0.0012, "{most}");
         let truth: Vec<String> = (0..4).map(|j| num(p.truth.get(2, j), 2)).collect();
         assert_eq!(truth, ["2.85", "−0.31", "1.14", "−1.40"]);
         let least = s.least_fill().unwrap();
@@ -3459,10 +3459,40 @@ mod tests {
         assert!(p.free() == 9 && Enough::counts(&p) == 24);
         assert!((15..=24).all(|k| mean(k)[0] < 0.1) && mean(14)[0] >= 0.1, "{:?}", (10..=24).map(|k| mean(k)[0]).collect::<Vec<_>>());
         assert!((18..=24).all(|k| mean(k)[2] < 1e-5) && mean(17)[2] >= 1e-5);
-        assert!((1..=24).all(|k| (0.45..1.3).contains(&mean(k)[1])), "{:?}", (1..=24).map(|k| mean(k)[1]).collect::<Vec<_>>());
+        assert!((1..=23).all(|k| (0.84..1.24).contains(&mean(k)[1])) && mean(24)[1] < 0.84, "{:?}", (1..=24).map(|k| mean(k)[1]).collect::<Vec<_>>());
         assert!((9..=17).all(|k| mean(k)[0] < mean(k)[2]) && mean(8)[0] >= mean(8)[2]);
         let worst = s.enough.errors[12].iter().map(|e| e.unwrap()[0]).fold(0.0, f64::max);
         assert!(reads(worst, 2, "0.87"), "{worst}");
+    }
+
+    /// Of `TRIALS_COUNTED` random patterns with `k` entries of the truth seen, in how many
+    /// the flow from the start (every entry of it multiplied by `scale`) ends with an
+    /// error in the gaps under 0.01, followed to t = 150 or a loss 10⁻¹⁰ of its start.
+    fn found(p: &Problem, k: usize, scale: f64) -> usize {
+        (0..TRIALS_COUNTED)
+            .filter(|&j| {
+                let task = Masked::new(p.truth.clone(), &Enough::pattern_of(p, k, j));
+                let mut e = Toward::new(&task, p.w1.scaled(scale), p.w2.scaled(scale), 150.0, 1e-10, COARSE);
+                let end = loop {
+                    if let Some(end) = e.advance(&task, 10_000) {
+                        break end;
+                    }
+                };
+                task.gap_error(&end.p, &p.truth).0 < 0.01
+            })
+            .count()
+    }
+    const TRIALS_COUNTED: usize = 40;
+
+    #[test]
+    #[ignore = "a few seconds: 160 flows"]
+    fn a_small_start_finds_the_lowest_rank_more_often_with_more_seen_and_a_smaller_start() {
+        let s = run(8);
+        let p = &s.problem;
+        assert!(p.setup.begin == Begin::Random && p.setup.alpha == 1e-3 && (p.setup.m, p.setup.n) == (5, 5));
+        let counts = [found(p, 13, 1.0), found(p, 13, 1e-3), found(p, 19, 1.0), found(p, 19, 1e-3)];
+        assert_eq!(counts, [7, 20, 34, 37]);
+        assert!(TRIALS[8].caption.contains("with 13 entries seen, 7 times from this start and 20 times from one a thousand times smaller; with 19 seen, 34 and 37 times") && TRIALS[8].caption.contains("(40 random patterns, followed to $t = 150$)"));
     }
 
     #[test]

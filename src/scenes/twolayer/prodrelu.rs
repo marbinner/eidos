@@ -21,7 +21,7 @@ pub const DEF: SceneDef = SceneDef {
     id: "prodrelu",
     title: "One ReLU in the middle: $y = w_1^\\top \\mathrm{relu}(W_2 x)$",
     group: GROUP,
-    blurb: "Two layers with a ReLU between them, beside the same two layers without it: what of the linear story survives (the slow start, the balance each unit keeps, learning in stages) and what is new (units that turn before they grow, and units that go dark).",
+    blurb: "Two layers with a ReLU between them, beside the same two layers without it: what of the linear story survives (the slow start, the balance each unit keeps, learning in stages) and what is new (several directions a unit can turn to, depending on where it starts, and units that go dark).",
     make: |_| Box::new(ProdRelu::new()),
 };
 
@@ -813,7 +813,7 @@ const fn setup(target: Target, leak: f64, size: f64, seed: u64, eta: f64) -> Set
 const TRIALS: [Trial; 9] = [
     Trial {
         button: "a line, no ReLU",
-        caption: r"With $\rho = 1$ this is the two linear layers of the scene on layers of any size, with two inputs and one output. Round the whole circle the inputs' second moments are $\tfrac12 I$, the best line is $A = 2\operatorname{mean}_i y_i x_i = (1, 0)$, and the pull is one cosine, $G(\theta) = \tfrac12\cos\theta$: one top, at 0°, and one bottom, at 180°. A unit with $w_{1j} > 0$ climbs to 0° and one with $w_{1j} < 0$ descends to 180°; both make the same line, and the loss falls once, half-way at $t = 7.55$ (descent, $\eta = 0.1$: 7.8). Here 7 of the 8 units have $w_{1j} > 0$; the four that grow end within 3.1° of 0°. Once the line is fitted $G$ is 0 in every direction, and the small units stop turning where they are.",
+        caption: r"With $\rho = 1$ this is the two linear layers of the scene on layers of any size, with two inputs and one output. Round the whole circle the inputs' second moments are $\tfrac12 I$, the best line is $A = 2\operatorname{mean}_i y_i x_i = (1, 0)$, and the pull is one cosine, $G(\theta) = \tfrac12\cos\theta$: one top, at 0°, and one bottom, at 180°. A unit with $w_{1j} > 0$ climbs towards 0° and one with $w_{1j} < 0$ descends towards 180°; both make the same line, and the loss falls once, half-way at $t = 7.55$ (descent, $\eta = 0.1$: 7.8). Here 7 of the 8 units have $w_{1j} > 0$; the four that grow end within 3.1° of 0°. Once the line is fitted $G$ is 0 in every direction, and the small units stop turning where they are.",
         setup: setup(Target::Line, 1.0, 0.01, 1, 0.1),
         lens: Lens::Loss,
         phone: Phone::Pull,
@@ -821,7 +821,7 @@ const TRIALS: [Trial; 9] = [
     },
     Trial {
         button: "a line, with the ReLU",
-        caption: r"The same start with the ReLU. Each unit now answers on half the circle, and the pull is a quarter of a cosine (exactly $\tfrac14\cos\theta$ for an even number of inputs round the circle: paired with its opposite, a ReLU unit is half a line for a target that changes sign with $x$). The units still climb to 0° or descend to 180°, but the two groups now do different jobs: the units at 0° make $x_1$ where it is positive, and the one unit with $w_{1j} < 0$, at 180°, makes it where it is negative. Half-way at $t = 18.0$, 2.4 times as long as without the ReLU: a unit at the top grows at the rate $G = \tfrac14$ instead of $\tfrac12$. The units that grow end within 2.9° of 0° or 180°.",
+        caption: r"The same start with the ReLU. Each unit now answers on half the circle, and the pull is a quarter of a cosine (exactly $\tfrac14\cos\theta$ for an even number of inputs round the circle: paired with its opposite, a ReLU unit is half a line for a target that changes sign with $x$). The units still climb towards 0° or descend towards 180°, but the two groups now do different jobs: the units at 0° make $x_1$ where it is positive, and the one unit with $w_{1j} < 0$, at 180°, makes it where it is negative. Half-way at $t = 18.0$, 2.4 times as long as without the ReLU, in part because at the top a balanced unit's size grows at the rate $2G = \tfrac12$ instead of 1. The units that grow end within 2.9° of 0° or 180°.",
         setup: setup(Target::Line, 0.0, 0.01, 1, 0.1),
         lens: Lens::Loss,
         phone: Phone::Pull,
@@ -829,7 +829,7 @@ const TRIALS: [Trial; 9] = [
     },
     Trial {
         button: "no line fits, no ReLU",
-        caption: r"$y = |x_1|$: $\operatorname{mean}_i y_i x_i = 0$, so the best line is the flat one and the pull is 0 in every direction: no unit turns, none grows. Without the ReLU the loss is $\tfrac12\operatorname{mean} y^2 + \tfrac14|P|^2$, with $P = \sum_j w_{1j} w_{2j}$: it starts $\tfrac14|P_0|^2 = 1.31 \times 10^{-7}$ above 0.25 and falls towards 0.25 (to $1.25 \times 10^{-7}$ above it at the end shown), never below. Nothing is learned.",
+        caption: r"$y = |x_1|$: $\operatorname{mean}_i y_i x_i = 0$, so the best line is the flat one and the pull at the start is 0 in every direction: the units hardly move (in the time shown none turns by as much as 0.4° or changes its size by as much as 2 %). Without the ReLU the loss is $\tfrac12\operatorname{mean} y^2 + \tfrac14|P|^2$, with $P = \sum_j w_{1j} w_{2j}$: it starts $\tfrac14|P_0|^2 = 1.31 \times 10^{-7}$ above 0.25 and falls towards 0.25 (to $1.25 \times 10^{-7}$ above it at the end shown), never below. Nothing is learned.",
         setup: setup(Target::Abs, 1.0, 0.01, 1, 0.1),
         lens: Lens::Loss,
         phone: Phone::Pull,
@@ -837,7 +837,7 @@ const TRIALS: [Trial; 9] = [
     },
     Trial {
         button: "no line fits, with the ReLU",
-        caption: r"With the ReLU the pull at the start is highest at 0° and 180° (0.25) and above 0 everywhere: a unit with $w_{1j} > 0$ climbs to a top and grows, one with $w_{1j} < 0$ shrinks. Here three reach 0° and grow, and the loss pauses at 0.125 from $t = 20$ to 43: a stage, the best fit there is with units pointing at 0° alone ($\tfrac18$; what is left is $\operatorname{relu}(-x_1)$). A fourth unit with $w_{1j} > 0$ had stopped beside them, at 29°, with inputs where $x_1 < 0$ on its on side; once they fit the right half the pull is highest at 180°, and it turns through 90° to 180° and grows. The loss is below 1 % of its start at $t = 58$. From the same start ten times smaller ($\alpha = 0.001$) that unit gathers with the others (3° from 0°), and the loss stays at 0.125 to the end shown, $t = 94$: a balanced unit's $w_{1j}$ never changes sign under the flow, so no unit with $w_{1j} < 0$ can help.",
+        caption: r"With the ReLU the pull at the start is highest at 0° and 180° (0.25) and above 0 everywhere: a unit with $w_{1j} > 0$ climbs towards a top and grows, one with $w_{1j} < 0$ shrinks. Here three reach 0° and grow, and the loss pauses at 0.125 from $t = 20$ to 43: a stage, the best fit there is with units pointing at 0° alone ($\tfrac18$; what is left is $\operatorname{relu}(-x_1)$). A fourth unit with $w_{1j} > 0$ had stopped beside them, at 29°, with inputs where $x_1 < 0$ on its on side; once they fit the right half the pull is highest at 180°, and it turns through 90° to 180° and grows. The loss is below 1 % of its start at $t = 58$. From the same start ten times smaller ($\alpha = 0.001$) that unit gathers with the others (3° from 0°), and the loss stays at 0.125 to the end shown, $t = 94$: a balanced unit's $w_{1j}$ never changes sign under the flow, so no unit with $w_{1j} < 0$ can help.",
         setup: setup(Target::Abs, 0.0, 0.01, 36, 0.1),
         lens: Lens::Loss,
         phone: Phone::Time,
@@ -861,7 +861,7 @@ const TRIALS: [Trial; 9] = [
     },
     Trial {
         button: "the slope on the off side",
-        caption: r"$y = |x_1|$ with a leaky ReLU, $\rho = 0.5$. For this target the part of the pull a line could make is 0, so the pull is $(1 - \rho)$ times the ReLU's (for inputs in opposite pairs): the same two tops, half as high, and everything early half as fast; each unit's part is $(1 - \rho)$ times as large on its on side, so the units grow larger (the largest ends at 1.36, against 0.677 with the ReLU). 99 % of the loss is gone at $t = 47.9$; with $\rho = 0$, 0.25, 0.75 and 0.9, at 23.1, 31.0, 101 and 271: about $1/(1 - \rho)$ times as long as with the ReLU, and more as $\rho$ nears 1. At $\rho = 1$, never. Drag $\rho$ from 1 down to 0 and watch the pull grow from 0 into its two tops.",
+        caption: r"$y = |x_1|$ with a leaky ReLU, $\rho = 0.5$. For this target the part of the pull a line could make is 0, so the pull at the start is $(1 - \rho)$ times the ReLU's (for inputs in opposite pairs): the same two tops, half as high, and everything early half as fast. Each unit's part is a line plus $(1 - \rho)$ times a ReLU unit's part, and only the second can help with this target, so the units grow larger (the largest ends at 1.36, against 0.677 with the ReLU). 99 % of the loss is gone at $t = 47.9$; with $\rho = 0$, 0.25, 0.75 and 0.9, at 23.1, 31.0, 101 and 271: about $1/(1 - \rho)$ times as long as with the ReLU, and more as $\rho$ nears 1. At $\rho = 1$, never. Drag $\rho$ from 1 down to 0 and watch the pull grow from 0 into its two tops.",
         setup: setup(Target::Abs, 0.5, 0.01, 1, 0.1),
         lens: Lens::Loss,
         phone: Phone::Pull,
@@ -869,7 +869,7 @@ const TRIALS: [Trial; 9] = [
     },
     Trial {
         button: "a teacher of two units",
-        caption: r"A teacher, $\operatorname{relu}(d_1 \cdot x) - \tfrac12\operatorname{relu}(d_2 \cdot x)$, with $d_1$ at 0° and $d_2$ at 120°. The pull at the start is highest near $d_1$ and lowest near $d_2$. The units with $w_{1j} > 0$ gather near $d_1$ and fit most of the teacher; the loss pauses at 0.0282 from $t = 25$ to 39 (a stage), those units held at −7.5° with their edges on an input, while the one unit with $w_{1j} < 0$ that grows turns from 173° to 120°. Below 1 % of the start at $t = 65$. At the end the units that grow point within 0.1° of $d_1$ (their sizes adding up to 1.00) or of $d_2$ (size 0.500): the teacher's two units found. Turn the green arrows for another teacher.",
+        caption: r"A teacher, $\operatorname{relu}(d_1 \cdot x) - \tfrac12\operatorname{relu}(d_2 \cdot x)$, with $d_1$ at 0° and $d_2$ at 120°. The pull at the start is highest at −7.5°, near $d_1$, and lowest at 142.5°, 22.5° beyond $d_2$. The units with $w_{1j} > 0$ gather near $d_1$ and fit most of the teacher; the loss pauses at 0.0282 from $t = 25$ to 39 (a stage), those units held at −7.5° with their edges on an input (see “Gradient flow” under Words), while the one unit with $w_{1j} < 0$ that grows turns from 173° to 120°. Below 1 % of the start at $t = 65$. At the end the units that grow point within 0.1° of $d_1$ (their sizes adding up to 1.00) or of $d_2$ (size 0.500): the teacher's two units found. Turn the green arrows for another teacher.",
         setup: setup(Target::Teacher, 0.0, 0.01, 1, 0.1),
         lens: Lens::Loss,
         phone: Phone::Function,
@@ -2491,7 +2491,7 @@ impl ProdRelu {
         );
         ui::note(
             ui,
-            r"At $\rho = 1$ the inputs' second moments are $\tfrac12 I$ round the whole circle: the best line is $A = 2\operatorname{mean}_i y_i x_i$, and the one mode is a pair of numbers with slope $|A|$ and scale $\tfrac12$ (from a balanced start lined up with $A$, its strength grows like $e^{|A|t}$ while it is small). $G$ is then the cosine $\hat x_\theta \cdot \operatorname{mean}_i y_i x_i$: one top and one bottom (or, where that mean is 0, as for $y = |x_1|$, nothing at all).",
+            r"At $\rho = 1$ the inputs' second moments are $\tfrac12 I$ round the whole circle: the best line is $A = 2\operatorname{mean}_i y_i x_i$, and the one mode is a pair of numbers with slope $a = |A|$ and $c = \tfrac12$, the mean of $x^2$ along $A$ (from a balanced start lined up with $A$, its strength grows like $e^{|A|t}$ while it is small). $G$ is then a cosine at every moment, at the start $\hat x_\theta \cdot \operatorname{mean}_i y_i x_i$: one top and one bottom (or, where that mean is 0, as for $y = |x_1|$, nothing at all).",
         );
 
         ui::section(ui, "The controls");
@@ -2513,20 +2513,20 @@ impl ProdRelu {
                 (LIMIT, r"yellow: $2/\eta$"),
             ],
         );
-        ui::term(ui, "The plane:", r"each unit drawn at its inner weights $w_{2j}$, its dot larger the larger $|w_{1j}|$; a small dot at each unit's start (drag it). The faint line through the origin is the unit's edge.");
+        ui::term(ui, "The plane:", r"each unit drawn in the direction of its inner weights $w_{2j}$, at $w_{2j}$ itself or, with “sizes by their logarithm” (as it opens), at a distance set by $\log_{10}|w_{2j}|$; its dot larger the larger $|w_{1j}|$; a small dot at each unit's start (drag it). The faint line through the origin is the unit's edge.");
         ui::term(ui, "The pull:", r"$G(\theta)$ for every direction $\theta$, with every unit as a dot at its own direction: the flow's units on the flow's curve, descent's on descent's.");
         ui::term(ui, "The function:", r"the network's value at the input in direction $\varphi$, each unit's own term faintly, and the targets.");
 
         ui::section(ui, "Words");
         ui::term(ui, "ReLU, leaky:", r"$\rho = 0$ is the ReLU, $\sigma(z) = \max(z, 0)$; $0 < \rho < 1$ a leaky ReLU.");
         ui::term(ui, "On side, edge:", r"the inputs with $w_{2j} \cdot x > 0$, where the unit answers with slope 1; the edge is the line $w_{2j} \cdot x = 0$.");
-        ui::term(ui, "Dark unit:", r"with $\rho = 0$, a unit with no input on its on side: both its gradients are 0 and it never moves. Round a whole circle none (with $w_{2j} \ne 0$) can be dark; with $\rho > 0$ none is.");
+        ui::term(ui, "Dark unit:", r"with $\rho = 0$, a unit with no input on its on side (a dead unit, as the scene on activation functions as gates calls it): both its gradients are 0 and it never moves. Round a whole circle none (with $w_{2j} \ne 0$) can be dark; with $\rho > 0$ none is.");
         ui::term(ui, "Pull:", r"$G(\theta) = -\operatorname{mean}_i r_i\,\sigma(\hat x_\theta \cdot x_i)$, $r_i = f(x_i) - y_i$, $\hat x_\theta$ the unit vector at angle $\theta$.");
         ui::term(ui, "Size, direction:", r"a unit's size is $|w_{1j}|\,|w_{2j}|$, the height of its part; its direction is the angle of $w_{2j}$ (none where $w_{2j} = 0$).");
         ui::term(ui, "Balanced:", r"$|w_{1j}| = |w_{2j}|$ for every unit: what the flow then keeps is 0 for each.");
         ui::term(ui, "Stage:", "a stretch of at least 3 units of time over which the flow's loss falls by less than 1 % of itself in any 2 units of time, while it is below 95 % and above 1 % of where it started.");
         ui::term(ui, "Sharpness:", r"the largest second derivative of the loss, here with each unit's on and off sides held as they are (the loss has a crease where an input crosses an edge). Where no input lies on an edge, descent can rest only where $\eta S \le 2$.");
-        ui::term(ui, "Gradient flow:", r"the path of ever shorter steps, $\dot w = -\nabla L$, followed here with a step that shortens where an input crosses an edge. Where an edge stays on an input, both sides carrying it back, the flow slides along the edge.");
+        ui::term(ui, "Gradient flow:", r"the path of ever shorter steps, $\dot w = -\nabla L$, followed here with a step that shortens where an input crosses an edge. Where the flow on both sides of an input would turn a unit's edge back onto it, the flow here holds the edge there: the part of the gradient that would turn the unit across is left out, so the unit stops turning and only its length changes (the steepest way down that keeps the input on the edge).");
 
         ui::see_also(
             ui,
@@ -2784,6 +2784,17 @@ mod tests {
         assert_eq!([n3(r.fl[0] - 0.25), n3(last - 0.25)], ["1.31 \\times 10^{-7}", "1.25 \\times 10^{-7}"]);
         assert!(says(c, "$\\tfrac14|P_0|^2 = 1.31 \\times 10^{-7}$") && says(c, "$1.25 \\times 10^{-7}$ above it"));
         assert!(r.stages().is_empty() && r.flow_reaches(0.99 * r.fl[0]).is_none());
+        // the units hardly move: how far any turns, and how much any size changes
+        let (mut turned, mut resized) = (0f64, 0f64);
+        for k in r.flow_times(r.horizon) {
+            let w = r.fw_at(k);
+            for j in 0..r.h {
+                turned = turned.max(apart_deg(relunet::direction(w, j), relunet::direction(&r.start, j)));
+                resized = resized.max((relunet::size(w, j) / relunet::size(&r.start, j) - 1.0).abs());
+            }
+        }
+        assert!((0.3..0.4).contains(&turned) && (0.01..0.02).contains(&resized), "{turned} {resized}");
+        assert!(says(c, "none turns by as much as 0.4° or changes its size by as much as 2 %"));
     }
 
     #[test]
@@ -2936,6 +2947,13 @@ mod tests {
         let top = (0..ANGLES).max_by(|a, b| g[*a].total_cmp(&g[*b])).unwrap_or(0);
         let low = (0..ANGLES).min_by(|a, b| g[*a].total_cmp(&g[*b])).unwrap_or(0);
         assert!(apart_deg(angle_at(top), 0.0) < 30.0 && apart_deg(angle_at(low), 120f64.to_radians()) < 30.0, "{} {}", angle_at(top).to_degrees(), angle_at(low).to_degrees());
+        // exactly where: both are corners of the pull, where a unit's edge lies on an input
+        let fine: Vec<f64> = (0..3600).map(|k| r.net.pull_at_start((k as f64 * 0.1 - 180.0).to_radians())).collect();
+        let at = |k: usize| num(k as f64 * 0.1 - 180.0, 1);
+        let top = (0..3600).max_by(|a, b| fine[*a].total_cmp(&fine[*b])).unwrap_or(0);
+        let low = (0..3600).min_by(|a, b| fine[*a].total_cmp(&fine[*b])).unwrap_or(0);
+        assert_eq!([at(top), at(low)], ["−7.5", "142.5"]);
+        assert!(says(c, "highest at −7.5°, near $d_1$, and lowest at 142.5°, 22.5° beyond $d_2$"));
     }
 
     #[test]

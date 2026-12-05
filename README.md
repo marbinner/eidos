@@ -259,7 +259,7 @@ needs its brackets (`sin(x)`, not `sin x`).
   spiral outwards without decay and settle on a circle with it. *The optimiser
   playground*: any two rules side by side on one network, with the loss, the steps, the
   sharpness, the noise scale, an update's singular values and the weights' sizes.
-- **Two linear layers**: three scenes on the smallest network with a hidden layer,
+- **Linear networks**: first three scenes on the smallest network with a hidden layer,
   y = W₁W₂x with nothing nonlinear in it, and how it learns under gradient descent and
   under gradient flow (the path of ever shorter steps): the two side by side, from the
   same start, on one time axis. The arithmetic is in `src/math/product.rs`: for two
@@ -274,10 +274,27 @@ needs its brackets (`sin(x)`, not `sin x`).
   layers of any size*: singular values switching on in turn, each beside the pair of
   numbers that predicts it; the stairs in the loss; a narrow hidden layer; stopping
   early; a step at the edge of what any minimum can hold; and a fit to noisy data in
-  which the signal is learned before the noise. These three are benches to explore
-  with: their panels have the controls first and the reading matter at the foot. Each
-  was read by an independent examiner, who recomputed its numbers with a model of
-  their own; the corrections are in the scenes.
+  which the signal is learned before the noise. Then five scenes that each change one
+  thing, each with a file of its own arithmetic beside `product.rs`. *More layers*
+  (`deepchain.rs`): y = w₁w₂⋯w_L x, where the wait at the start grows from a logarithm
+  of the start's size to a power of it, with a slice of the weights that can be drawn,
+  every depth on one chart, and the longest step each depth can hold. *Many answers
+  fit* (`diagnet.rs`): more weights than data, each weight a product of two; every
+  start fits, and the size of the start decides which fit is approached, from nearly
+  the shortest to one with fewer weights in use. *Filling in a matrix* (`matfill.rs`):
+  two layers fitted to some entries of a matrix, and what the gaps become: near zeros
+  from a large start, the fill of lowest rank from a small one in some cases and not
+  in others, counted. *Noisy steps*: two weights trained a few points at a time; the
+  flow and plain descent stay where they come down, the noisy steps slide along the
+  floor towards its flattest point, at a rate with a simple law. *One ReLU in the
+  middle* (`relunet.rs`): the same two layers with a ReLU between them and a slider
+  that takes it away again: units that turn before they grow, a pull with several
+  tops, stages in the loss, and units that go dead. All eight are benches to explore
+  with: their panels have the controls first and the reading matter at the foot, and a
+  group of switches that fade or remove each part of the picture
+  (`scenes::linalg::bench`). Each was read by an independent examiner, who recomputed
+  its numbers with a model of their own; the corrections are in the scenes, each held
+  by a test.
 - **Interpretability**: opening a trained network up. *Superposition*: a toy model
   packing more features than it has dimensions (pairs, a pentagon, polyhedra), and what
   the overlap costs when one feature is switched on alone. *Sparse autoencoders*:
@@ -345,8 +362,10 @@ src/math/           formula compiler with automatic differentiation, linear alge
                     Hermite polynomials and quadrature, a dense neural network with
                     nine activations and seven optimisers, a small transformer with
                     hand-written gradients and interventions, a seedable RNG, the
-                    distributions of statistics (laws.rs), and two linear layers with
-                    their gradient flow (product.rs)
+                    distributions of statistics (laws.rs), and linear networks with
+                    their gradient flow (product.rs for two layers; deepchain.rs,
+                    diagnet.rs, matfill.rs and relunet.rs for the scenes that change
+                    one thing each)
 src/glossary.rs     the words the network scenes use, each with the scene that shows it
 src/scenes/         the catalogue
   mod.rs            the Scene trait, SceneDef, the list of topics

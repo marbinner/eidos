@@ -106,8 +106,9 @@ pub enum Fate {
     /// millionth of its size, with the product within a hundred-millionth of the slope's
     /// size of it): where, and after how many steps.
     Settles { at: Vec<f64>, steps: usize },
-    /// It stops exactly where the gradient is 0 off the floor (at the origin, or with two
-    /// or more weights 0): where, and after how many steps.
+    /// It stops off the floor: a step leaves the weights exactly as they were, where
+    /// the gradient is 0 (at the origin, or with two or more weights 0) or, near such a
+    /// place, so small that rounding loses the step: where, and after how many steps.
     Stuck { at: Vec<f64>, steps: usize },
     /// It ends hopping between two points for ever, neither of them a minimum.
     Hops { a: Vec<f64>, b: Vec<f64> },

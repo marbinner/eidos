@@ -1080,14 +1080,14 @@ const fn setting(layers: usize, a: f64, eta: f64, kind: Kind, size: f64, uv: [f6
 const TRIALS: [Trial; 8] = [
     Trial {
         button: "two layers against four",
-        caption: r"Every weight starts at 0.3: the product of four is $0.3^4 = 0.0081$, of two (grey) $0.09$. Two layers are half-way, at $a/2$, at $t = 1.16$; four at $t = 5.24$ (descent with $\eta = 0.05$ at step 107, $t = 5.35$). Four wait longer and then rise faster: from $a/10$ to $9a/10$ in 1.80 against 2.20. Under the flow, from a balanced start (every $|w_i|$ equal), the product obeys $\dot p = Lc\,p^{2-2/L}(a - p)$ (for $p > 0$, $a > 0$): near 0 its rate goes like $p^{1.5}$ for four layers, like $p$ for two. In the slice both runs climb the line of balanced points (purple, dashed), past level lines that lie flat near the origin, to the floor's flattest point $(1, 1, 1, 1)$, where $S = 4$: the flow approaches it, and descent comes to rest there, within $10^{-11}$, after 218 steps.",
+        caption: r"Every weight starts at 0.3: the product of four is $0.3^4 = 0.0081$, of two (grey) $0.09$. Two layers are half-way, at $a/2$, at $t = 1.16$; four at $t = 5.24$ (descent with $\eta = 0.05$ at step 107, $t = 5.35$). Four wait longer and then rise faster: from $a/10$ to $9a/10$ in 1.80 against 2.20. Under the flow, from a balanced start (every $|w_i|$ equal), the product obeys $\dot p = Lc\,p^{2-2/L}(a - p)$ (for $p > 0$, $a > 0$): near 0 its rate goes like $p^{1.5}$ for four layers, like $p$ for two. In the slice both runs climb the line of balanced points (purple, dashed), past level lines that lie flat near the origin, to the floor's flattest point $(1, 1, 1, 1)$, where $S = 4$: the flow approaches it, and descent comes to rest there, every weight within $10^{-11}$ of 1, after 218 steps.",
         set: setting(4, 1.0, 0.05, Kind::Balanced, 0.3, [0.3, 0.3]),
         lens: Lens::Product,
         needs: &[Part::Guides, Part::Kept, Part::Levels],
     },
     Trial {
         button: "every depth, 1 to 8",
-        caption: r"Balanced starts with every weight 0.4, a curve for each depth from 1 to 8 (six, this one, bright; time on a logarithmic scale). The flow is half-way at $t =$ 0.18, 0.83, 1.57, 2.78, 5.08, 9.76, 19.6 and 40.8. One layer has no wait: its product closes on $a$ at the rate $c$ from the start, $\dot p = c(a - p)$. From three layers on, the lower chart's half-way time against $w_0$ runs, as $w_0$ shrinks, beside a straight line of slope $-(L - 2)$ (dashed: $w_0^{-(L-2)}/((L-2)\,c\,a)$): a power of $1/w_0$, where two layers wait like $\ln(1/w_0)$. Here, with $a = c = 1$, the rise from $a/10$ to $9a/10$ shortens with depth: 2.20, 2.20, 2.01, 1.80, 1.61, 1.45, 1.32 and 1.20, the same from every balanced start below $a/10$. Compared by the same product instead ($p_0 = 0.4^6 = 0.0041$ at every depth), the waits are 0.69, 2.75, 5.39, 7.51, 8.92, 9.76, 10.2 and 10.4: the deepest waits 10.4, not 40.8.",
+        caption: r"Balanced starts with every weight 0.4, a curve for each depth from 1 to 8 (six, this one, bright; time on a logarithmic scale). The flow is half-way at $t =$ 0.18, 0.83, 1.57, 2.78, 5.08, 9.76, 19.6 and 40.8. One layer has no wait: its product closes on $a$ at the rate $c$ from the start, $\dot p = c(a - p)$. From three layers on, the lower chart's half-way time against $w_0$ runs, as $w_0$ shrinks, beside a straight line of slope $-(L - 2)$ (dashed: $w_0^{-(L-2)}/((L-2)\,c\,a)$): a power of $1/w_0$, where two layers wait like $\ln(1/w_0)$. Here, with $a = c = 1$, the rise from $a/10$ to $9a/10$ is the same, $\ln 9$, for one and two layers and then shortens with depth: 2.20, 2.20, 2.01, 1.80, 1.61, 1.45, 1.32 and 1.20, the same from every balanced start below $a/10$. Compared by the same product instead ($p_0 = 0.4^6 = 0.0041$ at every depth), the waits are 0.69, 2.75, 5.39, 7.51, 8.92, 9.76, 10.2 and 10.4: the deepest waits 10.4, not 40.8.",
         set: setting(6, 1.0, 0.05, Kind::Balanced, 0.4, [0.4, 0.4]),
         lens: Lens::Depth,
         needs: &[Part::Guides],
@@ -1115,7 +1115,7 @@ const TRIALS: [Trial; 8] = [
     },
     Trial {
         button: "the flattest answer, and the longest step",
-        caption: r"The floor's flattest points, where every $|w_i| = |a|^{1/L}$, have $S = Lc|a|^{2-2/L}$: with $a = c = 1$, $S = L$, so no point of the floor can hold a step longer than $2/L$ (the yellow bars). The scan runs descent from each depth's balanced start ($w_0 = 0.3$) with 72 steps, each 6.9% longer than the one before: at every depth every step tried below $2/S$ settles and none above it does (above, descent hops between two points, is still moving after 40 000 steps, or is thrown off). From a start above the floor, every weight 1.3, nothing changes for one to four layers, but the deeper rows fail long before $2/S$: the steps tried settle, from the shortest up, only to 0.156, 0.080 and 0.044 for five to seven layers (where $2/S = 0.4$, 0.33 and 0.29), and at eight not even the shortest does. How $2/S$ changes with depth depends on $|a|$: for $|a| > 1/2$ it falls with every layer added; for $|a| = 0.1$ it rises up to five layers.",
+        caption: r"The floor's flattest points, where every $|w_i| = |a|^{1/L}$, have $S = Lc|a|^{2-2/L}$: with $a = c = 1$, $S = L$, so no point of the floor can hold a step longer than $2/L$ (the yellow bars). The scan runs descent from each depth's balanced start ($w_0 = 0.3$) with 72 steps, each 6.9% longer than the one before: at every depth every step tried below $2/S$ settles and none above it does (above, descent hops between two points, is still moving after 40 000 steps, or is thrown off). From a start above the floor, every weight 1.3, nothing changes for one to four layers, but within 40 000 steps the deeper rows fail long before $2/S$: the steps tried settle, from the shortest up, only to 0.156, 0.080 and 0.044 for five to seven layers (where $2/S = 0.4$, 0.33 and 0.29), and at eight not even the shortest does. From so steep a start the first step overshoots, to near the origin or beyond it, and some of these runs settle much later: at eight layers the shortest step settles after about 880 000 steps. How $2/S$ changes with depth depends on $|a|$: for $|a| > 1/2$ it falls with every layer added; for $|a| = 0.1$ it rises up to five layers.",
         set: setting(4, 1.0, 0.05, Kind::Balanced, 0.3, [0.3, 0.3]),
         lens: Lens::Steps,
         needs: &[Part::Limit],
@@ -3017,7 +3017,7 @@ impl ProdL {
         let full = if lay.narrow {
             r"green: settles; yellow: hops; grey: still moving; red: thrown off. Yellow bar: $2/S$ at the flattest point of the floor.".to_string()
         } else {
-            format!(r"green: settles on the floor; yellow: hops for ever; grey: still moving after {} steps; red: thrown off; white: stops where the gradient is 0. The yellow bar in each column: $2/S$ at the flattest point of the floor, $2/(L c |a|^{{2 - 2/L}})$, the longest step any point of the floor can hold.", num_count(SCAN_MOST))
+            format!(r"green: settles on the floor; yellow: hops for ever; grey: still moving after {} steps; red: thrown off; white: stops (the gradient is 0, or too small near the origin to change the weights). The yellow bar in each column: $2/S$ at the flattest point of the floor, $2/(L c |a|^{{2 - 2/L}})$, the longest step any point of the floor can hold.", num_count(SCAN_MOST))
         };
         // (room under the map for the depths' names and the key, as tall as the key once
         // it is all there, so that nothing moves when it is)
@@ -3333,7 +3333,7 @@ impl ProdL {
         ui::equation(ui, r"\ell(w) = \tfrac12 c\,(w_1 w_2 \cdots w_L - a)^2 + \text{what the weights cannot change}");
         ui::note(
             ui,
-            r"with $a$ the slope of the best line and $c$ the mean of $x^2$. (Here $L$ is the number of weights, so the loss is $\ell$.) Its minima, the floor, are every point where the product is $a$. Gradient descent takes steps $w \to w - \eta \nabla \ell$; gradient flow is the path those steps trace as $\eta$ shrinks to nothing, worked out here by small Runge–Kutta steps (and, for the balanced starts of the lens on every depth, by integrating the product's own law). Both start from the same point, and step $k$ of descent is at time $t = k\eta$.",
+            r"with $a$ the slope of the best line and $c$ the mean of $x^2$. (Here $L$ is the number of weights, so the loss is $\ell$.) Its minima, the floor, are every point where the product is $a$. Gradient descent takes steps $w \to w - \eta \nabla \ell$; gradient flow is the path those steps trace as $\eta$ shrinks to nothing, worked out here by small Runge–Kutta steps (and, for the balanced starts of the lens on every depth, by integrating the product's own law). It comes ever closer to where it ends without arriving: its end is a limit. Both start from the same point, and step $k$ of descent is at time $t = k\eta$.",
         );
         ui::note(
             ui,
@@ -3372,7 +3372,7 @@ impl ProdL {
         ui::term(ui, "Half-way:", r"the moment the product reaches $a/2$. The rise: the time from $a/10$ to $9a/10$.");
         ui::term(ui, "What is kept:", r"under the flow, every $w_i^2 - w_j^2$ ($L - 1$ independent numbers: the neighbours' differences). One step of descent multiplies $w_i^2 - w_j^2$ by $1 - \eta^2 c^2 r^2 \prod_{k \ne i, j} w_k^2$, with $r = w_1 \cdots w_L - a$ (for two weights the product over nothing is 1).");
         ui::term(ui, "Settles:", r"comes to rest on the floor: its steps shrink below $10^{-12}(1 + |w|)$ with the product within $10^{-8}(1 + |a|)$ of $a$. Near a point of the floor of sharpness $S$, each step multiplies the distance across the floor by about $1 - \eta S$, so descent can rest only where $\eta S \le 2$.");
-        ui::term(ui, "Hops, still moving, thrown off, stops:", "ends going back and forth between two points for ever; is still moving when the steps allowed run out; its weights grow without bound; or it stops exactly where the gradient is 0 off the floor.");
+        ui::term(ui, "Hops, still moving, thrown off, stops:", "ends going back and forth between two points for ever; is still moving when the steps allowed run out; its weights grow without bound; or it stops: a step leaves the weights exactly as they were, where the gradient is 0 off the floor or, near the origin, so small that rounding loses it.");
         ui::term(ui, "A random start of matrices:", r"for the lens on several modes, every entry of every layer drawn independently, normal with standard deviation $w_0/\sqrt{3}$, so that each matrix is on average as large over its entries as $w_0$ times the identity. Its flow is followed until its loss is under $10^{-4}$ of $\tfrac12 \|A\|^2$, for at most 8 times as long as the lined-up start's and 150 000 steps of the method.");
         ui::term(ui, "Mode, strength:", r"for a target map $A$, a pair of directions with its singular value $s_k$; the strength of the product $P$ in it is $u_k^\top P v_k$, here $P_{kk}$. From a start lined up with the modes, each moves as a row of $L$ numbers with slope $s_k$ and $c = 1$.");
 
@@ -3497,6 +3497,9 @@ mod tests {
         assert!(close(h[0], (2.0 * (1.0 - 0.4f64)).ln(), 1e-12));
         let rises: Vec<String> = (1..=MAX_L).map(|l| num(deepchain::balanced_rise(l, 1.0, 1.0).unwrap_or(0.0), 2)).collect();
         assert_eq!(rises, ["2.20", "2.20", "2.01", "1.80", "1.61", "1.45", "1.32", "1.20"]);
+        // (one and two layers take the same time exactly, ln 9; from there it shortens)
+        let rise = |l: usize| deepchain::balanced_rise(l, 1.0, 1.0).unwrap_or(0.0);
+        assert!(close(rise(1), 9f64.ln(), 1e-9) && close(rise(2), 9f64.ln(), 1e-9) && (2..MAX_L).all(|l| rise(l + 1) < rise(l)));
         // the lower chart: at its smallest sizes each line with L ≥ 3 falls with slope
         // −(L − 2), within 2%; two layers' time is ln(1/w₀² − 1)/2
         for l in 3..=MAX_L {
@@ -3622,6 +3625,15 @@ mod tests {
         assert_eq!(longest, ["0.156", "0.080", "0.044"]);
         assert_eq!([num(0.4, 1), num(2.0 / 6.0, 2), num(2.0 / 7.0, 2)], ["0.4", "0.33", "0.29"]);
         assert!(big.longest(8).is_none() && big.get(8, 0) != Some(Verdict::Settles));
+        // ("fail" is within the steps allowed: the first step from 1.3 lands near the origin
+        // (the shortest step) or beyond it (the longest), and followed far enough the
+        // shortest step at eight layers settles after all)
+        assert!(TRIALS[5].caption.contains(&format!("but within {} steps the deeper rows fail", num_count(SCAN_MOST))));
+        let first = |eta: f64| 1.3 * (1.0 - eta * (1.3f64.powi(8) - 1.0) * 1.3f64.powi(6));
+        assert!((0.0..0.2).contains(&first(big.eta_at(0))) && first(big.eta_at(STEP_N - 1)) < 0.0, "{} {}", first(big.eta_at(0)), first(big.eta_at(STEP_N - 1)));
+        let Fate::Settles { steps, .. } = Chain::new(1.0, 1.0).fate(&[1.3; 8], big.eta_at(0), 2_000_000) else { panic!("the shortest step at eight layers never settles") };
+        assert!((875_000..885_000).contains(&steps), "{steps}");
+        assert!(TRIALS[5].caption.contains(&format!("settles after about {} steps", num_count(880_000))));
         for l in 1..=4 {
             assert_eq!(big.longest(l), scan.longest(l));
         }

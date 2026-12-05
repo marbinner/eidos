@@ -28,9 +28,9 @@ $$ \dot P = -\alpha^2 G $$
 
 which is 0 in every gap. In the example the flow from $\alpha = 3$ ends at $d = -0.015$, near zeros.
 
-From a small start the product grows from about $\alpha^2$, at first along the largest singular direction of the seen entries (zeros in the gaps), at a rate set by its singular value $\sigma_1$. In the example the flow from $\alpha = 0.001$ ends at $d = -1.9955$, near the fill of rank 1. The price is time: there, for starts from $10^{-4}$ down, each tenfold smaller start takes $\ln(10)/\sigma_1$ longer to fit.
+From a small start the product, at first of the order of $\alpha^2$, grows fastest along the largest singular direction of the seen entries (zeros in the gaps), like $e^{2\sigma_1 t}$ with $\sigma_1$ its singular value. In the example the flow from $\alpha = 0.001$ ends at $d = -1.9955$, near the fill of rank 1. The price is time: there, for starts from $10^{-4}$ down, each tenfold smaller start takes about $\ln(10)/\sigma_1$ longer to fit.
 
-This is what the runs show, not a law: on most patterns tried the small start ends near the fill of lowest rank, on some it does not; and a hidden layer narrow enough to force the rank can find it from a large start too.
+This is what the runs show, not a law: a small start ends near the fill of lowest rank on some patterns and not on others, more often with more entries seen and with a smaller start; and a hidden layer narrow enough to force the rank can find it from a large start too.
 
 # In the picture
 

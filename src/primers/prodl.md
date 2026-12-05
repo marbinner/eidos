@@ -10,7 +10,7 @@ Half the mean squared error is
 
 $$ \ell(w) = \tfrac12 c\,(w_1 w_2 \cdots w_L - a)^2 + \text{const} $$
 
-with $a$ the least-squares slope and $c$ the mean of $x^2$; the loss is $\ell$ here because $L$ counts the weights. With $p=w_1\cdots w_L$ and $r=p-a$, the gradient's entry $i$ is $c\,r\prod_{j\ne i}w_j$. Under the flow every $w_i^2$ then changes at the same rate, $-2c\,r\,p$, so every difference $w_i^2-w_j^2$ is kept. One step of descent multiplies it by
+with $a$ the least-squares slope and $c$ the mean of $x^2$; the loss is $\ell$ here because $L$ counts the weights. With $p=w_1\cdots w_L$ and $r=p-a$, the gradient's entry $i$ is $c\,r\prod_{j\ne i}w_j$. Under the flow every $w_i^2$ then changes at the same rate, $-2c\,r\,p$, so every difference $w_i^2-w_j^2$ is kept. One step of descent, of length $\eta$, multiplies it by
 
 $$ 1 - \eta^2 c^2 r^2 \prod_{k \ne i, j} w_k^2 $$
 
@@ -22,7 +22,7 @@ Start balanced: every $|w_i|$ the same, with the product on the slope's side. Th
 
 $$ \dot p = L c\, p^{2 - 2/L}\,(a - p) $$
 
-One layer gives $\dot p=c(a-p)$: no wait at all. Two give the logistic curve, half-way at $t=\ln(a/p_0-1)/(2ca)$ for $p_0<a/2$: a wait that grows like the logarithm of $1/p_0$. From three layers on the exponent $2-2/L$ is above 1 and the product creeps near 0: for a small start of size $w_0$ (so $p_0=w_0^L$) the half-way time is
+One layer gives $\dot p=c(a-p)$: no wait at all. Two give the logistic curve: from a product $p_0<a/2$ it is half-way, at $a/2$, at $t=\ln(a/p_0-1)/(2ca)$, a wait that grows like the logarithm of $1/p_0$. From three layers on the exponent $2-2/L$ is above 1 and the product creeps near 0: for a small start of size $w_0$ (so $p_0=w_0^L$) the half-way time is
 
 $$ \frac{w_0^{-(L-2)}}{(L-2)\,c\,a} $$
 
@@ -30,7 +30,7 @@ plus a part that tends to a constant as $w_0$ shrinks. Once the start is small, 
 
 ## The origin and the floor
 
-For two layers the origin is a saddle, with curvatures $\pm c|a|$. For three or more, every first and second derivative of the loss is 0 there, and the gradient is 0 wherever two weights are 0: the ground near the origin is flat.
+For two layers (and $a\ne0$) the origin is a saddle, with curvatures $\pm c|a|$. For three or more, every first and second derivative of the loss is 0 there, and the gradient is 0 wherever two weights are 0: the ground near the origin is flat.
 
 The floor, where $p=a$, is a surface of dimension $L-1$. On it (for $a\ne0$) the loss curves in one direction only, with sharpness
 
@@ -40,7 +40,7 @@ least where every $|w_i|=|a|^{1/L}$, where $S=Lc\,|a|^{2-2/L}$. Descent can rest
 
 ## Rows of matrices
 
-For $y=W_1W_2\cdots W_Lx$ fitted to a map $A$ with modes $s_1>s_2>s_3$ (inputs of unit covariance), a start lined up with the modes lets each mode move as a row of $L$ numbers with slope $s_k$. From a small balanced start the waits then go about like $1/s_k$ for three layers or more. In the scene's example, four layers with $w_0=0.3$ and $s=3,1.5,0.75$ are half-way at 1.80, 3.54 and 6.92; two layers at 0.58, 0.92 and 1.33.
+For $y=W_1W_2\cdots W_Lx$ fitted to a map $A$ with modes $s_1>s_2>s_3$ (inputs of unit covariance), a start lined up with the modes lets each mode move as a row of $L$ numbers with slope $s_k$. From a small balanced start the waits then go about like $1/s_k$ for three layers or more. In the scene's example the flow has four layers with $w_0=0.3$ and $s=3,1.5,0.75$ half-way at 1.80, 3.54 and 6.92; two layers at 0.58, 0.92 and 1.33.
 
 # In the picture
 
