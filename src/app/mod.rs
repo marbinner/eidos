@@ -1296,16 +1296,18 @@ impl App {
             let sizes = [16.0, 14.5, 13.0, 12.0, 11.0];
             // (a title with mathematics in it is typeset if it fits; if not, what stands
             // before its colon is shown, where it has one: "Two layers of any size", and not
-            // a formula written out in plain characters and cut in two; only then is a
-            // title cut short as plain text)
+            // a formula written out in plain characters and cut in two. The same for a
+            // title in words too long for the smallest size: "Noisy steps", and not half
+            // of what follows its colon. Only then is a title cut short as plain text)
             let fitted = |title: &str| {
                 crate::typeset::has_math(title)
                     .then(|| sizes.iter().find_map(|&size| crate::typeset::label(ui.ctx(), title, size).filter(|set| set.galley.size().x <= between)))
                     .flatten()
             };
+            let measure = |text: &str, size: f32| painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(size), pal::WHITE.egui()).size().x;
             let mut shown = d.title;
             let mut typeset = fitted(shown);
-            if typeset.is_none() && crate::typeset::has_math(shown) {
+            if typeset.is_none() && (crate::typeset::has_math(shown) || measure(&crate::typeset::plain(shown), 11.0) > between) {
                 if let Some((head, _)) = shown.rsplit_once(": ") {
                     shown = head;
                     typeset = fitted(shown);
@@ -1315,7 +1317,6 @@ impl App {
                 let at = egui::Align2::CENTER_CENTER.anchor_size(centre, set.galley.size());
                 painter.galley(at.min, set.galley.clone(), pal::WHITE.egui());
             }
-            let measure = |text: &str, size: f32| painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(size), pal::WHITE.egui()).size().x;
             let full = crate::typeset::plain(shown);
             let size = sizes.into_iter().find(|&size| measure(&full, size) <= between).unwrap_or(11.0);
             let mut title = full.clone();
